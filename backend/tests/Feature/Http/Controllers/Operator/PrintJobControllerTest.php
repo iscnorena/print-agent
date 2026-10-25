@@ -34,9 +34,18 @@ it('sends guests to the login page', function (string $method, string $route) {
     'qr' => ['GET', 'operator.print-jobs.qr'],
 ]);
 
-it('keeps operators of another business out', function () {
+it('logs out an operator of another business and asks for another account', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('operator.print-jobs.index'))
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => 'Esta cuenta no tiene acceso a este negocio. Entra con otra.']);
+
+    $this->assertGuest();
+});
+
+it('answers the live refresh of an operator of another business with 403', function () {
+    $this->actingAs(User::factory()->create())
+        ->getJson(route('operator.print-jobs.list'))
         ->assertForbidden();
 });
 

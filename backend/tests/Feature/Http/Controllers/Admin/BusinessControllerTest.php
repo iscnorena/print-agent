@@ -8,12 +8,17 @@ beforeEach(function () {
     $this->superadmin = User::factory()->superadmin()->create();
 });
 
-it('keeps guests and operators out', function () {
+it('sends guests to the login page', function () {
     $this->get(route('admin.businesses.index'))->assertRedirect(route('login'));
+});
 
+it('logs out an operator still logged in and asks for a superadmin account', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('admin.businesses.index'))
-        ->assertForbidden();
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => 'Entra con una cuenta de superadmin.']);
+
+    $this->assertGuest();
 });
 
 it('does not exist on a business host', function () {

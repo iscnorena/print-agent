@@ -8,10 +8,13 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Keeps an operator of one business out of another business's counter.
+ * Keeps an operator of one business out of another business's counter: they
+ * are logged out and asked to log in with an account of this business.
  */
 class EnsureUserCanOperateBusiness
 {
+    use SwitchesAccount;
+
     /**
      * Handle an incoming request.
      *
@@ -19,7 +22,9 @@ class EnsureUserCanOperateBusiness
      */
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->canOperate(app(Business::class)), 403);
+        if (! $request->user()?->canOperate(app(Business::class))) {
+            return $this->switchAccount($request, 'Esta cuenta no tiene acceso a este negocio. Entra con otra.');
+        }
 
         return $next($request);
     }
