@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Business;
 use App\Models\Customer;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -20,6 +21,7 @@ class CustomerFactory extends Factory
         $phone = '744'.fake()->unique()->numerify('#######');
 
         return [
+            'business_id' => Business::factory(),
             'wa_id' => '521'.$phone,
             'phone' => $phone,
             'profile_name' => fake()->firstName(),

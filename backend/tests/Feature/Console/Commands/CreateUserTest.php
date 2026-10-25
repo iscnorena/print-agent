@@ -1,9 +1,15 @@
 <?php
 
+use App\Enums\UserRole;
+use App\Models\Business;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 
-it('creates an operator who can log in', function () {
+beforeEach(function () {
+    $this->business = Business::factory()->create(['subdomain' => 'demo']);
+});
+
+it('creates an operator of the only business', function () {
     $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'Mostrador@Papeleria.test'])
         ->expectsQuestion('Password (min. 8 characters)', 'secreto123')
         ->expectsQuestion('Repeat the password', 'secreto123')
@@ -13,11 +19,31 @@ it('creates an operator who can log in', function () {
     expect($user)
         ->name->toBe('Mostrador')
         ->email->toBe('mostrador@papeleria.test')
+        ->role->toBe(UserRole::Operator)
+        ->business_id->toBe($this->business->id)
         ->and(Hash::check('secreto123', $user->password))->toBeTrue();
 });
 
+it('creates a superadmin who belongs to no business', function () {
+    $this->artisan('user:create', ['name' => 'Dueño', 'email' => 'owner@papeleria.test', '--superadmin' => true])
+        ->expectsQuestion('Password (min. 8 characters)', 'secreto123')
+        ->expectsQuestion('Repeat the password', 'secreto123')
+        ->assertSuccessful();
+
+    expect(User::sole())
+        ->role->toBe(UserRole::Superadmin)
+        ->business_id->toBeNull();
+});
+
+it('fails fast when the business does not exist', function () {
+    $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'mostrador@papeleria.test', '--business' => 'nope'])
+        ->assertFailed();
+
+    expect(User::count())->toBe(0);
+});
+
 it('changes the password of an existing user after confirmation', function () {
-    User::factory()->create(['email' => 'mostrador@papeleria.test', 'password' => 'vieja1234']);
+    User::factory()->create(['business_id' => $this->business->id, 'email' => 'mostrador@papeleria.test', 'password' => 'vieja1234']);
 
     $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'mostrador@papeleria.test'])
         ->expectsConfirmation('User mostrador@papeleria.test already exists. Change its password?', 'yes')

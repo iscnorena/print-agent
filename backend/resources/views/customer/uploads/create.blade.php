@@ -2,92 +2,148 @@
 
 @section('title', 'Envía tu archivo')
 
+@section('header')
+    @include('partials.customer-header')
+@endsection
+
+@push('styles')
+    <style>
+        .steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .steps li { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; font-weight: 600; line-height: 1.3; }
+        .steps b { width: 24px; height: 24px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: 13px; display: flex; align-items: center; justify-content: center; }
+        .ticket { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+        .ticket-top { padding: 22px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+        .ticket-folio { font-size: 44px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--accent); line-height: 1.15; word-break: break-all; }
+        .ticket-rows { border-top: 2px dashed var(--line); padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+        .ticket-rows div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+        .ticket-rows dt { color: var(--muted); }
+        .ticket-rows dd { margin: 0; font-weight: 600; text-align: right; word-break: break-word; }
+        .done-icon { width: 56px; height: 56px; border-radius: 999px; background: var(--ok-bg); display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+    </style>
+@endpush
+
 @section('content')
-    <div style="max-width: 560px; margin: 0 auto;">
+    <main class="container-narrow stack" style="gap: 20px;">
         @if ($submitted = session('submitted'))
-            <div class="card" style="text-align: center;">
-                <p class="muted" style="margin: 0;">Tu folio es</p>
-                <p style="font-size: 2.5rem; font-weight: 700; margin: .25rem 0 1rem; letter-spacing: .02em;">#{{ $submitted['folio'] }}</p>
-                @if ($submitted['queued'])
-                    <p>Ya estamos imprimiendo tu archivo.</p>
-                @else
-                    <p>Tu archivo está listo; se imprime cuando pases a la papelería y pagues. Dinos tu folio en el mostrador.</p>
-                @endif
-                <a href="{{ route('customer.uploads.create') }}" class="btn">Enviar otro archivo</a>
+            <div class="stack" style="gap: 12px; text-align: center;">
+                <div class="done-icon">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#11713E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+                </div>
+                <h1>¡Recibimos tu archivo!</h1>
             </div>
+
+            <section class="ticket" aria-label="Tu folio">
+                <div class="ticket-top">
+                    <span class="muted" style="font-size: 14px; font-weight: 600;">Tu folio es</span>
+                    <span class="ticket-folio">#{{ $submitted['folio'] }}</span>
+                    <span class="hint">Dilo en el mostrador al recoger</span>
+                </div>
+                <dl class="ticket-rows" style="margin: 0;">
+                    <div><dt>Archivo</dt><dd>{{ $submitted['file'] }}</dd></div>
+                    <div><dt>Impresión</dt><dd>{{ $submitted['options'] }}</dd></div>
+                    <div><dt>Celular</dt><dd>{{ $submitted['phone'] }}</dd></div>
+                </dl>
+            </section>
+
+            <div class="note">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px;"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+                @if ($submitted['queued'])
+                    <p>Ya estamos imprimiendo tu archivo. Pasa a recogerlo con tu folio.</p>
+                @else
+                    <p>Tu archivo está listo. Se imprime cuando pases a la papelería y pagues. Toma captura de esta pantalla.</p>
+                @endif
+            </div>
+
+            <a href="{{ route('customer.uploads.create') }}" class="btn btn-outline btn-block">Enviar otro archivo</a>
         @elseif ($location === null)
-            <div class="card">
+            <div class="card stack">
                 <h1>Servicio no disponible</h1>
-                <p>Por el momento no estamos recibiendo archivos por aquí. Intenta más tarde.</p>
+                <p class="muted">Por el momento no estamos recibiendo archivos por aquí. Intenta más tarde.</p>
             </div>
         @else
-            <div class="card">
-                <h1>Envía tu archivo para imprimir</h1>
+            <div class="stack" style="gap: 6px;">
+                <h1 style="font-size: 26px;">Envía tu archivo para imprimir</h1>
+                <p class="muted" style="font-size: 15px;">Lo dejamos listo y pagas al recogerlo.</p>
+            </div>
 
-                <form id="upload-form" method="POST" action="{{ route('customer.uploads.store') }}" enctype="multipart/form-data">
-                    @csrf
+            <ol class="steps">
+                <li><b>1</b>Sube tu PDF</li>
+                <li><b>2</b>Recibe tu folio</li>
+                <li><b>3</b>Recoge y paga</li>
+            </ol>
 
+            <form id="upload-form" class="stack" style="gap: 20px;" method="POST" action="{{ route('customer.uploads.store') }}" enctype="multipart/form-data">
+                @csrf
+
+                <section class="card stack" style="gap: 18px;">
                     <div class="field">
-                        <label for="file">Archivo PDF <span class="hint">· máximo {{ intdiv(config('printing.max_upload_kb'), 1024) }} MB</span></label>
-                        <input id="file" type="file" name="file" accept="application/pdf,.pdf" required>
+                        <span class="label" id="file-label">Archivo PDF</span>
+                        @include('partials.dropzone', ['inputId' => 'file'])
                         @error('file') <div class="error">{{ $message }}</div> @enderror
                     </div>
 
                     <div class="field">
-                        <label for="phone">Tu celular <span class="hint">· 10 dígitos</span></label>
-                        <input id="phone" type="tel" name="phone" value="{{ old('phone') }}" inputmode="numeric" autocomplete="tel-national" placeholder="744 123 4567" required>
+                        <label for="phone">Tu celular</label>
+                        <div class="input-group">
+                            <span class="addon">+52</span>
+                            <input id="phone" class="input" type="tel" name="phone" value="{{ old('phone') }}" inputmode="numeric" autocomplete="tel-national" placeholder="744 123 4567" required>
+                        </div>
+                        <span class="hint">Los últimos 4 dígitos forman parte de tu folio.</span>
                         @error('phone') <div class="error">{{ $message }}</div> @enderror
                     </div>
 
                     <div class="field">
-                        <label for="name">Tu nombre <span class="hint">· opcional</span></label>
-                        <input id="name" type="text" name="name" value="{{ old('name') }}" maxlength="60" autocomplete="given-name">
+                        <label for="name">Tu nombre <span class="hint">(opcional)</span></label>
+                        <input id="name" class="input" type="text" name="name" value="{{ old('name') }}" maxlength="60" autocomplete="given-name" placeholder="Ej. Ana">
                         @error('name') <div class="error">{{ $message }}</div> @enderror
                     </div>
+                </section>
 
-                    <div class="grid">
-                        <div class="field">
-                            <label for="copies">Copias</label>
-                            <input id="copies" type="number" name="copies" min="1" max="100" value="{{ old('copies', 1) }}" required>
-                            @error('copies') <div class="error">{{ $message }}</div> @enderror
-                        </div>
-                        <div class="field">
-                            <label for="duplex">Caras</label>
-                            <select id="duplex" name="duplex">
-                                <option value="simplex" @selected(old('duplex') === 'simplex')>Una cara</option>
-                                <option value="long" @selected(old('duplex') === 'long')>Doble cara</option>
-                            </select>
-                            @error('duplex') <div class="error">{{ $message }}</div> @enderror
-                        </div>
-                        <div class="field">
-                            <label for="page_range">Páginas <span class="hint">· vacío = todas</span></label>
-                            <input id="page_range" type="text" name="page_range" value="{{ old('page_range') }}" placeholder="1-3, 5" inputmode="numeric">
-                            @error('page_range') <div class="error">{{ $message }}</div> @enderror
-                        </div>
+                <section class="card stack" style="gap: 18px;">
+                    <h2 style="font-size: 16px;">Cómo lo imprimimos</h2>
+
+                    <div class="row" style="justify-content: space-between;">
+                        <span class="label" id="copies-label">Copias</span>
+                        @include('partials.stepper', ['inputId' => 'copies', 'value' => old('copies', 1), 'labelledBy' => 'copies-label'])
                     </div>
+                    @error('copies') <div class="error">{{ $message }}</div> @enderror
+
+                    <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                        <legend class="label" style="margin-bottom: 8px;">Caras</legend>
+                        <div class="segmented">
+                            <label><input type="radio" name="duplex" value="simplex" @checked(old('duplex', 'simplex') === 'simplex')><span>Una cara</span></label>
+                            <label><input type="radio" name="duplex" value="long" @checked(old('duplex') === 'long')><span>Doble cara</span></label>
+                        </div>
+                        @error('duplex') <div class="error">{{ $message }}</div> @enderror
+                    </fieldset>
 
                     @if ($supportsColor)
-                        <div class="field">
-                            <label class="check"><input type="checkbox" name="color" value="1" @checked(old('color'))> A color</label>
+                        <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                            <legend class="label" style="margin-bottom: 8px;">Tinta</legend>
+                            <div class="segmented">
+                                <label><input type="radio" name="color" value="0" @checked(! old('color'))><span>Blanco y negro</span></label>
+                                <label><input type="radio" name="color" value="1" @checked(old('color'))><span>Color</span></label>
+                            </div>
                             @error('color') <div class="error">{{ $message }}</div> @enderror
-                        </div>
+                        </fieldset>
                     @endif
 
-                    <button type="submit" class="btn-block">Enviar</button>
-                    <p class="hint" style="margin-top: .75rem;">Usamos tu celular solo para identificar tu pedido. Tu archivo se borra después de unos días.</p>
-                </form>
-            </div>
+                    <div class="field">
+                        <label for="page_range">Páginas</label>
+                        <input id="page_range" class="input" type="text" name="page_range" value="{{ old('page_range') }}" placeholder="Todas · o escribe 1-3, 5" inputmode="numeric">
+                        @error('page_range') <div class="error">{{ $message }}</div> @enderror
+                    </div>
+                </section>
+
+                <div class="stack" style="gap: 12px;">
+                    <button type="submit" class="btn btn-block">Enviar archivo</button>
+                    <p class="hint" style="text-align: center; line-height: 1.5;">Usamos tu celular solo para identificar tu pedido. Tu archivo se borra después de unos días.</p>
+                </div>
+            </form>
         @endif
-    </div>
+    </main>
 @endsection
 
 @push('scripts')
-    <script>
-        // Avoid sending the file twice on a double tap.
-        document.getElementById('upload-form')?.addEventListener('submit', (event) => {
-            const button = event.target.querySelector('button[type=submit]');
-            button.disabled = true;
-            button.textContent = 'Enviando…';
-        });
-    </script>
+    @include('partials.form-scripts')
 @endpush

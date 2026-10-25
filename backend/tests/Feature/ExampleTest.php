@@ -10,10 +10,10 @@ class ExampleTest extends TestCase
     /**
      * A basic test example.
      */
-    public function test_the_home_page_redirects_to_the_print_page(): void
+    public function test_the_platform_home_redirects_to_the_admin(): void
     {
         $response = $this->get('/');
 
-        $response->assertRedirect('/print');
+        $response->assertRedirect('/admin');
     }
 }

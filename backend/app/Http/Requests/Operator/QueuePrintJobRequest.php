@@ -29,7 +29,7 @@ class QueuePrintJobRequest extends PrintOptionsRequest
     protected function supportsColor(): bool
     {
         /** @var PrintJob $job */
-        $job = $this->route('job');
+        $job = $this->route('printJob');
 
         return ($job->printer ?? $job->location->defaultPrinter())?->supports_color ?? false;
     }

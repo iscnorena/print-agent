@@ -1,0 +1,104 @@
+<?php
+
+use App\Models\Business;
+use App\Models\User;
+
+beforeEach(function () {
+    onPlatform();
+    $this->superadmin = User::factory()->superadmin()->create();
+});
+
+it('keeps guests and operators out', function () {
+    $this->get(route('admin.businesses.index'))->assertRedirect(route('login'));
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('admin.businesses.index'))
+        ->assertForbidden();
+});
+
+it('does not exist on a business host', function () {
+    onBusiness(Business::factory()->create());
+
+    $this->actingAs($this->superadmin)
+        ->get(route('admin.businesses.index'))
+        ->assertNotFound();
+});
+
+it('lists every business', function () {
+    Business::factory()->create(['name' => 'Papelería Gabbana']);
+    Business::factory()->inactive()->create(['name' => 'Papelería Cerrada']);
+
+    $this->actingAs($this->superadmin)
+        ->get(route('admin.businesses.index'))
+        ->assertOk()
+        ->assertSee('Papelería Gabbana')
+        ->assertSee('Papelería Cerrada')
+        ->assertSee('Inactivo');
+});
+
+it('creates a business', function () {
+    $this->actingAs($this->superadmin)
+        ->post(route('admin.businesses.store'), [
+            'name' => 'Papelería Gabbana',
+            'subdomain' => ' Gabbana ',
+            'custom_domain' => '',
+            'primary_color' => '#2457d6',
+            'is_active' => '1',
+        ])
+        ->assertRedirect(route('admin.businesses.index'));
+
+    expect(Business::sole())
+        ->name->toBe('Papelería Gabbana')
+        ->subdomain->toBe('gabbana')
+        ->custom_domain->toBeNull()
+        ->primary_color->toBe('#2457D6')
+        ->is_active->toBeTrue();
+});
+
+it('updates name, color and custom domain', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+
+    $this->actingAs($this->superadmin)
+        ->put(route('admin.businesses.update', $business), [
+            'name' => 'Gabbana Centro',
+            'subdomain' => 'gabbana',
+            'custom_domain' => 'Mi-Tunel.ngrok-free.dev',
+            'primary_color' => '#0F766E',
+        ])
+        ->assertRedirect(route('admin.businesses.index'));
+
+    expect($business->fresh())
+        ->name->toBe('Gabbana Centro')
+        ->custom_domain->toBe('mi-tunel.ngrok-free.dev')
+        ->primary_color->toBe('#0F766E')
+        ->is_active->toBeFalse();
+});
+
+it('shows the contrast warning for a color white text cannot be read on', function () {
+    $business = Business::factory()->create(['primary_color' => '#FFD60A']);
+
+    $this->actingAs($this->superadmin)
+        ->get(route('admin.businesses.edit', $business))
+        ->assertOk()
+        ->assertSee('el texto blanco de los botones se lee mal')
+        ->assertDontSee('id="contrast-warning" class="alert alert-warn" style="margin-top: 10px; font-size: 14px;" hidden', false);
+});
+
+it('rejects invalid input with clear messages', function (array $input, string $field, string $message) {
+    Business::factory()->create(['subdomain' => 'gabbana', 'custom_domain' => 'gabbana.com.mx']);
+
+    $this->actingAs($this->superadmin)
+        ->post(route('admin.businesses.store'), [
+            'name' => 'Otra', 'subdomain' => 'otra', 'primary_color' => '#C8157A', ...$input,
+        ])
+        ->assertSessionHasErrors([$field => $message]);
+
+    expect(Business::count())->toBe(1);
+})->with([
+    'taken subdomain' => [['subdomain' => 'gabbana'], 'subdomain', 'Ese subdominio ya lo usa otro negocio.'],
+    'reserved subdomain' => [['subdomain' => 'admin'], 'subdomain', 'Ese subdominio está reservado; elige otro.'],
+    'bad subdomain' => [['subdomain' => 'papelería'], 'subdomain', 'Usa solo minúsculas, números y guiones (sin espacios ni acentos).'],
+    'domain with scheme' => [['custom_domain' => 'https://x.com'], 'custom_domain', 'Escribe solo el dominio, sin https:// ni rutas. Ej. papeleria.com.mx'],
+    'taken domain' => [['custom_domain' => 'gabbana.com.mx'], 'custom_domain', 'Ese dominio ya lo usa otro negocio.'],
+    'bad color' => [['primary_color' => 'rosa'], 'primary_color', 'El color debe tener el formato #RRGGBB.'],
+]);

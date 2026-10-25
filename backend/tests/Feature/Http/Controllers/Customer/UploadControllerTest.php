@@ -4,12 +4,14 @@ use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PrintJobStatus;
 use App\Enums\PrintMode;
+use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Printer;
 use App\Models\PrintJob;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 function customerPdf(): UploadedFile
 {
@@ -18,16 +20,24 @@ function customerPdf(): UploadedFile
 
 beforeEach(function () {
     Storage::fake('local');
-    $this->location = Location::factory()->printMode(PrintMode::Manual)->create();
+    $this->business = onBusiness(Business::factory()->create(['name' => 'Papelería Gabbana']));
+    $this->location = Location::factory()->printMode(PrintMode::Manual)->create(['business_id' => $this->business->id]);
     $this->printer = Printer::factory()->create(['location_id' => $this->location->id, 'supports_color' => true]);
 });
 
+it('does not exist on the platform domain or an unknown subdomain', function (string $root) {
+    URL::forceRootUrl($root);
+
+    $this->get(route('customer.uploads.create'))->assertNotFound();
+})->with(['platform' => 'http://localhost:8000', 'unknown' => 'http://nadie.localhost:8000']);
+
 describe('create', function () {
-    it('shows the upload form without logging in', function () {
+    it('shows the upload form with the business name without logging in', function () {
         $this->get(route('customer.uploads.create'))
             ->assertOk()
+            ->assertSee('Papelería Gabbana')
             ->assertSee('Envía tu archivo para imprimir')
-            ->assertSee('A color');
+            ->assertSee('Tinta');
     });
 
     it('hides the color option when no printer supports it', function () {
@@ -35,7 +45,7 @@ describe('create', function () {
 
         $this->get(route('customer.uploads.create'))
             ->assertOk()
-            ->assertDontSee('A color');
+            ->assertDontSee('Tinta');
     });
 
     it('says the service is unavailable when no location is active', function () {
@@ -72,7 +82,8 @@ describe('store', function () {
             ->duplex->toBe(Duplex::Long)
             ->page_range->toBe('1-2')
             ->customer->phone->toBe('7441234521')
-            ->customer->profile_name->toBe('Ana');
+            ->customer->profile_name->toBe('Ana')
+            ->customer->business_id->toBe($this->business->id);
         Storage::disk('local')->assertExists($job->pdf_path);
     });
 
@@ -83,11 +94,24 @@ describe('store', function () {
             ])
             ->assertSee('Tu folio es')
             ->assertSee('#'.PrintJob::sole()->folio)
-            ->assertSee('se imprime cuando pases a la papelería');
+            ->assertSee('1 copia · B/N · una cara')
+            ->assertSee('744 123 4521')
+            ->assertSee('Se imprime cuando pases a la papelería');
+    });
+
+    it('keeps customers separate per business even with the same phone', function () {
+        Customer::factory()->create(['phone' => '7441234521']);
+
+        $this->post(route('customer.uploads.store'), [
+            'file' => customerPdf(), 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
+        ]);
+
+        expect(Customer::count())->toBe(2)
+            ->and(PrintJob::sole()->customer->business_id)->toBe($this->business->id);
     });
 
     it('reuses the customer with the same phone', function () {
-        $customer = Customer::factory()->create(['phone' => '7441234521', 'profile_name' => 'Ana']);
+        $customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234521', 'profile_name' => 'Ana']);
 
         $this->post(route('customer.uploads.store'), [
             'file' => customerPdf(), 'phone' => '+52 744 123 4521', 'copies' => 1, 'duplex' => 'simplex',

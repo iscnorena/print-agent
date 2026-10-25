@@ -1,27 +1,42 @@
 <?php
 
+use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\PrintJobController;
+use App\Models\Business;
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/print');
-
-Route::get('subir', [UploadController::class, 'create'])->name('customer.uploads.create');
-Route::post('subir', [UploadController::class, 'store'])->middleware('throttle:10,1')->name('customer.uploads.store');
+// A business's host opens its customer page; the bare domain opens the platform admin.
+Route::get('/', fn () => redirect(app()->bound(Business::class) ? '/subir' : '/admin'));
 
 Route::middleware('guest')->group(function (): void {
     Route::get('login', [LoginController::class, 'create'])->name('login');
     Route::post('login', [LoginController::class, 'store'])->middleware('throttle:5,1');
 });
 
-Route::middleware('auth')->group(function (): void {
-    Route::post('logout', [LoginController::class, 'destroy'])->name('logout');
+Route::post('logout', [LoginController::class, 'destroy'])->middleware('auth')->name('logout');
 
-    Route::prefix('print')->name('operator.print-jobs.')->group(function (): void {
+/*
+| Pages on a business's own host: <subdomain>.<base domain> or its custom domain.
+*/
+Route::middleware('business')->group(function (): void {
+    Route::get('subir', [UploadController::class, 'create'])->name('customer.uploads.create');
+    Route::post('subir', [UploadController::class, 'store'])->middleware('throttle:10,1')->name('customer.uploads.store');
+
+    Route::middleware(['auth', 'operates'])->prefix('print')->name('operator.print-jobs.')->group(function (): void {
         Route::get('/', [PrintJobController::class, 'index'])->name('index');
         Route::get('jobs', [PrintJobController::class, 'list'])->name('list');
         Route::post('jobs', [PrintJobController::class, 'store'])->name('store');
-        Route::post('jobs/{job}/queue', [PrintJobController::class, 'queue'])->whereNumber('job')->name('queue');
+        Route::post('jobs/{printJob}/queue', [PrintJobController::class, 'queue'])->whereNumber('printJob')->name('queue');
+        Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
     });
+});
+
+/*
+| Platform pages on the bare base domain, superadmin only.
+*/
+Route::middleware(['central', 'auth', 'superadmin'])->prefix('admin')->name('admin.')->group(function (): void {
+    Route::get('/', fn () => redirect()->route('admin.businesses.index'));
+    Route::resource('businesses', BusinessController::class)->except(['show', 'destroy']);
 });

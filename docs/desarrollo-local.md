@@ -13,9 +13,13 @@ Solo la primera vez:
 
 ```bash
 php artisan migrate
-php artisan printer:create "Brother casa" --color    # imprime el token del agente (se muestra una sola vez)
-php artisan user:create "Mostrador" tu-correo@gmail.com   # usuario del panel; también sirve para cambiar la contraseña
+php artisan user:create "Dueño" tu-correo@gmail.com --superadmin           # administra todos los negocios
+php artisan business:create "Mi Papelería" demo                            # o desde el panel de superadmin
+php artisan printer:create "Brother casa" --business=demo --color          # imprime el token del agente (se muestra una sola vez)
+php artisan user:create "Mostrador" mostrador@correo.com --business=demo   # operador del negocio
 ```
+
+`user:create` también sirve para cambiar la contraseña de un usuario existente. Con un solo negocio registrado, `--business` se puede omitir.
 
 PHP debe aceptar archivos grandes (por defecto solo 2 MB). Una sola vez:
 
@@ -35,21 +39,32 @@ python agent.py --run
 
 El token de la impresora va en `C:\agente\agent\.env` como `AGENT_TOKEN=...`.
 
-## 3. Páginas
+## 3. Negocios y páginas (multicliente)
+
+Cada papelería es un **negocio** con su propio subdominio, nombre, color, sucursales, impresoras, operadores, clientes y trabajos. Ningún negocio ve los datos de otro.
 
 | Página | Para quién | Dirección local |
 | --- | --- | --- |
-| Subir archivo (cliente) | Público, sin contraseña | http://localhost:8000/subir |
-| Mostrador | Operador, con usuario y contraseña | http://localhost:8000/print |
+| Subir archivo (cliente) | Público, sin contraseña | http://demo.localhost:8000/subir |
+| Mostrador | Operadores del negocio (y el superadmin) | http://demo.localhost:8000/print |
+| Negocios y configuración | Solo superadmin | http://localhost:8000/admin |
+
+- `demo` es el subdominio del negocio. Chrome y Edge envían cualquier `*.localhost` a tu PC, sin configurar nada.
+- El dominio base se define con `APP_BASE_DOMAIN` en `backend/.env` (por defecto, el host de `APP_URL`). En producción será algo como `gabbana.tudominio.com`.
+- Las sesiones son por dirección: el superadmin entra por separado en `localhost:8000` y en el subdominio de cada negocio.
+- El agente de impresión no cambia: sigue usando `api_base_url: http://localhost:8000` y su token identifica la impresora (y con ella, el negocio).
 
 - **Cliente:** sube su PDF con su celular. El trabajo queda en **Listo** con folio `<número>-<últimos 4 dígitos del celular>`, por ejemplo `125-4521`.
-- **Mostrador:** lo que sube el operador se imprime directo. Los trabajos de clientes aparecen en "Últimos trabajos" con el botón **Imprimir**, que permite ajustar las opciones antes de mandarlos.
+- **Mostrador:** lo que sube el operador en "Imprimir ahora" se imprime directo. Los trabajos de clientes aparecen en "Por imprimir" con el botón **Imprimir**, que permite ajustar las opciones antes de mandarlos. Tiene buscador por folio, teléfono o nombre, y el **QR** del negocio para imprimir y pegar en el mostrador.
+- **Configuración (superadmin):** nombre, color principal (avisa si el texto blanco de los botones no se lee bien), subdominio, dominio propio opcional y activar/desactivar el negocio.
 
 Si después de una actualización un botón no responde, recarga la página con **Ctrl+F5**. La lista se refresca sola, pero el código de la página se queda en la versión con la que se abrió.
 
 ## 4. Probar desde el celular (ngrok)
 
 Se usa el dominio fijo gratuito de la cuenta de ngrok. Se consulta en https://dashboard.ngrok.com/domains y no se escribe en el repo. Abajo aparece como `<tu-dominio>.ngrok-free.dev`.
+
+ngrok gratis no permite subdominios. Para probar un negocio desde el celular, en el panel de superadmin pon `<tu-dominio>.ngrok-free.dev` como **dominio propio** de ese negocio: esa dirección abrirá ese negocio.
 
 - Cliente: `https://<tu-dominio>.ngrok-free.dev/subir`
 - Mostrador: `https://<tu-dominio>.ngrok-free.dev/print`
