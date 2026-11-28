@@ -2,7 +2,8 @@
 
 Sistema para recibir archivos de clientes (web y, próximamente, WhatsApp) e imprimirlos solos en la impresora del local. Está pensado desde el inicio para varias sucursales, cada una con su propio agente de impresión.
 
-- **`backend/`**: Laravel 13 (PHP 8.5) + MySQL. Cola de trabajos, panel de mostrador, página para clientes y API para los agentes.
+- **`backend/`**: Laravel 13 (PHP 8.5) + MySQL en local, SQLite en producción. Cola de trabajos, panel de mostrador, página para clientes y API para los agentes.
+- **`backend/deploy/`**: scripts y guía para ponerlo en el VPS en `impresiones.allsytems.tech` ([LEEME.md](backend/deploy/LEEME.md)).
 - **`agent/`**: Python 3. Corre junto a la impresora (Windows hoy; Raspberry Pi/Linux después), pregunta al backend si hay trabajos y los imprime en silencio.
 - **`docs/`**: el plan completo por fases ([prompt-impresion-whatsapp.md](docs/prompt-impresion-whatsapp.md)) y cómo levantar todo en local ([desarrollo-local.md](docs/desarrollo-local.md)).
 
