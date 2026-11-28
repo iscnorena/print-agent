@@ -55,6 +55,50 @@ it('changes the password of an existing user after confirmation', function () {
         ->and(Hash::check('nueva1234', User::sole()->password))->toBeTrue();
 });
 
+it('keeps a superadmin a superadmin when only the password changes', function () {
+    User::factory()->superadmin()->create(['email' => 'owner@papeleria.test']);
+
+    $this->artisan('user:create', ['name' => 'Dueño', 'email' => 'owner@papeleria.test'])
+        ->expectsConfirmation('User owner@papeleria.test already exists. Change its password?', 'yes')
+        ->expectsQuestion('Password (min. 8 characters)', 'nueva1234')
+        ->expectsQuestion('Repeat the password', 'nueva1234')
+        ->assertSuccessful();
+
+    expect(User::sole())
+        ->role->toBe(UserRole::Superadmin)
+        ->business_id->toBeNull()
+        ->and(Hash::check('nueva1234', User::sole()->password))->toBeTrue();
+});
+
+it('resets a password without --business even when there are several businesses', function () {
+    Business::factory()->create();
+    User::factory()->create(['business_id' => $this->business->id, 'email' => 'mostrador@papeleria.test']);
+
+    $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'mostrador@papeleria.test'])
+        ->expectsConfirmation('User mostrador@papeleria.test already exists. Change its password?', 'yes')
+        ->expectsQuestion('Password (min. 8 characters)', 'nueva1234')
+        ->expectsQuestion('Repeat the password', 'nueva1234')
+        ->assertSuccessful();
+
+    expect(User::sole())
+        ->role->toBe(UserRole::Operator)
+        ->business_id->toBe($this->business->id);
+});
+
+it('changes an existing account\'s access only when asked explicitly', function () {
+    User::factory()->create(['business_id' => $this->business->id, 'email' => 'mostrador@papeleria.test']);
+
+    $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'mostrador@papeleria.test', '--superadmin' => true])
+        ->expectsConfirmation('User mostrador@papeleria.test already exists. Change its password?', 'yes')
+        ->expectsQuestion('Password (min. 8 characters)', 'nueva1234')
+        ->expectsQuestion('Repeat the password', 'nueva1234')
+        ->assertSuccessful();
+
+    expect(User::sole())
+        ->role->toBe(UserRole::Superadmin)
+        ->business_id->toBeNull();
+});
+
 it('rejects a short password', function () {
     $this->artisan('user:create', ['name' => 'Mostrador', 'email' => 'mostrador@papeleria.test'])
         ->expectsQuestion('Password (min. 8 characters)', 'corta')

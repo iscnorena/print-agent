@@ -29,8 +29,14 @@ class CreateUser extends Command
             return self::FAILURE;
         }
 
+        $user = User::firstWhere('email', $email);
+
+        // Resetting a password keeps the account's role and business unless the
+        // command explicitly asks to change them.
+        $changesAccess = $user === null || $this->option('superadmin') || $this->option('business') !== null;
+
         $business = null;
-        if (! $this->option('superadmin')) {
+        if ($changesAccess && ! $this->option('superadmin')) {
             $business = Business::forCommand($this->option('business'));
             if ($business === null) {
                 $this->error('Business not found. Pass --business=<subdomain> or --superadmin.');
@@ -39,7 +45,6 @@ class CreateUser extends Command
             }
         }
 
-        $user = User::firstWhere('email', $email);
         if ($user !== null && ! $this->confirm("User {$email} already exists. Change its password?")) {
             return self::FAILURE;
         }
@@ -59,11 +64,13 @@ class CreateUser extends Command
         $user ??= new User(['email' => $email]);
         $user->name = $this->argument('name');
         $user->password = $password;
-        $user->role = $business === null ? UserRole::Superadmin : UserRole::Operator;
-        $user->business()->associate($business);
+        if ($changesAccess) {
+            $user->role = $business === null ? UserRole::Superadmin : UserRole::Operator;
+            $user->business()->associate($business);
+        }
         $user->save();
 
-        $loginUrl = $business?->url('/login') ?? rtrim(config('app.url'), '/').'/login';
+        $loginUrl = $user->business?->url('/login') ?? rtrim(config('app.url'), '/').'/login';
         $this->info("User {$email} saved. Log in at {$loginUrl}");
 
         return self::SUCCESS;

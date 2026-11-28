@@ -12,6 +12,10 @@ use Symfony\Component\HttpFoundation\Response;
  * Works out which business the request's host belongs to. When there is one,
  * controllers behind RequireBusiness can type-hint Business to get it, and
  * every view gets $business for its name and color.
+ *
+ * Only the bare base domain serves the platform pages. Any other host without
+ * an active business (an unknown subdomain, a deactivated business) gets a
+ * "not available" page instead of falling back to the superadmin login.
  */
 class IdentifyBusiness
 {
@@ -22,12 +26,16 @@ class IdentifyBusiness
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $business = Business::resolveFromHost($request->getHost());
+        $host = $request->getHost();
+        $business = Business::resolveFromHost($host);
+
+        View::share('business', $business);
 
         if ($business !== null) {
             app()->instance(Business::class, $business);
+        } elseif (! Business::isPlatformHost($host)) {
+            return response()->view('business-unavailable', status: 404);
         }
-        View::share('business', $business);
 
         return $next($request);
     }
