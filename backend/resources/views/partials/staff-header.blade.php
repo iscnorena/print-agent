@@ -1,0 +1,29 @@
+{{-- Header for logged-in staff. $active: "counter" | "admin". --}}
+<header class="topbar">
+    <div class="topbar-inner">
+        <span class="brand">
+            <span class="brand-mark">@include('partials.printer-icon')</span>
+            <span class="brand-name"><strong>{{ $business?->name ?? config('app.name') }}</strong></span>
+        </span>
+        <nav class="nav" aria-label="Principal">
+            @if ($business)
+                <a href="{{ route('operator.print-jobs.index') }}" @if ($active === 'counter') aria-current="page" @endif>Mostrador</a>
+                @if (auth()->user()->isSuperadmin())
+                    <a href="{{ rtrim(config('app.url'), '/').route('admin.businesses.edit', $business, false) }}">Configuración</a>
+                @endif
+            @else
+                <a href="{{ route('admin.businesses.index') }}" @if ($active === 'admin') aria-current="page" @endif>Negocios</a>
+            @endif
+        </nav>
+        <div class="account">
+            @foreach ($printers ?? [] as $printer)
+                <span class="pill {{ $printer->isOnline() ? 'pill-on' : 'pill-off' }}">{{ $printer->name }} {{ $printer->isOnline() ? 'conectada' : 'sin conexión' }}</span>
+            @endforeach
+            <span>{{ auth()->user()->name }}</span>
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button type="submit" class="link-btn">Salir</button>
+            </form>
+        </div>
+    </div>
+</header>

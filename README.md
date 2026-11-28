@@ -14,6 +14,7 @@ Sistema para recibir archivos de clientes (web y, próximamente, WhatsApp) e imp
 | 2. Backend base y API del agente | ✅ Terminada y aceptada |
 | Extra: página de mostrador (subir e imprimir) | ✅ Terminada y probada en la Brother |
 | Extra: página para clientes + botón Imprimir | ✅ Terminada y probada desde el celular vía ngrok |
+| Extra: multicliente (varias papelerías) + rediseño | ✅ Terminado; falta probarlo en el navegador |
 | 3. Webhook de WhatsApp | ⏳ Siguiente. Esperando datos de Meta |
 | 4. Conversión de Word, Excel e imágenes a PDF | Pendiente |
 | 5. Conversación, cotización y vista previa | Pendiente |
@@ -21,7 +22,7 @@ Sistema para recibir archivos de clientes (web y, próximamente, WhatsApp) e imp
 | 7. Privacidad y limpieza | Pendiente (ya expiran los trabajos en "Listo") |
 | 8–10. Pagos, multi-sucursal, portal/app, kiosco | Futuro |
 
-Tests: **101 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
+Tests: **150 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
 
 ## Qué funciona hoy
 
@@ -48,12 +49,24 @@ Tests: **101 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
   - `user:create`: crea un operador o cambia su contraseña.
   - `jobs:expire`: vence los trabajos en Listo después de N días y borra sus archivos. Está programado a diario, pero en local solo corre si está activo `php artisan schedule:work`.
 
+### Multicliente
+- Cada papelería es un **negocio** con su propio **subdominio** (`gabbana.tudominio.com`), nombre, color, sucursales, impresoras, operadores, clientes y trabajos. Ningún negocio ve datos de otro: un trabajo ajeno da 404 y un operador ajeno, 403.
+- **Superadmin** (en el dominio base, `/admin`): da de alta negocios y edita nombre, color principal, subdominio, dominio propio opcional y si está activo. Solo él cambia la imagen de cada negocio. También puede entrar al mostrador de cualquier negocio.
+- **Operadores**: pertenecen a un negocio y solo entran a su mostrador.
+- Comandos: `business:create`; `user:create --business=<subdominio>` o `--superadmin`; `printer:create --business=<subdominio>`.
+- Los datos anteriores quedaron en el negocio "Mi Papelería" (`demo`).
+
+### Diseño
+- Rediseño aprobado en el lienzo de diseño (cliente, folio, entrada, mostrador, ventana Imprimir y configuración): estilo limpio, letra Plus Jakarta Sans, botones grandes. El **color principal es el de cada negocio** (por defecto rosa fiusha `#C8157A`) y los tonos claros se derivan de él.
+
 ### Página de mostrador — `/print` (con usuario y contraseña)
 - Subes un PDF, eliges impresora, copias, caras, páginas y color, y se **imprime de inmediato**. El folio es solo el número del trabajo.
 - "Últimos trabajos" se actualiza sola cada 4 s (En cola → Imprimiendo → Impreso) y muestra cliente, opciones y errores.
 - Indica si cada impresora está **conectada** o **sin conexión**, según el último aviso de vida de su agente.
 - Los trabajos de clientes muestran el botón **Imprimir**. Abre una ventana con las opciones del cliente, que el operador puede ajustar antes de mandar.
 - Se bloquea tras 5 intentos fallidos de inicio de sesión en un minuto.
+
+- "Por imprimir" (trabajos de clientes en tarjetas) con **buscador** por folio, teléfono o nombre, "Imprimir ahora" (subida directa), "Últimos trabajos" y el **QR** del negocio para imprimir y pegar.
 
 ### Página para clientes — `/subir` (pública, por link o QR)
 - El cliente sube su PDF con su **celular a 10 dígitos** (acepta espacios, guiones o +52) y, si quiere, su nombre. También elige copias, caras, páginas y color; el color solo aparece si alguna impresora lo tiene.
@@ -71,7 +84,10 @@ Tests: **101 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
 - **El cliente se identifica por su celular a 10 dígitos** (`customers.phone`, único). El identificador de WhatsApp (`wa_id`) es opcional, así que la misma persona queda como un solo cliente en web y en WhatsApp.
 - **Un solo servicio para todos los canales.** La página de mostrador, la del cliente, el comando de prueba y (después) WhatsApp usan `PrintJobService`. Las opciones de impresión se validan en una sola clase base (`PrintOptionsRequest`).
 - **Lo que sube el operador imprime directo**, sin importar el `print_mode`, porque el operador está presente.
-- **Los archivos de clientes llegan a la primera sucursal activa.** El link o QR por negocio llega en la Fase 8.
+- **Multicliente por subdominio**, con dominio propio opcional por negocio (también sirve para probar con ngrok, que gratis no da subdominios).
+- **Clientes separados por negocio**: el mismo celular en dos papelerías son dos clientes distintos.
+- **Los archivos de clientes llegan a la primera sucursal activa del negocio.** Elegir sucursal llega en la Fase 8.
+- **El folio usa el consecutivo general del sistema**, compartido entre negocios: cada papelería ve números con saltos (125, 131…). Si se prefiere un consecutivo propio por negocio, se cambia antes de abrirlo a otras papelerías.
 - **Sin Node/Vite.** Las vistas usan CSS integrado para no requerir compilación en la PC del local.
 
 ## Pendientes y siguientes pasos
@@ -80,7 +96,8 @@ Tests: **101 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
 2. **Fase 4, conversión de archivos.** Requiere instalar LibreOffice, Ghostscript y poppler en WSL.
 3. **Página de clientes.** Más adelante: inicio de sesión con código por WhatsApp, precios y vista previa (Fases 5 y 9a).
 4. **Operación.** El agente en Windows corre desde una copia en `C:\agente\agent` que hay que actualizar a mano tras cambios en `agent/`. Conviene automatizarlo o instalarlo como servicio.
-5. Cambiar `APP_NAME` en `backend/.env` por el nombre de la papelería, que aparece en el encabezado de las páginas.
+5. Cambiar `APP_NAME` en `backend/.env` por el nombre de la plataforma (aparece en el panel de superadmin; cada negocio usa su propio nombre).
+6. Antes de abrirlo a otras papelerías: cobros por negocio, aviso de privacidad como encargado de datos (LFPDPPP), administración de operadores desde el panel y dominio propio con certificado comodín (`*.tudominio.com`).
 
 ## Historial
 
@@ -91,3 +108,4 @@ Tests: **101 del backend** (Pest) y **32 del agente** (pytest); todos pasan.
 | `88e9b24` | Página para clientes, folio con teléfono y botón Imprimir |
 | `c36f7ea` | Proxies locales de confianza para ngrok (https) |
 | `681f755` | Documentación de desarrollo local y liga de ngrok |
+| — | Multicliente por subdominio, panel de superadmin, rediseño con color por negocio, QR y buscador |

@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Business;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 /*
@@ -44,7 +46,20 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/**
+ * Send the following requests (and route() URLs) to a business's own host.
+ */
+function onBusiness(Business $business): Business
 {
-    // ..
+    URL::forceRootUrl($business->url());
+
+    return $business;
+}
+
+/**
+ * Send the following requests to the bare base domain (superadmin pages).
+ */
+function onPlatform(): void
+{
+    URL::forceRootUrl(config('app.url'));
 }

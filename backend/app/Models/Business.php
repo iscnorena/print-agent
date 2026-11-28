@@ -1,0 +1,195 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\BusinessFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Validation\Rule;
+
+/**
+ * A print shop using the platform. Each one gets its own subdomain
+ * (gabbana.example.com), optionally a custom domain, and its own look.
+ */
+#[Fillable(['name', 'subdomain', 'custom_domain', 'primary_color', 'is_active'])]
+class Business extends Model
+{
+    /** @use HasFactory<BusinessFactory> */
+    use HasFactory;
+
+    /**
+     * Subdomains that can never belong to a business.
+     */
+    public const RESERVED_SUBDOMAINS = ['www', 'admin', 'api', 'app', 'mail', 'static'];
+
+    /**
+     * White text needs at least this contrast on the primary color (WCAG AA).
+     */
+    public const MIN_BUTTON_CONTRAST = 4.5;
+
+    /**
+     * Validation rules shared by the superadmin form and business:create.
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    public static function rules(?self $ignore = null): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:60'],
+            'subdomain' => [
+                'required', 'string', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/',
+                Rule::notIn(self::RESERVED_SUBDOMAINS),
+                Rule::unique('businesses', 'subdomain')->ignore($ignore),
+            ],
+            'custom_domain' => [
+                'nullable', 'string', 'max:255', 'regex:/^(?=.{1,255}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/',
+                Rule::unique('businesses', 'custom_domain')->ignore($ignore),
+            ],
+            'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'is_active' => ['boolean'],
+        ];
+    }
+
+    /**
+     * Find the active business a request host belongs to: its custom domain,
+     * or "<subdomain>.<base domain>". The bare base domain belongs to none.
+     */
+    public static function resolveFromHost(string $host): ?self
+    {
+        $host = strtolower($host);
+        $baseDomain = strtolower(config('printing.base_domain'));
+
+        $query = self::query()->where('is_active', true);
+
+        if (str_ends_with($host, '.'.$baseDomain)) {
+            $subdomain = substr($host, 0, -strlen('.'.$baseDomain));
+
+            return str_contains($subdomain, '.') ? null : $query->where('subdomain', $subdomain)->first();
+        }
+
+        return $host === $baseDomain ? null : $query->where('custom_domain', $host)->first();
+    }
+
+    /**
+     * Business named by a console command's --business option (its subdomain),
+     * or the only one when the option is omitted and there is exactly one.
+     */
+    public static function forCommand(?string $subdomain): ?self
+    {
+        if ($subdomain !== null) {
+            return self::firstWhere('subdomain', strtolower($subdomain));
+        }
+
+        return self::count() === 1 ? self::first() : null;
+    }
+
+    /**
+     * Absolute URL on this business's own host, e.g. for the customer QR code.
+     */
+    public function url(string $path = '/'): string
+    {
+        $appUrl = parse_url(config('app.url'));
+        $host = $this->custom_domain ?? $this->subdomain.'.'.config('printing.base_domain');
+
+        if ($this->custom_domain !== null) {
+            return 'https://'.$host.'/'.ltrim($path, '/');
+        }
+
+        $port = isset($appUrl['port']) ? ':'.$appUrl['port'] : '';
+
+        return ($appUrl['scheme'] ?? 'https').'://'.$host.$port.'/'.ltrim($path, '/');
+    }
+
+    /**
+     * Contrast ratio of white text on the primary color (1 to 21).
+     */
+    public function buttonTextContrast(): float
+    {
+        return self::contrastWithWhite($this->primary_color);
+    }
+
+    public function hasReadableButtons(): bool
+    {
+        return $this->buttonTextContrast() >= self::MIN_BUTTON_CONTRAST;
+    }
+
+    /**
+     * WCAG contrast ratio between a "#RRGGBB" color and white.
+     */
+    public static function contrastWithWhite(string $hex): float
+    {
+        $channels = array_map(function (string $pair): float {
+            $value = hexdec($pair) / 255;
+
+            return $value <= 0.03928 ? $value / 12.92 : (($value + 0.055) / 1.055) ** 2.4;
+        }, str_split(ltrim($hex, '#'), 2));
+
+        $luminance = 0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2];
+
+        return round(1.05 / ($luminance + 0.05), 2);
+    }
+
+    /**
+     * Location that receives uploads from the public customer page. Until a
+     * business picks per-location links that is its first active location.
+     */
+    public function locationForCustomerUploads(): ?Location
+    {
+        return $this->locations()->where('is_active', true)->orderBy('id')->first();
+    }
+
+    /**
+     * @return HasMany<Location, $this>
+     */
+    public function locations(): HasMany
+    {
+        return $this->hasMany(Location::class);
+    }
+
+    /**
+     * @return HasManyThrough<Printer, Location, $this>
+     */
+    public function printers(): HasManyThrough
+    {
+        return $this->hasManyThrough(Printer::class, Location::class);
+    }
+
+    /**
+     * @return HasManyThrough<PrintJob, Location, $this>
+     */
+    public function printJobs(): HasManyThrough
+    {
+        return $this->hasManyThrough(PrintJob::class, Location::class);
+    }
+
+    /**
+     * @return HasMany<Customer, $this>
+     */
+    public function customers(): HasMany
+    {
+        return $this->hasMany(Customer::class);
+    }
+
+    /**
+     * @return HasMany<User, $this>
+     */
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class);
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'is_active' => 'boolean',
+        ];
+    }
+}

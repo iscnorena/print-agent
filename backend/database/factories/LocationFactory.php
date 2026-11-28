@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\PrintMode;
+use App\Models\Business;
 use App\Models\Location;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -19,6 +20,7 @@ class LocationFactory extends Factory
     public function definition(): array
     {
         return [
+            'business_id' => Business::factory(),
             'name' => fake()->company(),
             'address' => fake()->address(),
             'is_active' => true,

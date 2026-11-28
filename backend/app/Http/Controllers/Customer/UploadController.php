@@ -6,8 +6,7 @@ use App\Enums\Channel;
 use App\Enums\PrintJobStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreUploadRequest;
-use App\Models\Customer;
-use App\Models\Location;
+use App\Models\Business;
 use App\Services\PrintJobService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
@@ -17,9 +16,9 @@ use Illuminate\View\View;
  */
 class UploadController extends Controller
 {
-    public function create(): View
+    public function create(Business $business): View
     {
-        $location = Location::forCustomerUploads();
+        $location = $business->locationForCustomerUploads();
 
         return view('customer.uploads.create', [
             'location' => $location,
@@ -27,12 +26,12 @@ class UploadController extends Controller
         ]);
     }
 
-    public function store(StoreUploadRequest $request, PrintJobService $service): RedirectResponse
+    public function store(StoreUploadRequest $request, Business $business, PrintJobService $service): RedirectResponse
     {
-        $location = Location::forCustomerUploads();
+        $location = $business->locationForCustomerUploads();
         abort_if($location === null, 503);
 
-        $customer = Customer::firstOrCreate(['phone' => $request->phone()]);
+        $customer = $business->customers()->firstOrCreate(['phone' => $request->phone()]);
         if ($request->filled('name')) {
             $customer->update(['profile_name' => $request->string('name')->trim()->toString()]);
         }
@@ -50,6 +49,9 @@ class UploadController extends Controller
         return redirect()->route('customer.uploads.create')->with('submitted', [
             'folio' => $job->folio,
             'queued' => $job->status === PrintJobStatus::Queued,
+            'file' => $job->original_name,
+            'options' => $job->optionsSummary(),
+            'phone' => $customer->formattedPhone(),
         ]);
     }
 }

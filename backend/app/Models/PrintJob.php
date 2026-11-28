@@ -73,6 +73,32 @@ class PrintJob extends Model
     }
 
     /**
+     * Print options in words, e.g. "2 copias · B/N · doble cara · págs. 1-3".
+     */
+    public function optionsSummary(): string
+    {
+        $parts = [
+            $this->copies.' '.($this->copies === 1 ? 'copia' : 'copias'),
+            $this->color ? 'color' : 'B/N',
+            $this->duplex === Duplex::Simplex ? 'una cara' : 'doble cara',
+        ];
+        if ($this->page_range !== null) {
+            $parts[] = 'págs. '.$this->page_range;
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * Jobs of any location of the given business.
+     */
+    #[Scope]
+    protected function forBusiness(Builder $query, Business $business): Builder
+    {
+        return $query->whereRelation('location', 'business_id', $business->id);
+    }
+
+    /**
      * Oldest queued job first, so customers are served in order.
      */
     #[Scope]

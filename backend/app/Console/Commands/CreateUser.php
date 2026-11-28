@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\UserRole;
+use App\Models\Business;
 use App\Models\User;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -9,7 +11,9 @@ use Illuminate\Console\Command;
 
 #[Signature('user:create
     {name : Display name, e.g. "Mostrador"}
-    {email : Used to log in}')]
+    {email : Used to log in}
+    {--business= : Subdomain of the business the operator works for (optional when there is only one)}
+    {--superadmin : Platform owner: manages every business instead of working one}')]
 #[Description('Create an operator who can log in to the web panel, or reset an existing one\'s password')]
 class CreateUser extends Command
 {
@@ -23,6 +27,16 @@ class CreateUser extends Command
             $this->error("Not a valid email: {$email}");
 
             return self::FAILURE;
+        }
+
+        $business = null;
+        if (! $this->option('superadmin')) {
+            $business = Business::forCommand($this->option('business'));
+            if ($business === null) {
+                $this->error('Business not found. Pass --business=<subdomain> or --superadmin.');
+
+                return self::FAILURE;
+            }
         }
 
         $user = User::firstWhere('email', $email);
@@ -45,9 +59,12 @@ class CreateUser extends Command
         $user ??= new User(['email' => $email]);
         $user->name = $this->argument('name');
         $user->password = $password;
+        $user->role = $business === null ? UserRole::Superadmin : UserRole::Operator;
+        $user->business()->associate($business);
         $user->save();
 
-        $this->info("User {$email} saved. Log in at ".route('login'));
+        $loginUrl = $business?->url('/login') ?? rtrim(config('app.url'), '/').'/login';
+        $this->info("User {$email} saved. Log in at {$loginUrl}");
 
         return self::SUCCESS;
     }

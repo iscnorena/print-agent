@@ -8,9 +8,10 @@ use Database\Factories\LocationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'address', 'is_active', 'print_mode', 'ready_expiration_days'])]
+#[Fillable(['business_id', 'name', 'address', 'is_active', 'print_mode', 'ready_expiration_days'])]
 class Location extends Model
 {
     /** @use HasFactory<LocationFactory> */
@@ -25,12 +26,11 @@ class Location extends Model
     }
 
     /**
-     * Location that receives uploads from the public customer page. Until each
-     * business gets its own QR link (phase 8) that is the first active one.
+     * @return BelongsTo<Business, $this>
      */
-    public static function forCustomerUploads(): ?self
+    public function business(): BelongsTo
     {
-        return self::query()->where('is_active', true)->orderBy('id')->first();
+        return $this->belongsTo(Business::class);
     }
 
     /**

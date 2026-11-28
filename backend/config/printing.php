@@ -30,4 +30,11 @@ return [
     */
     'display_timezone' => env('PRINTING_DISPLAY_TIMEZONE', 'America/Mexico_City'),
 
+    /*
+    | Each business is served at "<subdomain>.<base_domain>"; the bare base
+    | domain is the platform itself (superadmin). Locally "localhost" works
+    | out of the box: browsers send *.localhost to this machine.
+    */
+    'base_domain' => env('APP_BASE_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost'),
+
 ];

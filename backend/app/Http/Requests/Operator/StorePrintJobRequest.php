@@ -4,6 +4,7 @@ namespace App\Http\Requests\Operator;
 
 use App\Enums\PrinterStatus;
 use App\Http\Requests\PrintOptionsRequest;
+use App\Models\Business;
 use App\Models\Printer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
@@ -28,7 +29,9 @@ class StorePrintJobRequest extends PrintOptionsRequest
         return [
             ...parent::rules(),
             'file' => $this->pdfRules(),
-            'printer_id' => ['required', 'integer', Rule::exists('printers', 'id')->where('status', PrinterStatus::Active->value)],
+            'printer_id' => ['required', 'integer', Rule::exists('printers', 'id')
+                ->where('status', PrinterStatus::Active->value)
+                ->whereIn('location_id', app(Business::class)->locations()->pluck('id')->all())],
         ];
     }
 

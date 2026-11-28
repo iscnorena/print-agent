@@ -3,8 +3,8 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\PrintOptionsRequest;
+use App\Models\Business;
 use App\Models\Customer;
-use App\Models\Location;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -56,7 +56,7 @@ class StoreUploadRequest extends PrintOptionsRequest
 
     protected function supportsColor(): bool
     {
-        return Location::forCustomerUploads()?->supportsColor() ?? false;
+        return app(Business::class)->locationForCustomerUploads()?->supportsColor() ?? false;
     }
 
     protected function colorUnavailableMessage(): string

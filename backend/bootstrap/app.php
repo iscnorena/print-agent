@@ -1,5 +1,10 @@
 <?php
 
+use App\Http\Middleware\EnsureSuperadmin;
+use App\Http\Middleware\EnsureUserCanOperateBusiness;
+use App\Http\Middleware\IdentifyBusiness;
+use App\Http\Middleware\RequireBusiness;
+use App\Http\Middleware\RequireCentralDomain;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +22,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // plain HTTP; trusting only local proxies keeps https:// links working
         // without letting clients spoof their IP to dodge rate limits.
         $middleware->trustProxies(at: ['127.0.0.1', '::1']);
+
+        // Before route model binding, which scopes {printJob} to the current business.
+        $middleware->web(prepend: [IdentifyBusiness::class]);
+        $middleware->alias([
+            'business' => RequireBusiness::class,
+            'central' => RequireCentralDomain::class,
+            'operates' => EnsureUserCanOperateBusiness::class,
+            'superadmin' => EnsureSuperadmin::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

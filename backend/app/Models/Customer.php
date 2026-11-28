@@ -6,9 +6,10 @@ use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['wa_id', 'phone', 'profile_name'])]
+#[Fillable(['business_id', 'wa_id', 'phone', 'profile_name'])]
 class Customer extends Model
 {
     /** @use HasFactory<CustomerFactory> */
@@ -42,6 +43,14 @@ class Customer extends Model
         }
 
         return substr($this->phone, 0, 3).' '.substr($this->phone, 3, 3).' '.substr($this->phone, 6);
+    }
+
+    /**
+     * @return BelongsTo<Business, $this>
+     */
+    public function business(): BelongsTo
+    {
+        return $this->belongsTo(Business::class);
     }
 
     /**

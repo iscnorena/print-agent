@@ -3,7 +3,9 @@
 use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PrintJobStatus;
+use App\Models\Business;
 use App\Models\Customer;
+use App\Models\Location;
 use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
@@ -17,7 +19,10 @@ function pdfUpload(string $name = 'tarea.pdf'): UploadedFile
 
 beforeEach(function () {
     Storage::fake('local');
-    $this->printer = Printer::factory()->create(['name' => 'Brother casa']);
+    $this->business = onBusiness(Business::factory()->create());
+    $this->location = Location::factory()->create(['business_id' => $this->business->id]);
+    $this->printer = Printer::factory()->create(['location_id' => $this->location->id, 'name' => 'Brother casa']);
+    $this->operator = User::factory()->create(['business_id' => $this->business->id]);
 });
 
 it('sends guests to the login page', function (string $method, string $route) {
@@ -26,10 +31,41 @@ it('sends guests to the login page', function (string $method, string $route) {
     'index' => ['GET', 'operator.print-jobs.index'],
     'list' => ['GET', 'operator.print-jobs.list'],
     'store' => ['POST', 'operator.print-jobs.store'],
+    'qr' => ['GET', 'operator.print-jobs.qr'],
 ]);
 
+it('logs out an operator of another business and asks for another account', function () {
+    $this->actingAs(User::factory()->create())
+        ->get(route('operator.print-jobs.index'))
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => 'Esta cuenta no tiene acceso a este negocio. Entra con otra.']);
+
+    $this->assertGuest();
+});
+
+it('answers the live refresh of an operator of another business with 403', function () {
+    $this->actingAs(User::factory()->create())
+        ->getJson(route('operator.print-jobs.list'))
+        ->assertForbidden();
+});
+
+it('lets the superadmin work any business counter', function () {
+    $this->actingAs(User::factory()->superadmin()->create())
+        ->get(route('operator.print-jobs.index'))
+        ->assertOk()
+        ->assertSee('Configuración');
+});
+
+it('does not exist on the platform domain', function () {
+    onPlatform();
+
+    $this->actingAs(User::factory()->superadmin()->create())
+        ->get(route('operator.print-jobs.index'))
+        ->assertNotFound();
+});
+
 it('sends guests trying to print a waiting job to the login page', function () {
-    $job = PrintJob::factory()->status(PrintJobStatus::Ready)->create();
+    $job = PrintJob::factory()->status(PrintJobStatus::Ready)->create(['location_id' => $this->location->id]);
 
     $this->post(route('operator.print-jobs.queue', $job))->assertRedirect(route('login'));
 
@@ -37,36 +73,57 @@ it('sends guests trying to print a waiting job to the login page', function () {
 });
 
 describe('index', function () {
-    it('shows active printers with their connection state and the latest jobs', function () {
+    it('shows its active printers with their connection state and the latest jobs', function () {
         $this->printer->forceFill(['last_seen_at' => now()])->save();
-        Printer::factory()->disabled()->create(['name' => 'Epson vieja']);
+        Printer::factory()->disabled()->create(['location_id' => $this->location->id, 'name' => 'Epson vieja']);
+        Printer::factory()->create(['name' => 'Impresora ajena']);
         PrintJob::factory()->queuedOn($this->printer)->create(['original_name' => 'examen.pdf']);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->get(route('operator.print-jobs.index'))
             ->assertOk()
-            ->assertSee('Brother casa — conectada')
+            ->assertSee($this->business->name)
+            ->assertSee('Brother casa conectada')
             ->assertDontSee('Epson vieja')
+            ->assertDontSee('Impresora ajena')
             ->assertSee('examen.pdf')
             ->assertSee('En cola');
+    });
+
+    it('never shows jobs of another business', function () {
+        PrintJob::factory()->status(PrintJobStatus::Ready)->create(['original_name' => 'ajeno.pdf']);
+        PrintJob::factory()->queuedOn(Printer::factory()->create())->create(['original_name' => 'otro-ajeno.pdf']);
+
+        $this->actingAs($this->operator)
+            ->get(route('operator.print-jobs.index'))
+            ->assertDontSee('ajeno.pdf');
     });
 });
 
 describe('list', function () {
-    it('returns only the jobs table', function () {
+    it('returns the waiting and recent jobs as HTML fragments', function () {
         PrintJob::factory()->queuedOn($this->printer)->create(['original_name' => 'examen.pdf']);
+        PrintJob::factory()->status(PrintJobStatus::Ready)->create(['location_id' => $this->location->id, 'original_name' => 'tarea.pdf']);
 
-        $this->actingAs(User::factory()->create())
-            ->get(route('operator.print-jobs.list'))
+        $response = $this->actingAs($this->operator)->getJson(route('operator.print-jobs.list'))->assertOk();
+
+        expect($response->json('ready'))->toContain('tarea.pdf')->not->toContain('examen.pdf')
+            ->and($response->json('recent'))->toContain('examen.pdf')->not->toContain('tarea.pdf');
+    });
+});
+
+describe('qr', function () {
+    it('returns the QR code of the business customer page', function () {
+        $this->actingAs($this->operator)
+            ->get(route('operator.print-jobs.qr'))
             ->assertOk()
-            ->assertSee('examen.pdf')
-            ->assertDontSee('<form', false);
+            ->assertHeader('Content-Type', 'image/svg+xml');
     });
 });
 
 describe('store', function () {
     it('queues the uploaded PDF on the chosen printer', function () {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => pdfUpload(),
                 'printer_id' => $this->printer->id,
@@ -92,7 +149,7 @@ describe('store', function () {
     });
 
     it('defaults to black and white, single sided, all pages', function () {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => pdfUpload(),
                 'printer_id' => $this->printer->id,
@@ -109,7 +166,7 @@ describe('store', function () {
     });
 
     it('requires a file, a printer, copies and sides', function () {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [])
             ->assertSessionHasErrors([
                 'file' => 'Elige un archivo PDF.',
@@ -127,7 +184,7 @@ describe('store', function () {
         file_put_contents($path, 'just some text');
         $renamedText = new UploadedFile($path, 'tarea.pdf', 'application/pdf', null, true);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => $renamedText,
                 'printer_id' => $this->printer->id,
@@ -138,7 +195,7 @@ describe('store', function () {
     });
 
     it('rejects a malformed page range', function (string $pageRange) {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => pdfUpload(),
                 'printer_id' => $this->printer->id,
@@ -150,9 +207,9 @@ describe('store', function () {
     })->with(['letters' => 'uno', 'open range' => '3-', 'semicolon' => '1;2']);
 
     it('rejects color on a black and white printer', function () {
-        $printer = Printer::factory()->create(['supports_color' => false]);
+        $printer = Printer::factory()->create(['location_id' => $this->location->id, 'supports_color' => false]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => pdfUpload(),
                 'printer_id' => $printer->id,
@@ -165,10 +222,25 @@ describe('store', function () {
         expect(PrintJob::count())->toBe(0);
     });
 
-    it('rejects a disabled printer', function () {
-        $printer = Printer::factory()->disabled()->create();
+    it('rejects a printer of another business', function () {
+        $printer = Printer::factory()->create();
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
+            ->post(route('operator.print-jobs.store'), [
+                'file' => pdfUpload(),
+                'printer_id' => $printer->id,
+                'copies' => 1,
+                'duplex' => 'simplex',
+            ])
+            ->assertSessionHasErrors(['printer_id' => 'Elige una impresora activa.']);
+
+        expect(PrintJob::count())->toBe(0);
+    });
+
+    it('rejects a disabled printer', function () {
+        $printer = Printer::factory()->disabled()->create(['location_id' => $this->location->id]);
+
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
                 'file' => pdfUpload(),
                 'printer_id' => $printer->id,
@@ -181,7 +253,7 @@ describe('store', function () {
 
 describe('queue', function () {
     beforeEach(function () {
-        $this->customer = Customer::factory()->create(['phone' => '7441234521', 'profile_name' => 'Ana']);
+        $this->customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234521', 'profile_name' => 'Ana']);
         $this->job = PrintJob::factory()->status(PrintJobStatus::Ready)->create([
             'location_id' => $this->printer->location_id,
             'customer_id' => $this->customer->id,
@@ -191,17 +263,28 @@ describe('queue', function () {
         ]);
     });
 
+    it('returns 404 for a job of another business', function () {
+        $foreign = PrintJob::factory()->status(PrintJobStatus::Ready)->create();
+
+        $this->actingAs($this->operator)
+            ->post(route('operator.print-jobs.queue', $foreign), ['copies' => 1, 'duplex' => 'simplex'])
+            ->assertNotFound();
+
+        expect($foreign->fresh()->status)->toBe(PrintJobStatus::Ready);
+    });
+
     it('shows an Imprimir button with the customer for jobs waiting in ready', function () {
-        $this->actingAs(User::factory()->create())
-            ->get(route('operator.print-jobs.list'))
-            ->assertSee('#7-4521')
-            ->assertSee('Ana')
-            ->assertSee('744 123 4521')
-            ->assertSee(route('operator.print-jobs.queue', $this->job));
+        $ready = $this->actingAs($this->operator)->getJson(route('operator.print-jobs.list'))->json('ready');
+
+        expect($ready)
+            ->toContain('#7-4521')
+            ->toContain('Ana')
+            ->toContain('744 123 4521')
+            ->toContain(route('operator.print-jobs.queue', $this->job));
     });
 
     it('applies the operator options and sends the job to the location printer', function () {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.queue', $this->job), [
                 'copies' => 3,
                 'color' => '1',
@@ -223,7 +306,7 @@ describe('queue', function () {
     it('does not print a job that is no longer waiting', function () {
         $this->job->forceFill(['status' => PrintJobStatus::Queued])->save();
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.queue', $this->job), ['copies' => 5, 'duplex' => 'simplex'])
             ->assertRedirect(route('operator.print-jobs.index'))
             ->assertSessionHasErrorsIn('queue', ['job' => 'El folio #7-4521 ya no está esperando para imprimirse.']);
@@ -234,7 +317,7 @@ describe('queue', function () {
     it('rejects color when the location printer is black and white', function () {
         $this->printer->update(['supports_color' => false]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.queue', $this->job), ['copies' => 1, 'color' => '1', 'duplex' => 'simplex'])
             ->assertSessionHasErrorsIn('queue', ['color' => 'Esta impresora solo imprime en blanco y negro.']);
 
