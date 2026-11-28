@@ -54,6 +54,14 @@ class Business extends Model
     }
 
     /**
+     * The bare base domain, where the platform itself (superadmin) lives.
+     */
+    public static function isPlatformHost(string $host): bool
+    {
+        return strtolower($host) === strtolower(config('printing.base_domain'));
+    }
+
+    /**
      * Find the active business a request host belongs to: its custom domain,
      * or "<subdomain>.<base domain>". The bare base domain belongs to none.
      */
