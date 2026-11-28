@@ -1,0 +1,40 @@
+# Nginx de un proyecto. instalar.sh reemplaza __APP__ y __DOMINIO__.
+# El dominio base es la plataforma (/admin y la API del agente); cada papelería es *.__DOMINIO__.
+# certbot (deploy/https.sh) agrega después el bloque HTTPS y la redirección de http a https.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __DOMINIO__ *.__DOMINIO__;
+
+    root /var/www/__APP__/public;
+    index index.php;
+    charset utf-8;
+
+    # PDFs que suben los clientes y el mostrador (el límite de PHP es 20 MB).
+    client_max_body_size 25M;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location = /favicon.ico { access_log off; log_not_found off; }
+    location = /robots.txt  { access_log off; log_not_found off; }
+
+    error_page 404 /index.php;
+
+    location ~ ^/index\.php(/|$) {
+        fastcgi_pass unix:/run/php/__APP__.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_read_timeout 60s;
+    }
+
+    # Nada de archivos ocultos (.env, .git…) ni otros .php.
+    location ~ /\.(?!well-known).* { deny all; }
+    location ~ \.php$ { return 404; }
+}

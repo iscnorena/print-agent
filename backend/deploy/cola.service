@@ -1,0 +1,15 @@
+[Unit]
+Description=__APP__: cola de trabajos
+After=network.target
+
+[Service]
+User=__APP__
+Group=__APP__
+WorkingDirectory=/var/www/__APP__
+# --max-time: se reinicia sola cada hora para liberar memoria y tomar cambios.
+ExecStart=__PHP__ artisan queue:work database --sleep=1 --tries=1 --timeout=120 --max-time=3600
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

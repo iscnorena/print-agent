@@ -25,3 +25,8 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Written on the server by deploy/instalar.sh
+/deploy/.php-version
+/deploy/.correo-https
+/deploy/.dominio
