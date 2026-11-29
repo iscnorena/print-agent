@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PrintJobStatus;
+use App\Enums\ReprintReason;
 use Database\Factories\PrintJobFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'channel', 'order_id', 'location_id', 'customer_id', 'printer_id',
+    'channel', 'order_id', 'reprint_of_id', 'reprint_reason', 'reprinted_by', 'location_id', 'customer_id', 'printer_id',
     'original_path', 'original_name', 'pdf_path', 'total_pages',
     'page_range', 'copies', 'color', 'duplex', 'price',
 ])]
@@ -131,6 +132,7 @@ class PrintJob extends Model
             'channel' => Channel::class,
             'status' => PrintJobStatus::class,
             'duplex' => Duplex::class,
+            'reprint_reason' => ReprintReason::class,
             'color' => 'boolean',
             'price' => 'decimal:2',
             'confirmed_at' => 'datetime',

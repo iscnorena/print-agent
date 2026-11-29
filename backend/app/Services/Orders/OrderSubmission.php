@@ -74,7 +74,7 @@ class OrderSubmission
      */
     public function cancel(Order $order, OrderStatus $status = OrderStatus::Cancelled): void
     {
-        Storage::disk(config('printing.disk'))->deleteDirectory("orders/{$order->id}");
+        Storage::disk(config('printing.disk'))->deleteDirectory($order->storageDir());
 
         $order->update([
             'status' => $status,

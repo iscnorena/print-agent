@@ -61,6 +61,7 @@ class SaveBusinessRequest extends FormRequest
             'whatsapp_phone_number_id.unique' => 'Ese número de WhatsApp ya está en otro negocio.',
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
             'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
+            'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',
         ];
     }
 }

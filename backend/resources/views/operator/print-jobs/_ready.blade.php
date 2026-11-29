@@ -1,4 +1,42 @@
-@forelse ($readyJobs as $job)
+@foreach ($readyOrders as $order)
+    <article class="card ready-card" data-search="{{ strtolower($order->folio.' '.$order->customer?->phone.' '.$order->customer?->profile_name) }}">
+        <div class="ready-folio">
+            <span class="eyebrow">Folio · WhatsApp</span>
+            <span>#{{ $order->folio }}</span>
+        </div>
+        <div class="ready-info">
+            <span style="font-size: 15px; font-weight: 700;">
+                {{ $order->customer?->profile_name ?: 'Sin nombre' }}
+                @if ($order->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $order->customer->formattedPhone() }}</span> @endif
+            </span>
+            <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ implode(' · ', $order->filesSummary()) }}</span>
+            <span class="hint">{{ $order->optionsSummary() }} · {{ $order->confirmed_at?->diffForHumans() }}</span>
+            @if ($order->paper_note)
+                <span class="paper-note">Papel {{ $order->paper_note }}: cobrar aparte</span>
+            @endif
+        </div>
+        <div class="ready-total">
+            <span class="eyebrow">Total</span>
+            <span>{{ \App\Services\Orders\OrderQuote::money($order->amountToCharge()) }}</span>
+        </div>
+        <div class="row" style="gap: 8px;">
+            <a class="btn btn-ghost" href="{{ route('operator.orders.download', $order) }}" title="Descargar los archivos para imprimirlos a mano">Descargar</a>
+            <button type="button" class="btn js-charge"
+                data-url="{{ route('operator.orders.charge', $order) }}"
+                data-folio="{{ $order->folio }}"
+                data-customer="{{ trim(($order->customer?->profile_name ?: 'Sin nombre').' · '.$order->customer?->formattedPhone(), ' ·') }}"
+                data-files="{{ implode(' · ', $order->filesSummary()) }}"
+                data-options="{{ $order->optionsSummary() }}"
+                data-paper="{{ $order->paper_note }}"
+                data-total="{{ number_format($order->amountToCharge(), 2, '.', '') }}">
+                @include('partials.printer-icon')
+                Cobrar e imprimir
+            </button>
+        </div>
+    </article>
+@endforeach
+
+@foreach ($readyJobs as $job)
     <article class="card ready-card" data-search="{{ strtolower($job->folio.' '.$job->customer?->phone.' '.$job->customer?->profile_name) }}">
         <div class="ready-folio">
             <span class="eyebrow">Folio</span>
@@ -25,6 +63,8 @@
             Imprimir
         </button>
     </article>
-@empty
+@endforeach
+
+@if ($readyOrders->isEmpty() && $readyJobs->isEmpty())
     <div class="card muted" style="text-align: center; padding: 28px;">No hay trabajos de clientes esperando.</div>
-@endforelse
+@endif

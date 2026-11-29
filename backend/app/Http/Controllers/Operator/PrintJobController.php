@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Operator;
 
 use App\Enums\Channel;
+use App\Enums\OrderStatus;
 use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
+use App\Enums\ReprintReason;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Operator\QueuePrintJobRequest;
 use App\Http\Requests\Operator\StorePrintJobRequest;
 use App\Models\Business;
+use App\Models\Order;
 use App\Models\PrintJob;
 use App\Services\PrintJobService;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
@@ -31,20 +34,50 @@ class PrintJobController extends Controller
     {
         return view('operator.print-jobs.index', [
             'printers' => $business->printers()->where('printers.status', PrinterStatus::Active)->orderBy('printers.name')->get(),
-            'readyJobs' => $this->readyJobs($business),
-            'recentJobs' => $this->recentJobs($business),
+            'reprintReasons' => ReprintReason::cases(),
+            ...$this->lists($business),
         ]);
     }
 
     /**
-     * Both job lists as HTML; the page polls this to show changes live.
+     * Both lists as HTML; the page polls this to show changes live.
      */
     public function list(Business $business): JsonResponse
     {
+        $lists = $this->lists($business);
+
         return response()->json([
-            'ready' => view('operator.print-jobs._ready', ['readyJobs' => $this->readyJobs($business)])->render(),
-            'recent' => view('operator.print-jobs._recent', ['recentJobs' => $this->recentJobs($business)])->render(),
+            'ready' => view('operator.print-jobs._ready', $lists)->render(),
+            'recent' => view('operator.print-jobs._recent', $lists)->render(),
         ]);
+    }
+
+    /**
+     * What waits to be printed (WhatsApp orders and web jobs) and what was done lately.
+     *
+     * @return array{readyOrders: Collection<int, Order>, readyJobs: Collection<int, PrintJob>, recentOrders: Collection<int, Order>, recentJobs: Collection<int, PrintJob>}
+     */
+    private function lists(Business $business): array
+    {
+        return [
+            'readyOrders' => Order::query()
+                ->where('business_id', $business->id)
+                ->where('status', OrderStatus::Confirmed)
+                ->whereHas('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
+                ->with(['customer', 'files', 'printJobs'])
+                ->orderBy('confirmed_at')
+                ->get(),
+            'readyJobs' => $this->readyJobs($business),
+            'recentOrders' => Order::query()
+                ->where('business_id', $business->id)
+                ->where('status', OrderStatus::Confirmed)
+                ->whereDoesntHave('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
+                ->with(['customer', 'files', 'printJobs'])
+                ->latest('confirmed_at')
+                ->limit(10)
+                ->get(),
+            'recentJobs' => $this->recentJobs($business),
+        ];
     }
 
     public function store(StorePrintJobRequest $request, PrintJobService $service): RedirectResponse
@@ -106,6 +139,7 @@ class PrintJobController extends Controller
     {
         return PrintJob::query()
             ->forBusiness($business)
+            ->whereNull('order_id')
             ->where('status', PrintJobStatus::Ready)
             ->with(['customer', 'location'])
             ->orderBy('ready_at')
@@ -120,6 +154,7 @@ class PrintJobController extends Controller
     {
         return PrintJob::query()
             ->forBusiness($business)
+            ->whereNull('order_id')
             ->where('status', '!=', PrintJobStatus::Ready)
             ->with(['printer', 'customer'])
             ->latest('id')

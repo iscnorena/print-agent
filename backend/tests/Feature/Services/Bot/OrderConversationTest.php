@@ -48,11 +48,11 @@ function orderWithFiles(int $grayPhotos = 0, ?array $pdfColor = [1, 0.5, 0]): Or
     $disk = Storage::disk(config('printing.disk'));
 
     if ($pdfColor !== null) {
-        $disk->put("orders/{$order->id}/tarea.pdf", pdfWithColor($pdfColor));
+        $disk->put($order->storageDir().'/tarea.pdf', pdfWithColor($pdfColor));
         $order->files()->create([
             'kind' => OrderFileKind::Pdf, 'original_name' => 'tarea.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1,
-            'path' => "orders/{$order->id}/tarea.pdf", 'pages' => count($pdfColor),
-            'page_color_areas' => app(PdfTools::class)->colorAreas($disk->path("orders/{$order->id}/tarea.pdf")),
+            'path' => $order->storageDir().'/tarea.pdf', 'pages' => count($pdfColor),
+            'page_color_areas' => app(PdfTools::class)->colorAreas($disk->path($order->storageDir().'/tarea.pdf')),
         ]);
     }
 
@@ -60,8 +60,8 @@ function orderWithFiles(int $grayPhotos = 0, ?array $pdfColor = [1, 0.5, 0]): Or
         if ($grayPhotos === 0) {
             break;
         }
-        $disk->put("orders/{$order->id}/foto{$i}.jpg", photoJpeg(120, 120, 120));
-        $order->files()->create(['kind' => OrderFileKind::Image, 'mime' => 'image/jpeg', 'size_bytes' => 1, 'path' => "orders/{$order->id}/foto{$i}.jpg", 'pages' => 1]);
+        $disk->put($order->storageDir()."/foto{$i}.jpg", photoJpeg(120, 120, 120));
+        $order->files()->create(['kind' => OrderFileKind::Image, 'mime' => 'image/jpeg', 'size_bytes' => 1, 'path' => $order->storageDir()."/foto{$i}.jpg", 'pages' => 1]);
     }
 
     // The customer wrote recently, so the bot may answer freely.
@@ -246,7 +246,7 @@ it('cancels and deletes the files', function () {
 
     expect($order->status)->toBe(OrderStatus::Cancelled)
         ->and(lastBotMessage()['text']['body'])->toBe('Cancelé tu pedido. Cuando quieras imprimir algo, mándame tus archivos.')
-        ->and(Storage::disk(config('printing.disk'))->allFiles("orders/{$order->id}"))->toBe([]);
+        ->and(Storage::disk(config('printing.disk'))->allFiles($order->storageDir()))->toBe([]);
 });
 
 it('queues right away when the location prints automatically', function () {

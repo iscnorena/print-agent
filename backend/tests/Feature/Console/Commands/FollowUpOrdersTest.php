@@ -26,8 +26,8 @@ beforeEach(function () {
         'business_id' => $business->id, 'location_id' => $location->id, 'customer_id' => $customer->id,
         'status' => OrderStatus::Quoting, 'step' => OrderStep::Copies, 'color' => false,
     ]);
-    $this->order->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => 'tarea.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1, 'path' => "orders/{$this->order->id}/tarea.pdf", 'pages' => 1, 'page_color_areas' => [0.0]]);
-    Storage::disk(config('printing.disk'))->put("orders/{$this->order->id}/tarea.pdf", '%PDF-');
+    $this->order->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => 'tarea.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1, 'path' => $this->order->storageDir().'/tarea.pdf', 'pages' => 1, 'page_color_areas' => [0.0]]);
+    Storage::disk(config('printing.disk'))->put($this->order->storageDir().'/tarea.pdf', '%PDF-');
 });
 
 function silentFor(Order $order, int $hours, int $extraMinutes = 1): void
@@ -89,7 +89,7 @@ it('marks the order abandoned when the window closes, keeping the files', functi
         ->status->toBe(OrderStatus::Abandoned)
         ->abandoned_at->not->toBeNull()
         ->and(texts())->toBe([]);
-    Storage::disk(config('printing.disk'))->assertExists("orders/{$this->order->id}/tarea.pdf");
+    Storage::disk(config('printing.disk'))->assertExists($this->order->storageDir().'/tarea.pdf');
 });
 
 it('deletes the files after 72 hours', function () {
@@ -99,7 +99,7 @@ it('deletes the files after 72 hours', function () {
     followUp();
 
     expect($this->order->fresh()->status)->toBe(OrderStatus::Expired)
-        ->and(Storage::disk(config('printing.disk'))->allFiles("orders/{$this->order->id}"))->toBe([]);
+        ->and(Storage::disk(config('printing.disk'))->allFiles($this->order->storageDir()))->toBe([]);
 });
 
 it('never touches confirmed orders', function () {

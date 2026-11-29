@@ -6,6 +6,8 @@ use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
+use App\Enums\PrintJobStatus;
+use Carbon\CarbonInterface;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'business_id', 'location_id', 'customer_id', 'folio', 'channel', 'status', 'step', 'last_file_at', 'summarized_at',
     'images_per_sheet', 'color', 'copies', 'paper_note', 'images_pdf_path', 'images_pdf_areas', 'total', 'confirmed_at', 'cancelled_at',
-    'last_message_at', 'reminded_at', 'abandoned_at',
+    'last_message_at', 'reminded_at', 'abandoned_at', 'charged_total', 'paid_at', 'files_deleted_at',
 ])]
 class Order extends Model
 {
@@ -38,6 +40,67 @@ class Order extends Model
             ->whereIn('status', OrderStatus::resumable())
             ->latest('id')
             ->first();
+    }
+
+    /**
+     * Folder of the customer's files, grouped by month (Mexico time) so a
+     * year of orders stays easy to browse: "orders/2026-11/125".
+     */
+    public function storageDir(): string
+    {
+        return 'orders/'.self::month($this->created_at ?? now()).'/'.$this->id;
+    }
+
+    /**
+     * "2026-11" for a moment, in the timezone the business works in.
+     */
+    public static function month(CarbonInterface $at): string
+    {
+        return $at->copy()->timezone(config('printing.display_timezone'))->format('Y-m');
+    }
+
+    /**
+     * What the counter charges: the quote, or the amount the operator set.
+     */
+    public function amountToCharge(): float
+    {
+        return (float) ($this->charged_total ?? $this->total);
+    }
+
+    /**
+     * Where the order is at the counter, from its print jobs (reprints excluded).
+     */
+    public function counterStatus(): PrintJobStatus
+    {
+        $statuses = $this->printJobs->whereNull('reprint_of_id')->pluck('status');
+
+        foreach ([PrintJobStatus::Failed, PrintJobStatus::Ready, PrintJobStatus::Printing, PrintJobStatus::Queued, PrintJobStatus::Expired] as $status) {
+            if ($statuses->contains($status)) {
+                return $status;
+            }
+        }
+
+        return $statuses->isEmpty() ? PrintJobStatus::Confirmed : PrintJobStatus::Printed;
+    }
+
+    /**
+     * The customer's choices in words, e.g. "Color · 2 copias · 4 fotos por hoja".
+     */
+    public function optionsSummary(): string
+    {
+        return implode(' · ', array_filter([
+            $this->color ? 'Color' : 'B/N',
+            $this->copies === 1 ? '1 copia' : "{$this->copies} copias",
+            $this->hasImages() && $this->images_per_sheet !== null ? "{$this->images_per_sheet} fotos por hoja" : null,
+        ]));
+    }
+
+    /**
+     * Printed and its files still kept, so the counter may print it again.
+     */
+    public function canBeReprinted(): bool
+    {
+        return $this->files_deleted_at === null && $this->counterStatus() === PrintJobStatus::Printed;
     }
 
     /**
@@ -130,6 +193,9 @@ class Order extends Model
             'last_message_at' => 'datetime',
             'reminded_at' => 'datetime',
             'abandoned_at' => 'datetime',
+            'charged_total' => 'decimal:2',
+            'paid_at' => 'datetime',
+            'files_deleted_at' => 'datetime',
         ];
     }
 }

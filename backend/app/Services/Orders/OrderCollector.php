@@ -67,7 +67,7 @@ class OrderCollector
                 'status' => OrderStatus::Collecting,
             ]);
 
-            $path = "orders/{$order->id}/".Str::uuid().'.'.$kind->extension($info['mime']);
+            $path = $order->storageDir().'/'.Str::uuid().'.'.$kind->extension($info['mime']);
             Storage::disk(config('printing.disk'))->put($path, $contents);
 
             // A file that arrives while the bot is asking questions (or after the

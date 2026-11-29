@@ -12,6 +12,14 @@
         .ready-folio { display: flex; flex-direction: column; gap: 2px; min-width: 120px; }
         .ready-folio span:last-child { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .ready-info { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; min-width: 0; }
+        .ready-total { display: flex; flex-direction: column; gap: 2px; min-width: 80px; }
+        .ready-total span:last-child { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .paper-note { align-self: flex-start; font-size: 13px; font-weight: 700; color: var(--warn); background: var(--warn-bg); padding: 2px 10px; border-radius: 999px; }
+        .money-input { display: flex; align-items: center; gap: 6px; font-size: 28px; font-weight: 800; }
+        .money-input input { width: 160px; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .reasons { display: grid; gap: 8px; }
+        .reasons label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+        .reasons label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
         .search { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius); width: 280px; max-width: 100%; }
         .search:focus-within { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .search input { flex-grow: 1; min-width: 0; border: 0; font: inherit; font-size: 15px; color: var(--ink); background: transparent; outline: none; }
@@ -45,7 +53,7 @@
                 <div class="row" style="justify-content: space-between;">
                     <div class="row" style="gap: 10px;">
                         <h1 id="ready-title" style="font-size: 22px;">Por imprimir</h1>
-                        <span class="count" id="ready-count">{{ $readyJobs->count() }} esperando</span>
+                        <span class="count" id="ready-count">{{ $readyOrders->count() + $readyJobs->count() }} esperando</span>
                     </div>
                     <label class="search">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6474" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -197,6 +205,69 @@
         </form>
     </dialog>
 
+    <dialog id="charge-dialog" aria-labelledby="charge-title">
+        <form id="charge-form" method="POST" data-once>
+            @csrf
+            <div class="dialog-head">
+                <div class="stack" style="gap: 4px; flex-grow: 1; min-width: 0;">
+                    <span class="eyebrow">Cobrar e imprimir · WhatsApp</span>
+                    <h2 id="charge-title" style="font-size: 28px; font-variant-numeric: tabular-nums;"></h2>
+                    <span id="charge-customer" style="font-size: 15px; color: var(--ink-2);"></span>
+                </div>
+                <button type="button" class="icon-btn" aria-label="Cerrar" data-close>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="dialog-body">
+                <div class="stack" style="gap: 4px; padding: 12px; background: var(--bg); border-radius: var(--radius);">
+                    <span id="charge-files" class="file-name" style="font-size: 15px;"></span>
+                    <span id="charge-options" class="hint"></span>
+                </div>
+                <span id="charge-paper" class="paper-note" hidden></span>
+                <div class="field">
+                    <label for="charge-amount">Total a cobrar</label>
+                    <div class="money-input">$ <input id="charge-amount" class="input" type="text" name="amount" inputmode="decimal" autocomplete="off" required></div>
+                    <span class="hint">Es lo que cotizó el bot. Cámbialo si cobras otra cantidad; las dos quedan registradas.</span>
+                </div>
+            </div>
+            <div class="dialog-foot">
+                <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+                <button type="submit" class="btn">@include('partials.printer-icon') Cobrar e imprimir</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="reprint-dialog" aria-labelledby="reprint-title">
+        <form id="reprint-form" method="POST" data-once>
+            @csrf
+            <div class="dialog-head">
+                <div class="stack" style="gap: 4px; flex-grow: 1; min-width: 0;">
+                    <span class="eyebrow">Reimprimir sin cobrar</span>
+                    <h2 id="reprint-title" style="font-size: 28px; font-variant-numeric: tabular-nums;"></h2>
+                    <span id="reprint-files" class="file-name" style="font-size: 15px; color: var(--ink-2);"></span>
+                </div>
+                <button type="button" class="icon-btn" aria-label="Cerrar" data-close>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="dialog-body">
+                <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 8px;">¿Por qué se reimprime?</legend>
+                    <div class="reasons">
+                        @foreach ($reprintReasons as $reason)
+                            <label><input type="radio" name="reason" value="{{ $reason->value }}" required> {{ $reason->label() }}</label>
+                        @endforeach
+                    </div>
+                </fieldset>
+                <p class="hint">Se imprime otra vez todo el pedido con las mismas opciones. Queda registrado para el reporte de merma.</p>
+            </div>
+            <div class="dialog-foot">
+                <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+                <button type="submit" class="btn">@include('partials.printer-icon') Reimprimir</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="qr-dialog" aria-labelledby="qr-title">
         <div class="dialog-head">
             <div class="stack" style="gap: 4px; flex-grow: 1;">
@@ -259,6 +330,40 @@
                 queueForm.querySelector(`input[name=duplex][value=${duplex}]`).checked = true;
                 queueForm.querySelector(`input[name=color][value="${data.color}"]`).checked = true;
                 queueDialog.showModal();
+            });
+
+            // "Cobrar e imprimir" on a WhatsApp order: confirm or adjust the total.
+            const chargeDialog = document.getElementById('charge-dialog');
+            const chargeForm = document.getElementById('charge-form');
+            ready.addEventListener('click', (event) => {
+                const button = event.target.closest('.js-charge');
+                if (!button) return;
+                const data = button.dataset;
+                chargeForm.action = data.url;
+                document.getElementById('charge-title').textContent = `#${data.folio}`;
+                document.getElementById('charge-customer').textContent = data.customer;
+                document.getElementById('charge-files').textContent = data.files;
+                document.getElementById('charge-options').textContent = data.options;
+                const paper = document.getElementById('charge-paper');
+                paper.hidden = !data.paper;
+                paper.textContent = data.paper ? `Papel ${data.paper}: cobrar aparte` : '';
+                const amount = document.getElementById('charge-amount');
+                amount.value = Number(data.total) % 1 === 0 ? String(Number(data.total)) : data.total;
+                chargeDialog.showModal();
+                amount.select();
+            });
+
+            // "Reimprimir" on a printed WhatsApp order: ask why.
+            const reprintDialog = document.getElementById('reprint-dialog');
+            const reprintForm = document.getElementById('reprint-form');
+            document.getElementById('recent').addEventListener('click', (event) => {
+                const button = event.target.closest('.js-reprint');
+                if (!button) return;
+                reprintForm.action = button.dataset.url;
+                reprintForm.reset();
+                document.getElementById('reprint-title').textContent = `#${button.dataset.folio}`;
+                document.getElementById('reprint-files').textContent = button.dataset.files;
+                reprintDialog.showModal();
             });
 
             document.getElementById('qr-open').addEventListener('click', () => document.getElementById('qr-dialog').showModal());

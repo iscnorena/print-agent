@@ -110,6 +110,20 @@ it('saves the preview watermark text, or clears it back to the business name', f
     expect($business->fresh())->watermark_text->toBeNull()->and($business->fresh()->watermarkText())->toBe('Gabbana');
 });
 
+it('keeps customers\' files 7 days unless the business sets otherwise', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    expect($business->fresh()->file_retention_days)->toBe(7);
+
+    $put = fn (mixed $days) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'file_retention_days' => $days,
+    ]);
+
+    $put('30')->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->file_retention_days)->toBe(30);
+
+    $put('0')->assertSessionHasErrors(['file_retention_days' => 'Escribe los días para borrar los archivos, de 1 a 365.']);
+});
+
 it('shows the contrast warning for a color white text cannot be read on', function () {
     $business = Business::factory()->create(['primary_color' => '#FFD60A']);
 
