@@ -70,8 +70,14 @@ class OrderCollector
             $path = "orders/{$order->id}/".Str::uuid().'.'.$kind->extension($info['mime']);
             Storage::disk(config('printing.disk'))->put($path, $contents);
 
-            // A file that arrives while the bot is asking questions reopens collection.
-            $order->update(['status' => OrderStatus::Collecting, 'last_file_at' => now()]);
+            // A file that arrives while the bot is asking questions (or after the
+            // customer went quiet) reopens collection.
+            $order->update([
+                'status' => OrderStatus::Collecting,
+                'last_file_at' => now(),
+                'last_message_at' => now(),
+                'abandoned_at' => null,
+            ]);
 
             return $order->files()->create([
                 'kind' => $kind,

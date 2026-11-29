@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'business_id', 'location_id', 'customer_id', 'folio', 'channel', 'status', 'step', 'last_file_at', 'summarized_at',
     'images_per_sheet', 'color', 'copies', 'paper_note', 'images_pdf_path', 'images_pdf_areas', 'total', 'confirmed_at', 'cancelled_at',
+    'last_message_at', 'reminded_at', 'abandoned_at',
 ])]
 class Order extends Model
 {
@@ -27,13 +28,14 @@ class Order extends Model
     use HasFactory;
 
     /**
-     * The customer's order that still accepts files, if any.
+     * The customer's order that still accepts files or answers, if any. An
+     * abandoned one whose files are still kept counts: writing again resumes it.
      */
     public static function openFor(Customer $customer): ?self
     {
         return self::query()
             ->where('customer_id', $customer->id)
-            ->whereIn('status', OrderStatus::open())
+            ->whereIn('status', OrderStatus::resumable())
             ->latest('id')
             ->first();
     }
@@ -125,6 +127,9 @@ class Order extends Model
             'total' => 'decimal:2',
             'confirmed_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'last_message_at' => 'datetime',
+            'reminded_at' => 'datetime',
+            'abandoned_at' => 'datetime',
         ];
     }
 }

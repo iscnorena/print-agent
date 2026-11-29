@@ -53,6 +53,37 @@ class OrderConversation
     }
 
     /**
+     * Before WhatsApp's 24-hour window closes: ask whether they are still there
+     * and repeat the pending question, so one tap reopens the window.
+     */
+    public function remind(Order $order): void
+    {
+        $hours = max(1, config('whatsapp.abandon_after_hours') - config('whatsapp.remind_after_hours'));
+        $within = $hours === 1 ? 'la próxima hora' : "las próximas {$hours} horas";
+        $this->say($order, "Hola, ¿sigues ahí? Tu pedido está esperando tu respuesta. Si no me contestas en {$within}, lo daré de baja.");
+
+        $order->step === null ? $this->askNext($order) : $this->ask($order, $order->step);
+    }
+
+    /**
+     * An abandoned order whose files are still kept: the customer wrote again.
+     * A tapped button answers the pending question; anything else repeats it.
+     */
+    public function resume(Order $order, string $input): void
+    {
+        $order->update(['status' => OrderStatus::Quoting, 'abandoned_at' => null, 'reminded_at' => null]);
+
+        if ($order->step !== null && str_contains($input, ':')) {
+            $this->handle($order, $input);
+
+            return;
+        }
+
+        $this->say($order, 'Retomé tu pedido pendiente.');
+        $order->step === null ? $this->start($order) : $this->ask($order, $order->step);
+    }
+
+    /**
      * The customer answered: a button or list id, or what they typed.
      */
     public function handle(Order $order, string $input): void

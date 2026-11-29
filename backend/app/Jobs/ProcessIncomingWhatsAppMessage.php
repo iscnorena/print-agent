@@ -105,8 +105,18 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             return self::greeting($business);
         }
 
-        if ($order->status === OrderStatus::Quoting || OrderConversation::wantsToCancel($input)) {
-            $order->load(['files', 'business', 'customer', 'location']);
+        // Every message reopens WhatsApp's 24-hour window: the follow-up counts from here.
+        $order->update(['last_message_at' => now()]);
+        $order->load(['files', 'business', 'customer', 'location']);
+
+        // The customer went quiet and is back before the files were deleted: pick it up.
+        if ($order->status === OrderStatus::Abandoned && ! OrderConversation::wantsToCancel($input)) {
+            $conversation->resume($order, $input);
+
+            return null;
+        }
+
+        if (in_array($order->status, [OrderStatus::Quoting, OrderStatus::Abandoned], true) || OrderConversation::wantsToCancel($input)) {
             $conversation->handle($order, $input);
 
             return null;

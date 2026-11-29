@@ -178,10 +178,10 @@ class WhatsAppClient
 
         $messageId = $response->json('messages.0.id');
         if ($messageId !== null) {
-            WhatsAppMessage::create([
+            // The message is already sent: keeping a record must never break the conversation.
+            WhatsAppMessage::firstOrCreate(['wa_message_id' => $messageId], [
                 'business_id' => $business->id,
                 'customer_id' => $customer->id,
-                'wa_message_id' => $messageId,
                 'direction' => 'out',
                 'type' => $type,
                 'body' => $logBody,

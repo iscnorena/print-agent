@@ -9,4 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('jobs:expire')->daily()->withoutOverlapping();
-Schedule::command('orders:expire-abandoned')->hourly()->withoutOverlapping();
+Schedule::command('orders:follow-up')->everyFifteenMinutes()->withoutOverlapping();

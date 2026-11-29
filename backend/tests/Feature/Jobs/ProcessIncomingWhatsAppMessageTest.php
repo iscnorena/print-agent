@@ -42,7 +42,7 @@ beforeEach(function () {
  */
 function fakeMeta(array $media = []): void
 {
-    $responses = [GRAPH.'/100200300/messages' => Http::response(['messages' => [['id' => 'wamid.out.'.fake()->uuid()]]])];
+    $responses = [GRAPH.'/100200300/messages' => fn () => Http::response(['messages' => [['id' => 'wamid.out.'.fake()->uuid()]]])];
 
     foreach ($media as $id => $file) {
         $responses[GRAPH.'/'.$id] = Http::response([
@@ -258,6 +258,57 @@ it('cancels an order while files are still arriving', function () {
 
     expect(Order::sole()->status)->toBe(OrderStatus::Cancelled)
         ->and(sentTexts())->toBe(['Cancelé tu pedido. Cuando quieras imprimir algo, mándame tus archivos.']);
+});
+
+describe('an abandoned order whose files are kept', function () {
+    beforeEach(function () {
+        $customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234567', 'wa_id' => '5217441234567']);
+        $this->abandoned = Order::factory()->create([
+            'business_id' => $this->business->id, 'location_id' => $this->location->id, 'customer_id' => $customer->id,
+            'status' => OrderStatus::Abandoned, 'step' => OrderStep::Copies, 'color' => false,
+            'abandoned_at' => now()->subHour(), 'last_message_at' => now()->subHours(25),
+        ]);
+        $this->abandoned->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => 'a.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1, 'path' => 'a.pdf', 'pages' => 1, 'page_color_areas' => [0.0]]);
+    });
+
+    it('is picked up where it was when the customer writes again', function () {
+        fakeMeta();
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola, sigo aquí']]);
+
+        expect($this->abandoned->fresh())
+            ->status->toBe(OrderStatus::Quoting)
+            ->abandoned_at->toBeNull()
+            ->last_message_at->toBeGreaterThan(now()->subMinute())
+            ->and(sentTexts())->toBe(['Retomé tu pedido pendiente.']);
+        Http::assertSent(fn (Request $request) => ($request['interactive']['body']['text'] ?? null) === '¿Cuántas copias quieres?');
+    });
+
+    it('takes a tapped button as the answer', function () {
+        fakeMeta();
+
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'copies:2', 'title' => '2 copias']]]);
+
+        expect($this->abandoned->fresh())->status->toBe(OrderStatus::Quoting)->copies->toBe(2)->step->toBe(OrderStep::Review);
+    });
+
+    it('gets the new files the customer sends', function () {
+        fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'b.pdf']]);
+
+        expect(Order::count())->toBe(1)
+            ->and($this->abandoned->fresh())->status->toBe(OrderStatus::Collecting)->abandoned_at->toBeNull()
+            ->and($this->abandoned->files()->count())->toBe(2);
+    });
+
+    it('can still be cancelled', function () {
+        fakeMeta();
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Cancelar']]);
+
+        expect($this->abandoned->fresh()->status)->toBe(OrderStatus::Cancelled);
+    });
 });
 
 it('does not process the same message twice', function () {

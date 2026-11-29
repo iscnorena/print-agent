@@ -36,6 +36,11 @@ return new class extends Migration
             $table->decimal('total', 10, 2)->nullable();
             $table->timestamp('confirmed_at')->nullable();
             $table->timestamp('cancelled_at')->nullable();
+            // Follow-up of unanswered orders, counted from the customer's last message.
+            $table->timestamp('last_message_at')->nullable();
+            $table->timestamp('reminded_at')->nullable();
+            $table->timestamp('abandoned_at')->nullable();
+            $table->index(['status', 'last_message_at']);
         });
 
         Schema::table('order_files', function (Blueprint $table) {
@@ -64,9 +69,11 @@ return new class extends Migration
 
         Schema::table('orders', function (Blueprint $table) {
             $table->dropUnique(['folio']);
+            $table->dropIndex(['status', 'last_message_at']);
             $table->dropColumn([
                 'folio', 'step', 'images_per_sheet', 'color', 'copies', 'paper_note',
                 'images_pdf_path', 'images_pdf_areas', 'total', 'confirmed_at', 'cancelled_at',
+                'last_message_at', 'reminded_at', 'abandoned_at',
             ]);
         });
 
