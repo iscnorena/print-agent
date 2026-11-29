@@ -85,6 +85,28 @@ def is_windows() -> bool:
     return platform.system() == "Windows"
 
 
+def sumatra_candidates(configured: str | None, env: dict[str, str], agent_dir: Path) -> list[Path]:
+    """Places SumatraPDF usually lives, in the order they are tried."""
+    candidates = [Path(configured)] if configured else []
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        if env.get(var):
+            candidates.append(Path(env[var]) / "SumatraPDF" / "SumatraPDF.exe")
+    candidates.append(agent_dir / "SumatraPDF.exe")  # portable copy next to the agent
+    on_path = shutil.which("SumatraPDF")
+    if on_path:
+        candidates.append(Path(on_path))
+    return candidates
+
+
+def find_sumatra(configured: str | None, env: dict[str, str], agent_dir: Path,
+                 is_file=Path.is_file) -> str | None:
+    """The configured SumatraPDF when it exists, else the first one found in the usual places."""
+    for candidate in sumatra_candidates(configured, env, agent_dir):
+        if is_file(candidate):
+            return str(candidate)
+    return None
+
+
 def list_printers() -> list[str]:
     if is_windows():
         out = subprocess.run(
