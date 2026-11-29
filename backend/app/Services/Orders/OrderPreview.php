@@ -58,13 +58,13 @@ class OrderPreview
 
             imagecopyresampled($canvas, $thumb, $x, $y, 0, 0, self::THUMB_WIDTH, self::THUMB_HEIGHT, imagesx($thumb), imagesy($thumb));
             imagerectangle($canvas, $x, $y, $x + self::THUMB_WIDTH - 1, $y + self::THUMB_HEIGHT - 1, $border);
-            self::watermark($canvas, $x, $y);
+            self::watermark($canvas, $x, $y, $order->business->watermarkText());
             imagedestroy($thumb);
         }
 
         if ($more > 0) {
-            $text = $more === 1 ? '+ 1 hoja mas' : "+ {$more} hojas mas";
-            imagestring($canvas, 5, self::GAP, imagesy($canvas) - 30, $text, imagecolorallocate($canvas, 60, 66, 78));
+            $text = $more === 1 ? '+ 1 hoja más' : "+ {$more} hojas más";
+            imagettftext($canvas, 14, 0, self::GAP, imagesy($canvas) - 14, imagecolorallocate($canvas, 60, 66, 78), resource_path('fonts/DejaVuSans-Bold.ttf'), $text);
         }
 
         ob_start();
@@ -75,35 +75,45 @@ class OrderPreview
     }
 
     /**
-     * "VISTA PREVIA" across a sheet, half transparent.
+     * "VISTA PREVIA" and the business's text across a sheet, diagonal and half transparent.
      */
-    private static function watermark(GdImage $canvas, int $x, int $y): void
+    private static function watermark(GdImage $canvas, int $x, int $y, string $businessText): void
     {
-        $text = 'VISTA PREVIA';
-        $small = imagecreatetruecolor(imagefontwidth(5) * strlen($text) + 8, imagefontheight(5) + 6);
-        $white = imagecolorallocate($small, 255, 255, 255);
-        imagefill($small, 0, 0, $white);
-        imagecolortransparent($small, $white);
-        imagestring($small, 5, 4, 3, $text, imagecolorallocate($small, 200, 21, 122));
+        $font = resource_path('fonts/DejaVuSans-Bold.ttf');
+        $angle = 35.0;
+        $color = imagecolorallocatealpha($canvas, 200, 21, 122, 70);
+        $centerX = $x + self::THUMB_WIDTH / 2;
+        $centerY = $y + self::THUMB_HEIGHT / 2;
 
-        $width = (int) (self::THUMB_WIDTH * 0.9);
-        $height = (int) ($width * imagesy($small) / imagesx($small));
-        $large = imagecreatetruecolor($width, $height);
-        imagefill($large, 0, 0, $white2 = imagecolorallocate($large, 255, 255, 255));
-        imagecolortransparent($large, $white2);
-        imagecopyresized($large, $small, 0, 0, 0, 0, $width, $height, imagesx($small), imagesy($small));
+        // Each line as big as fits along the diagonal, the second one a bit smaller.
+        $lines = [['VISTA PREVIA', 26, -18], [$businessText, 15, 18]];
 
-        $rotated = imagerotate($large, 35, $white2);
-        imagecolortransparent($rotated, imagecolorat($rotated, 0, 0));
+        foreach ($lines as [$text, $maxSize, $offset]) {
+            $size = self::fitSize($font, $text, $maxSize, self::THUMB_WIDTH * 0.95);
+            $box = imagettfbbox($size, 0, $font, $text);
+            $width = $box[2] - $box[0];
 
-        imagecopymerge(
-            $canvas, $rotated,
-            $x + intdiv(self::THUMB_WIDTH - imagesx($rotated), 2), $y + intdiv(self::THUMB_HEIGHT - imagesy($rotated), 2),
-            0, 0, imagesx($rotated), imagesy($rotated), 45,
-        );
+            // Start point so the line is centred, shifted across the diagonal by $offset.
+            $radians = deg2rad($angle);
+            $startX = $centerX - cos($radians) * $width / 2 + sin($radians) * $offset;
+            $startY = $centerY + sin($radians) * $width / 2 + cos($radians) * $offset;
 
-        imagedestroy($small);
-        imagedestroy($large);
-        imagedestroy($rotated);
+            imagettftext($canvas, $size, $angle, (int) round($startX), (int) round($startY), $color, $font, $text);
+        }
+    }
+
+    /**
+     * Largest font size, up to $maxSize, that keeps the text within $maxWidth pixels.
+     */
+    private static function fitSize(string $font, string $text, int $maxSize, float $maxWidth): int
+    {
+        for ($size = $maxSize; $size > 7; $size--) {
+            $box = imagettfbbox($size, 0, $font, $text);
+            if ($maxWidth >= $box[2] - $box[0]) {
+                return $size;
+            }
+        }
+
+        return 7;
     }
 }

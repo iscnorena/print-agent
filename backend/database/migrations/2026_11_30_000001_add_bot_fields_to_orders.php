@@ -20,6 +20,8 @@ return new class extends Migration
             $table->decimal('price_bw', 8, 2)->default(1);
             $table->decimal('price_color_half', 8, 2)->default(5);
             $table->decimal('price_color_full', 8, 2)->default(7);
+            // Second line of the preview watermark; the business name when empty.
+            $table->string('watermark_text', 40)->nullable();
         });
 
         Schema::table('orders', function (Blueprint $table) {
@@ -69,7 +71,7 @@ return new class extends Migration
         });
 
         Schema::table('businesses', function (Blueprint $table) {
-            $table->dropColumn(['price_bw', 'price_color_half', 'price_color_full']);
+            $table->dropColumn(['price_bw', 'price_color_half', 'price_color_full', 'watermark_text']);
         });
     }
 };
