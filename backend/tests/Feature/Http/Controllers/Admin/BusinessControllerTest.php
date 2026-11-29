@@ -79,6 +79,22 @@ it('updates name, color and custom domain', function () {
         ->is_active->toBeFalse();
 });
 
+it('saves the business WhatsApp number id without spaces', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+
+    $this->actingAs($this->superadmin)
+        ->put(route('admin.businesses.update', $business), [
+            'name' => 'Gabbana',
+            'subdomain' => 'gabbana',
+            'whatsapp_phone_number_id' => ' 1234 5678 9012 345 ',
+            'primary_color' => '#C8157A',
+            'is_active' => '1',
+        ])
+        ->assertRedirect(route('admin.businesses.index'));
+
+    expect($business->fresh()->whatsapp_phone_number_id)->toBe('123456789012345');
+});
+
 it('shows the contrast warning for a color white text cannot be read on', function () {
     $business = Business::factory()->create(['primary_color' => '#FFD60A']);
 
@@ -90,7 +106,7 @@ it('shows the contrast warning for a color white text cannot be read on', functi
 });
 
 it('rejects invalid input with clear messages', function (array $input, string $field, string $message) {
-    Business::factory()->create(['subdomain' => 'gabbana', 'custom_domain' => 'gabbana.com.mx']);
+    Business::factory()->create(['subdomain' => 'gabbana', 'custom_domain' => 'gabbana.com.mx', 'whatsapp_phone_number_id' => '111222333444555']);
 
     $this->actingAs($this->superadmin)
         ->post(route('admin.businesses.store'), [
@@ -106,4 +122,6 @@ it('rejects invalid input with clear messages', function (array $input, string $
     'domain with scheme' => [['custom_domain' => 'https://x.com'], 'custom_domain', 'Escribe solo el dominio, sin https:// ni rutas. Ej. papeleria.com.mx'],
     'taken domain' => [['custom_domain' => 'gabbana.com.mx'], 'custom_domain', 'Ese dominio ya lo usa otro negocio.'],
     'bad color' => [['primary_color' => 'rosa'], 'primary_color', 'El color debe tener el formato #RRGGBB.'],
+    'phone instead of number id' => [['whatsapp_phone_number_id' => '+52 744 123 4567'], 'whatsapp_phone_number_id', 'Es un número largo, solo dígitos (no el teléfono). Cópialo de Meta → WhatsApp → Configuración de la API.'],
+    'taken WhatsApp number' => [['whatsapp_phone_number_id' => '111222333444555'], 'whatsapp_phone_number_id', 'Ese número de WhatsApp ya está en otro negocio.'],
 ]);

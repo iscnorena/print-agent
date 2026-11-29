@@ -1,0 +1,245 @@
+<?php
+
+use App\Enums\OrderFileKind;
+use App\Enums\OrderStatus;
+use App\Jobs\ProcessIncomingWhatsAppMessage;
+use App\Jobs\SummarizeOrder;
+use App\Models\Business;
+use App\Models\Customer;
+use App\Models\Location;
+use App\Models\Order;
+use App\Models\WhatsAppMessage;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+
+const GRAPH = 'https://graph.facebook.com/v25.0';
+
+beforeEach(function () {
+    config([
+        'whatsapp.token' => 'token',
+        'whatsapp.base_url' => 'https://graph.facebook.com',
+        'whatsapp.api_version' => 'v25.0',
+        'whatsapp.collect_seconds' => 15,
+        'whatsapp.max_media_kb' => 2048,
+    ]);
+    Storage::fake(config('printing.disk'));
+    // Only the delayed summary is faked; the message job itself runs for real.
+    Queue::fake([SummarizeOrder::class]);
+
+    $this->business = Business::factory()->create(['name' => 'Papelería Gabbana', 'whatsapp_phone_number_id' => '100200300']);
+    $this->location = Location::factory()->create(['business_id' => $this->business->id]);
+    $this->pdf = file_get_contents(base_path('tests/Fixtures/one-page.pdf'));
+    $this->jpg = base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=');
+});
+
+/**
+ * Fake Meta: the business number accepts messages and each media id serves the given file.
+ *
+ * @param  array<string, array{mime: string, body: string, size?: int}>  $media
+ */
+function fakeMeta(array $media = []): void
+{
+    $responses = [GRAPH.'/100200300/messages' => Http::response(['messages' => [['id' => 'wamid.out.'.fake()->uuid()]]])];
+
+    foreach ($media as $id => $file) {
+        $responses[GRAPH.'/'.$id] = Http::response([
+            'url' => "https://lookaside.fbsbx.com/{$id}",
+            'mime_type' => $file['mime'],
+            'file_size' => $file['size'] ?? strlen($file['body']),
+        ]);
+        $responses["https://lookaside.fbsbx.com/{$id}"] = Http::response($file['body']);
+    }
+
+    Http::fake($responses);
+}
+
+/**
+ * Store an incoming message like the webhook does and process it right away.
+ *
+ * @param  array<string, mixed>  $message
+ */
+function receive(Business $business, array $message, string $from = '5217441234567'): WhatsAppMessage
+{
+    $payload = whatsAppWebhook((string) $business->whatsapp_phone_number_id, [$message], $from)['entry'][0]['changes'][0]['value'];
+
+    $record = WhatsAppMessage::create([
+        'business_id' => $business->id,
+        'wa_message_id' => $payload['messages'][0]['id'],
+        'direction' => 'in',
+        'type' => $message['type'],
+        'status' => 'received',
+        'payload' => ['message' => $payload['messages'][0], 'contact' => $payload['contacts'][0]],
+    ]);
+
+    ProcessIncomingWhatsAppMessage::dispatchSync($record->id);
+
+    return $record->fresh();
+}
+
+/**
+ * Text messages the bot sent (read receipts excluded).
+ *
+ * @return list<string>
+ */
+function sentTexts(): array
+{
+    return Http::recorded()
+        ->map(fn (array $pair): Request => $pair[0])
+        ->filter(fn (Request $request): bool => str_ends_with($request->url(), '/messages') && ($request['type'] ?? null) === 'text')
+        ->map(fn (Request $request): string => $request['text']['body'])
+        ->values()
+        ->all();
+}
+
+it('puts a PDF into a new order and schedules the summary', function () {
+    fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+
+    $record = receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf', 'mime_type' => 'application/pdf']]);
+
+    $order = Order::with('files', 'customer')->sole();
+    $file = $order->files->sole();
+
+    expect($order)
+        ->status->toBe(OrderStatus::Collecting)
+        ->business_id->toBe($this->business->id)
+        ->location_id->toBe($this->location->id)
+        ->and($order->customer)
+        ->phone->toBe('7441234567')
+        ->wa_id->toBe('5217441234567')
+        ->profile_name->toBe('Ana')
+        ->and($file)
+        ->kind->toBe(OrderFileKind::Pdf)
+        ->original_name->toBe('tarea.pdf')
+        ->wa_media_id->toBe('media-pdf')
+        ->and(Storage::disk(config('printing.disk'))->get($file->path))->toBe($this->pdf)
+        ->and($record)
+        ->status->toBe('processed')
+        ->customer_id->toBe($order->customer_id);
+
+    Queue::assertPushed(SummarizeOrder::class, fn ($job) => $job->orderId === $order->id && $job->delay !== null);
+    expect(sentTexts())->toBe([]);
+
+    Http::assertSent(fn (Request $request) => ($request['status'] ?? null) === 'read' && $request['message_id'] === $record->wa_message_id);
+});
+
+it('adds files sent in a row to the same order', function () {
+    fakeMeta([
+        'media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf],
+        'media-photo' => ['mime' => 'image/jpeg', 'body' => $this->jpg],
+    ]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf']]);
+    receive($this->business, ['type' => 'image', 'image' => ['id' => 'media-photo', 'mime_type' => 'image/jpeg']]);
+
+    $order = Order::sole();
+    expect($order->files->pluck('kind')->all())->toBe([OrderFileKind::Pdf, OrderFileKind::Image])
+        ->and($order->filesSummary())->toBe(['tarea.pdf', '1 foto']);
+});
+
+it('recognises a customer who already used the web page', function () {
+    $customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234567', 'wa_id' => null, 'profile_name' => 'Ana López']);
+    fakeMeta();
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+    expect(Customer::count())->toBe(1)
+        ->and($customer->fresh())
+        ->wa_id->toBe('5217441234567')
+        ->profile_name->toBe('Ana López');
+});
+
+it('greets a customer without an open order', function () {
+    fakeMeta();
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola, ¿imprimen?']]);
+
+    expect(sentTexts())->toBe(['Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.']);
+    Http::assertSent(fn (Request $request) => ($request['to'] ?? null) === '527441234567');
+});
+
+it('stays quiet on text while files are still arriving', function () {
+    fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf']]);
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'es para hoy']]);
+
+    expect(sentTexts())->toBe([]);
+});
+
+it('explains what it cannot receive', function (array $message, array $media, string $reply) {
+    fakeMeta($media);
+
+    receive($this->business, $message);
+
+    expect(Order::count())->toBe(0)
+        ->and(sentTexts())->toBe([$reply]);
+    Queue::assertNotPushed(SummarizeOrder::class);
+})->with([
+    'Word file' => [
+        ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'tarea.docx']],
+        ['media-doc' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'body' => 'PK...']],
+        'Por ahora solo recibo archivos PDF y fotos (JPG o PNG). Si es Word, Excel o PowerPoint, guárdalo como PDF y mándamelo de nuevo.',
+    ],
+    'voice note' => [
+        ['type' => 'audio', 'audio' => ['id' => 'media-audio']],
+        [],
+        'Por ahora solo recibo archivos PDF y fotos (JPG o PNG). Si es Word, Excel o PowerPoint, guárdalo como PDF y mándamelo de nuevo.',
+    ],
+    'too large' => [
+        ['type' => 'document', 'document' => ['id' => 'media-big', 'filename' => 'libro.pdf']],
+        ['media-big' => ['mime' => 'application/pdf', 'body' => '%PDF-1.7', 'size' => 3 * 1024 * 1024]],
+        'Ese archivo pesa más de 2 MB y no lo puedo recibir. ¿Me mandas uno más ligero?',
+    ],
+    'not really a PDF' => [
+        ['type' => 'document', 'document' => ['id' => 'media-fake', 'filename' => 'virus.pdf']],
+        ['media-fake' => ['mime' => 'application/pdf', 'body' => 'MZ executable']],
+        'No pude abrir ese archivo; parece dañado. ¿Me lo vuelves a mandar?',
+    ],
+]);
+
+it('asks to resend when Meta cannot hand over the file', function () {
+    Http::fake([
+        GRAPH.'/100200300/messages' => Http::response(['messages' => [['id' => 'wamid.out']]]),
+        GRAPH.'/media-lost' => Http::response(['error' => ['message' => 'gone']], 404),
+    ]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-lost', 'filename' => 'tarea.pdf']]);
+
+    expect(Order::count())->toBe(0)
+        ->and(sentTexts())->toBe(['No pude descargar tu archivo. ¿Me lo vuelves a mandar?']);
+});
+
+it('tells the customer when the business has nowhere to receive files', function () {
+    $this->location->update(['is_active' => false]);
+    fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf']]);
+
+    expect(Order::count())->toBe(0)
+        ->and(sentTexts())->toBe(['Por el momento no estamos recibiendo archivos por aquí. Pasa a la papelería y con gusto te atendemos.']);
+});
+
+it('keeps each business\'s customers and orders apart', function () {
+    $other = Business::factory()->create(['whatsapp_phone_number_id' => '400500600']);
+    Location::factory()->create(['business_id' => $other->id]);
+    fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+    Http::fake([GRAPH.'/400500600/messages' => Http::response(['messages' => [['id' => 'wamid.x']]])]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'a.pdf']]);
+    receive($other, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+    expect(Customer::where('phone', '7441234567')->pluck('business_id')->sort()->values()->all())
+        ->toBe(collect([$this->business->id, $other->id])->sort()->values()->all())
+        ->and(Order::sole()->business_id)->toBe($this->business->id);
+});
+
+it('does not process the same message twice', function () {
+    fakeMeta();
+    $record = receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+    ProcessIncomingWhatsAppMessage::dispatchSync($record->id);
+
+    expect(sentTexts())->toHaveCount(1);
+});

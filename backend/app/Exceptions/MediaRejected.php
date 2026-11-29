@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Exceptions;
+
+use RuntimeException;
+
+/**
+ * A file the customer sent that cannot go into an order. The message is
+ * written for the customer (Mexican Spanish) and sent back as is.
+ */
+class MediaRejected extends RuntimeException
+{
+    public static function unsupported(): self
+    {
+        return new self('Por ahora solo recibo archivos PDF y fotos (JPG o PNG). Si es Word, Excel o PowerPoint, guárdalo como PDF y mándamelo de nuevo.');
+    }
+
+    public static function tooLarge(int $maxKb): self
+    {
+        return new self('Ese archivo pesa más de '.intdiv($maxKb, 1024).' MB y no lo puedo recibir. ¿Me mandas uno más ligero?');
+    }
+
+    public static function damaged(): self
+    {
+        return new self('No pude abrir ese archivo; parece dañado. ¿Me lo vuelves a mandar?');
+    }
+
+    public static function businessNotReady(): self
+    {
+        return new self('Por el momento no estamos recibiendo archivos por aquí. Pasa a la papelería y con gusto te atendemos.');
+    }
+}

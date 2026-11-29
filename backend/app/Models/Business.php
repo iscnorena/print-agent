@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'primary_color', 'is_active'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -48,9 +48,24 @@ class Business extends Model
                 'nullable', 'string', 'max:255', 'regex:/^(?=.{1,255}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/',
                 Rule::unique('businesses', 'custom_domain')->ignore($ignore),
             ],
+            'whatsapp_phone_number_id' => [
+                'nullable', 'string', 'regex:/^\d{6,32}$/',
+                Rule::unique('businesses', 'whatsapp_phone_number_id')->ignore($ignore),
+            ],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
         ];
+    }
+
+    /**
+     * The active business that owns a WhatsApp number (Meta's phone_number_id).
+     */
+    public static function forWhatsAppNumber(string $phoneNumberId): ?self
+    {
+        return self::query()
+            ->where('is_active', true)
+            ->where('whatsapp_phone_number_id', $phoneNumberId)
+            ->first();
     }
 
     /**
@@ -171,6 +186,14 @@ class Business extends Model
     public function printJobs(): HasManyThrough
     {
         return $this->hasManyThrough(PrintJob::class, Location::class);
+    }
+
+    /**
+     * @return HasMany<Order, $this>
+     */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
     }
 
     /**

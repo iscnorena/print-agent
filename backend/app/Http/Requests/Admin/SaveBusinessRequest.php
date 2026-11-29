@@ -24,6 +24,7 @@ class SaveBusinessRequest extends FormRequest
         $this->merge([
             'subdomain' => strtolower(trim((string) $this->input('subdomain'))),
             'custom_domain' => strtolower(trim((string) $this->input('custom_domain'))) ?: null,
+            'whatsapp_phone_number_id' => preg_replace('/\s+/', '', (string) $this->input('whatsapp_phone_number_id')) ?: null,
             'primary_color' => strtoupper(trim((string) $this->input('primary_color'))),
             'is_active' => $this->boolean('is_active'),
         ]);
@@ -55,6 +56,8 @@ class SaveBusinessRequest extends FormRequest
             'subdomain.unique' => 'Ese subdominio ya lo usa otro negocio.',
             'custom_domain.regex' => 'Escribe solo el dominio, sin https:// ni rutas. Ej. papeleria.com.mx',
             'custom_domain.unique' => 'Ese dominio ya lo usa otro negocio.',
+            'whatsapp_phone_number_id.regex' => 'Es un número largo, solo dígitos (no el teléfono). Cópialo de Meta → WhatsApp → Configuración de la API.',
+            'whatsapp_phone_number_id.unique' => 'Ese número de WhatsApp ya está en otro negocio.',
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
         ];
     }
