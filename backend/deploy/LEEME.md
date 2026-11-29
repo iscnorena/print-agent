@@ -84,6 +84,32 @@ como root: `bash /var/www/impresiones/deploy/https.sh`
 
 Al desactivar o cambiar el subdominio de una papelería, vuelve a correr `https.sh`.
 
+## Conectar WhatsApp
+
+La plataforma usa **su propia app de Meta** (no la de la gestoría: cada app de Meta manda todos
+sus mensajes a una sola URL). Cada papelería tiene **su propio número** dentro de esa app.
+
+Una sola vez, para la plataforma:
+
+1. En Meta for Developers crea la app (tipo Negocios) con el producto **WhatsApp** y su cuenta de
+   WhatsApp Business.
+2. Crea un usuario del sistema con permiso sobre la app y genera un **token permanente**.
+3. En el `.env` del servidor (`sudo -iu impresiones`, `nano .env`): `WHATSAPP_TOKEN`,
+   `WHATSAPP_APP_SECRET` (App → Configuración → Básica → Clave secreta) y un `WHATSAPP_VERIFY_TOKEN`
+   inventado y largo. Luego `bash deploy/actualizar.sh`.
+4. Meta → WhatsApp → Configuración → Webhook:
+   - URL: `https://impresiones.allsytems.tech/api/webhook/whatsapp`
+   - Token de verificación: el mismo `WHATSAPP_VERIFY_TOKEN`
+   - Suscribe el campo **messages**.
+
+Por cada papelería:
+
+1. Agrega su número en Meta → WhatsApp → Configuración de la API (número nuevo, sin WhatsApp previo).
+2. Copia su **Identificador del número de teléfono** y pégalo en `/admin` → la papelería →
+   "WhatsApp: identificador del número".
+
+Mientras un negocio no tenga ese identificador, el bot ignora los mensajes de ese número.
+
 ## Actualizaciones
 
 Cada vez que cambiemos algo y esté en `main`, desde WSL:

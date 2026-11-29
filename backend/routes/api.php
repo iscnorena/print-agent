@@ -2,8 +2,16 @@
 
 use App\Http\Controllers\Agent\HeartbeatController;
 use App\Http\Controllers\Agent\JobController;
+use App\Http\Controllers\WhatsApp\WebhookController;
 use App\Http\Middleware\AuthenticatePrinter;
+use App\Http\Middleware\VerifyWhatsAppSignature;
 use Illuminate\Support\Facades\Route;
+
+// Meta's webhook for every print shop's WhatsApp number (configured once in the platform's Meta app).
+Route::prefix('webhook/whatsapp')->name('whatsapp.')->controller(WebhookController::class)->group(function (): void {
+    Route::get('/', 'verify')->name('verify');
+    Route::post('/', 'receive')->middleware(VerifyWhatsAppSignature::class)->name('receive');
+});
 
 Route::prefix('agent')
     ->name('agent.')

@@ -92,6 +92,13 @@
                     @error('custom_domain') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                <div class="field" style="max-width: 520px;">
+                    <label for="whatsapp_phone_number_id">WhatsApp: identificador del número <span class="hint">(opcional)</span></label>
+                    <input id="whatsapp_phone_number_id" class="input" type="text" name="whatsapp_phone_number_id" value="{{ old('whatsapp_phone_number_id', $editing->whatsapp_phone_number_id) }}" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="123456789012345">
+                    <span class="hint">En Meta → WhatsApp → Configuración de la API, el "Identificador del número de teléfono" del número de este negocio. Sin él, el bot no le contesta.</span>
+                    @error('whatsapp_phone_number_id') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

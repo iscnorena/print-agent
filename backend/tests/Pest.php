@@ -63,3 +63,33 @@ function onPlatform(): void
 {
     URL::forceRootUrl(config('app.url'));
 }
+
+/**
+ * A webhook body as Meta sends it: messages to one of the business numbers.
+ *
+ * @param  list<array<string, mixed>>  $messages
+ * @return array<string, mixed>
+ */
+function whatsAppWebhook(string $phoneNumberId, array $messages, string $from = '5217441234567', string $profileName = 'Ana'): array
+{
+    return [
+        'object' => 'whatsapp_business_account',
+        'entry' => [[
+            'id' => 'WABA_ID',
+            'changes' => [[
+                'field' => 'messages',
+                'value' => [
+                    'messaging_product' => 'whatsapp',
+                    'metadata' => ['display_phone_number' => '527440000000', 'phone_number_id' => $phoneNumberId],
+                    'contacts' => [['profile' => ['name' => $profileName], 'wa_id' => $from]],
+                    'messages' => array_map(fn (array $message): array => [
+                        'from' => $from,
+                        'id' => 'wamid.'.fake()->unique()->uuid(),
+                        'timestamp' => (string) now()->timestamp,
+                        ...$message,
+                    ], $messages),
+                ],
+            ]],
+        ]],
+    ];
+}
