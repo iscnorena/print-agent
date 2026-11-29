@@ -68,12 +68,16 @@
                 <th>Opciones</th>
                 <th>Estado</th>
                 <th>Hora</th>
+                <th aria-label="Acciones"></th>
             </tr>
         </thead>
         <tbody>
             @forelse ($recentJobs as $job)
                 <tr>
-                    <td class="num">#{{ $job->folio ?? $job->id }}</td>
+                    <td class="num">
+                        #{{ $job->folio ?? $job->id }}
+                        @if ($job->reprintOf) <div class="hint">reimpresión de #{{ $job->reprintOf->folio ?? $job->reprintOf->id }}</div> @endif
+                    </td>
                     <td>
                         @if ($job->customer)
                             {{ $job->customer->profile_name ?: 'Sin nombre' }}
@@ -92,9 +96,20 @@
                         @if ($job->error_message) <div class="error" style="margin-top: 4px;">{{ $job->error_message }}</div> @endif
                     </td>
                     <td class="muted" style="white-space: nowrap; font-variant-numeric: tabular-nums;">{{ $job->created_at->timezone(config('printing.display_timezone'))->format('d/m H:i') }}</td>
+                    <td style="white-space: nowrap;">
+                        @if ($job->pdf_path !== null)
+                            <a class="link-btn" href="{{ route('operator.print-jobs.download', $job) }}">Descargar</a>
+                        @endif
+                        @if ($job->canBeReprinted())
+                            <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
+                                data-url="{{ route('operator.print-jobs.reprint', $job) }}"
+                                data-folio="{{ $job->folio ?? $job->id }}"
+                                data-files="{{ $job->original_name }}">Reimprimir</button>
+                        @endif
+                    </td>
                 </tr>
             @empty
-                <tr><td colspan="6" class="muted">Todavía no hay trabajos.</td></tr>
+                <tr><td colspan="7" class="muted">Todavía no hay trabajos.</td></tr>
             @endforelse
         </tbody>
     </table>

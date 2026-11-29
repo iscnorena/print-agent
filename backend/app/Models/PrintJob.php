@@ -68,6 +68,16 @@ class PrintJob extends Model
     }
 
     /**
+     * The printed job this one prints again, when it is a reprint.
+     *
+     * @return BelongsTo<PrintJob, $this>
+     */
+    public function reprintOf(): BelongsTo
+    {
+        return $this->belongsTo(PrintJob::class, 'reprint_of_id');
+    }
+
+    /**
      * Give the job its counter folio once: the job number, plus the last four
      * digits of the customer's phone when there is one (e.g. "125-4521"), so the
      * counter can confirm it is the right person.
@@ -81,6 +91,14 @@ class PrintJob extends Model
         $phone = $this->customer?->phone;
         $this->folio = $phone === null ? (string) $this->id : $this->id.'-'.substr($phone, -4);
         $this->save();
+    }
+
+    /**
+     * "Reimprimir" at the counter: a printed job (not itself a reprint) whose PDF is still kept.
+     */
+    public function canBeReprinted(): bool
+    {
+        return $this->status === PrintJobStatus::Printed && $this->reprint_of_id === null && $this->pdf_path !== null;
     }
 
     /**
