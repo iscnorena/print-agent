@@ -25,6 +25,7 @@ class SaveBusinessRequest extends FormRequest
             'subdomain' => strtolower(trim((string) $this->input('subdomain'))),
             'custom_domain' => strtolower(trim((string) $this->input('custom_domain'))) ?: null,
             'whatsapp_phone_number_id' => preg_replace('/\s+/', '', (string) $this->input('whatsapp_phone_number_id')) ?: null,
+            'watermark_text' => trim((string) $this->input('watermark_text')) ?: null,
             'primary_color' => strtoupper(trim((string) $this->input('primary_color'))),
             'is_active' => $this->boolean('is_active'),
         ]);
@@ -59,6 +60,7 @@ class SaveBusinessRequest extends FormRequest
             'whatsapp_phone_number_id.regex' => 'Es un número largo, solo dígitos (no el teléfono). Cópialo de Meta → WhatsApp → Configuración de la API.',
             'whatsapp_phone_number_id.unique' => 'Ese número de WhatsApp ya está en otro negocio.',
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
+            'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
         ];
     }
 }

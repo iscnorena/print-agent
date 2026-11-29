@@ -38,6 +38,11 @@ it('builds URLs on its own host', function () {
         ->and(Business::factory()->make(['custom_domain' => 'gabbana.com.mx'])->url('subir'))->toBe('https://gabbana.com.mx/subir');
 });
 
+it('signs previews with its own text, or its name', function () {
+    expect(Business::factory()->make(['name' => 'Gabbana', 'watermark_text' => 'Papelería Gabbana'])->watermarkText())->toBe('Papelería Gabbana')
+        ->and(Business::factory()->make(['name' => 'Gabbana', 'watermark_text' => null])->watermarkText())->toBe('Gabbana');
+});
+
 it('knows whether white button text is readable on its color', function (string $color, bool $readable) {
     expect(Business::factory()->make(['primary_color' => $color])->hasReadableButtons())->toBe($readable);
 })->with([

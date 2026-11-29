@@ -11,6 +11,12 @@ PHP="/usr/bin/php$PHP_VER"
 
 [ -f .env ] || { echo "Falta el .env. Cópialo de deploy/env.produccion.ejemplo y llénalo."; exit 1; }
 grep -q '^APP_KEY=base64:' .env || { echo "Falta APP_KEY. Ejecuta: php artisan key:generate"; exit 1; }
+# El bot de WhatsApp lee PDFs y arma imágenes: sin estas herramientas no puede cotizar.
+if ! command -v pdftoppm >/dev/null || ! $PHP -m | grep -qi '^gd$'; then
+    echo "Faltan poppler-utils o la extensión gd de PHP. Como root, una sola vez:"
+    echo "  apt-get install -y poppler-utils php$PHP_VER-gd && systemctl reload php$PHP_VER-fpm"
+    exit 1
+fi
 
 echo "==> Modo mantenimiento"
 $PHP artisan down --retry=15 || true

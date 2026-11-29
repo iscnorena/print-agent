@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'watermark_text'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -52,9 +52,18 @@ class Business extends Model
                 'nullable', 'string', 'regex:/^\d{6,32}$/',
                 Rule::unique('businesses', 'whatsapp_phone_number_id')->ignore($ignore),
             ],
+            'watermark_text' => ['nullable', 'string', 'max:40'],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
         ];
+    }
+
+    /**
+     * Second line of the "VISTA PREVIA" watermark on WhatsApp previews.
+     */
+    public function watermarkText(): string
+    {
+        return filled($this->watermark_text) ? $this->watermark_text : $this->name;
     }
 
     /**
@@ -221,6 +230,9 @@ class Business extends Model
     {
         return [
             'is_active' => 'boolean',
+            'price_bw' => 'decimal:2',
+            'price_color_half' => 'decimal:2',
+            'price_color_full' => 'decimal:2',
         ];
     }
 }

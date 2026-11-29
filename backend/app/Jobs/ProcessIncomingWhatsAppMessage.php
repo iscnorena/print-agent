@@ -2,11 +2,13 @@
 
 namespace App\Jobs;
 
+use App\Enums\OrderStatus;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
+use App\Services\Bot\OrderConversation;
 use App\Services\Orders\OrderCollector;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,7 +32,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, WhatsAppClient $whatsApp): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -43,7 +45,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $whatsApp): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -56,7 +58,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => Order::openFor($customer) === null ? self::greeting($business) : null,
+                'text', 'interactive', 'button' => $this->answer($conversation, $business, $customer, self::input($message)),
                 default => MediaRejected::unsupported()->getMessage(),
             };
 
@@ -76,6 +78,52 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             'message_id' => $this->messageId,
             'error' => $e?->getMessage(),
         ]);
+    }
+
+    /**
+     * What the customer typed, or the id of the button or list option they chose.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    public static function input(array $message): string
+    {
+        return (string) ($message['interactive']['button_reply']['id']
+            ?? $message['interactive']['list_reply']['id']
+            ?? $message['button']['payload']
+            ?? $message['text']['body']
+            ?? '');
+    }
+
+    /**
+     * A reply to the bot's questions goes to the conversation; with no order, a greeting.
+     */
+    private function answer(OrderConversation $conversation, Business $business, Customer $customer, string $input): ?string
+    {
+        $order = Order::openFor($customer);
+
+        if ($order === null) {
+            return self::greeting($business);
+        }
+
+        // Every message reopens WhatsApp's 24-hour window: the follow-up counts from here.
+        $order->update(['last_message_at' => now()]);
+        $order->load(['files', 'business', 'customer', 'location']);
+
+        // The customer went quiet and is back before the files were deleted: pick it up.
+        if ($order->status === OrderStatus::Abandoned && ! OrderConversation::wantsToCancel($input)) {
+            $conversation->resume($order, $input);
+
+            return null;
+        }
+
+        if (in_array($order->status, [OrderStatus::Quoting, OrderStatus::Abandoned], true) || OrderConversation::wantsToCancel($input)) {
+            $conversation->handle($order, $input);
+
+            return null;
+        }
+
+        // Files are still arriving: the bot answers once they stop.
+        return null;
     }
 
     public static function greeting(Business $business): string

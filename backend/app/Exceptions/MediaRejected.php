@@ -25,6 +25,11 @@ class MediaRejected extends RuntimeException
         return new self('No pude abrir ese archivo; parece dañado. ¿Me lo vuelves a mandar?');
     }
 
+    public static function passwordProtected(): self
+    {
+        return new self('Ese PDF tiene contraseña y no lo puedo abrir. ¿Me lo mandas sin contraseña?');
+    }
+
     public static function businessNotReady(): self
     {
         return new self('Por el momento no estamos recibiendo archivos por aquí. Pasa a la papelería y con gusto te atendemos.');

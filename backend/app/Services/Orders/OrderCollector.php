@@ -11,6 +11,7 @@ use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderFile;
+use App\Services\Documents\PdfTools;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ use Illuminate\Support\Str;
  */
 class OrderCollector
 {
-    public function __construct(private WhatsAppClient $whatsApp) {}
+    public function __construct(private WhatsAppClient $whatsApp, private PdfTools $pdfTools) {}
 
     /**
      * Download a file the customer sent by WhatsApp and add it to their order.
@@ -55,7 +56,9 @@ class OrderCollector
             throw MediaRejected::damaged();
         }
 
-        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $info, $contents, $filename, $mediaId): OrderFile {
+        [$pages, $areas] = $kind === OrderFileKind::Pdf ? $this->analyse($contents) : [1, null];
+
+        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $info, $contents, $filename, $mediaId, $pages, $areas): OrderFile {
             $order = Order::openFor($customer) ?? Order::create([
                 'business_id' => $business->id,
                 'location_id' => $location->id,
@@ -67,8 +70,14 @@ class OrderCollector
             $path = "orders/{$order->id}/".Str::uuid().'.'.$kind->extension($info['mime']);
             Storage::disk(config('printing.disk'))->put($path, $contents);
 
-            // A file that arrives while the bot is asking questions reopens collection.
-            $order->update(['status' => OrderStatus::Collecting, 'last_file_at' => now()]);
+            // A file that arrives while the bot is asking questions (or after the
+            // customer went quiet) reopens collection.
+            $order->update([
+                'status' => OrderStatus::Collecting,
+                'last_file_at' => now(),
+                'last_message_at' => now(),
+                'abandoned_at' => null,
+            ]);
 
             return $order->files()->create([
                 'kind' => $kind,
@@ -77,6 +86,8 @@ class OrderCollector
                 'size_bytes' => strlen($contents),
                 'path' => $path,
                 'wa_media_id' => $mediaId,
+                'pages' => $pages,
+                'page_color_areas' => $areas,
             ]);
         });
 
@@ -85,6 +96,25 @@ class OrderCollector
             ->delay(now()->addSeconds(config('whatsapp.collect_seconds')));
 
         return $file;
+    }
+
+    /**
+     * Page count and color share of each page of a PDF.
+     *
+     * @return array{int, list<float>}
+     *
+     * @throws MediaRejected when it is damaged or has a password
+     */
+    private function analyse(string $pdf): array
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'order-pdf-');
+        file_put_contents($path, $pdf);
+
+        try {
+            return [$this->pdfTools->pageCount($path), $this->pdfTools->colorAreas($path)];
+        } finally {
+            @unlink($path);
+        }
     }
 
     /**

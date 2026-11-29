@@ -47,4 +47,13 @@ return [
     */
     'collect_seconds' => (int) env('WHATSAPP_COLLECT_SECONDS', 15),
 
+    /*
+    | Unanswered orders, in hours since the customer's last message. WhatsApp only
+    | lets the bot write freely for 24 hours after it, so the reminder goes before:
+    | answering it reopens the window. Abandoned orders keep their files until purged.
+    */
+    'remind_after_hours' => (int) env('WHATSAPP_REMIND_AFTER_HOURS', 22),
+    'abandon_after_hours' => (int) env('WHATSAPP_ABANDON_AFTER_HOURS', 24),
+    'purge_after_hours' => (int) env('WHATSAPP_PURGE_AFTER_HOURS', 72),
+
 ];

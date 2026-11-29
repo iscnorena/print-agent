@@ -99,6 +99,13 @@
                     @error('whatsapp_phone_number_id') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                <div class="field" style="max-width: 520px;">
+                    <label for="watermark_text">Marca de agua de la vista previa <span class="hint">(opcional)</span></label>
+                    <input id="watermark_text" class="input" type="text" name="watermark_text" value="{{ old('watermark_text', $editing->watermark_text) }}" maxlength="40" autocomplete="off" placeholder="{{ $editing->name ?: 'Papelería Gabbana' }}">
+                    <span class="hint">Sale debajo de "VISTA PREVIA" en la imagen que el bot manda antes de confirmar. Si lo dejas vacío, usa el nombre del negocio.</span>
+                    @error('watermark_text') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

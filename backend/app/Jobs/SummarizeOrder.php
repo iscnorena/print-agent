@@ -4,23 +4,26 @@ namespace App\Jobs;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
-use App\Services\WhatsApp\WhatsAppClient;
+use App\Services\Bot\OrderConversation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Runs a few seconds after each file arrives. Only the run after the last
- * file of a burst replies, so several files get one message.
+ * file of a burst replies and starts the questions, so several files get one answer.
  */
 class SummarizeOrder implements ShouldQueue
 {
     use Queueable;
 
+    public int $timeout = 120;
+
     public function __construct(public int $orderId) {}
 
-    public function handle(WhatsAppClient $whatsApp): void
+    public function handle(OrderConversation $conversation): void
     {
-        $order = Order::with(['files', 'business', 'customer'])->find($this->orderId);
+        $order = Order::with(['files', 'business', 'customer', 'location'])->find($this->orderId);
 
         if ($order === null || $order->status !== OrderStatus::Collecting || $order->last_file_at === null) {
             return;
@@ -37,16 +40,8 @@ class SummarizeOrder implements ShouldQueue
             return;
         }
 
-        $whatsApp->sendText($order->business, $order->customer, self::message($order));
-        $order->update(['summarized_at' => now()]);
-    }
-
-    public static function message(Order $order): string
-    {
-        $count = $order->files->count();
-        $lines = collect($order->filesSummary())->map(fn (string $line): string => "• {$line}")->implode("\n");
-        $intro = $count === 1 ? 'Recibí tu archivo:' : "Recibí {$count} archivos para un solo pedido:";
-
-        return "{$intro}\n{$lines}\n\nSi te falta alguno, mándamelo ahora y lo agrego al mismo pedido.";
+        // Same lock as incoming messages, so an answer and this start never cross.
+        Cache::lock("whatsapp-customer:{$order->business_id}:{$order->customer->wa_id}", 150)
+            ->block(30, fn () => $conversation->start($order));
     }
 }

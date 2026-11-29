@@ -95,6 +95,21 @@ it('saves the business WhatsApp number id without spaces', function () {
     expect($business->fresh()->whatsapp_phone_number_id)->toBe('123456789012345');
 });
 
+it('saves the preview watermark text, or clears it back to the business name', function () {
+    $business = Business::factory()->create(['name' => 'Gabbana', 'subdomain' => 'gabbana']);
+    $save = fn (string $text) => $this->actingAs($this->superadmin)
+        ->put(route('admin.businesses.update', $business), [
+            'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'watermark_text' => $text,
+        ])
+        ->assertRedirect(route('admin.businesses.index'));
+
+    $save('  Papelería Gabbana  ');
+    expect($business->fresh()->watermarkText())->toBe('Papelería Gabbana');
+
+    $save('');
+    expect($business->fresh())->watermark_text->toBeNull()->and($business->fresh()->watermarkText())->toBe('Gabbana');
+});
+
 it('shows the contrast warning for a color white text cannot be read on', function () {
     $business = Business::factory()->create(['primary_color' => '#FFD60A']);
 
