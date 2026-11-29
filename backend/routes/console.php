@@ -10,3 +10,5 @@ Artisan::command('inspire', function () {
 
 Schedule::command('jobs:expire')->daily()->withoutOverlapping();
 Schedule::command('orders:follow-up')->everyFifteenMinutes()->withoutOverlapping();
+// 04:30 Mexico time, after the nightly backup.
+Schedule::command('files:purge')->dailyAt('10:30')->withoutOverlapping();

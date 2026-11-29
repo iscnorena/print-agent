@@ -106,6 +106,13 @@
                     @error('watermark_text') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                <div class="field" style="max-width: 520px;">
+                    <label for="file_retention_days">Días para borrar los archivos de los clientes</label>
+                    <input id="file_retention_days" class="input" type="number" name="file_retention_days" value="{{ old('file_retention_days', $editing->file_retention_days ?? 7) }}" min="1" max="365" required style="width: 120px;">
+                    <span class="hint">Después de confirmar un pedido, sus archivos se guardan estos días (para reimprimir o descargar) y luego se borran. Los datos del pedido se quedan para las estadísticas.</span>
+                    @error('file_retention_days') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

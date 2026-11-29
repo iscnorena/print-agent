@@ -6,6 +6,7 @@ use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PrintJobStatus;
 use App\Enums\PrintMode;
+use App\Enums\ReprintReason;
 use App\Exceptions\InvalidStatusTransition;
 use App\Jobs\NotifyOrderPrinted;
 use App\Models\Customer;
@@ -13,6 +14,7 @@ use App\Models\Location;
 use App\Models\Order;
 use App\Models\Printer;
 use App\Models\PrintJob;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -101,13 +103,43 @@ class PrintJobService
     }
 
     /**
+     * Print a printed job again at no charge (jam, smudged sheet…), with the same
+     * pages and options. The original stays as it was; the reprint keeps the reason.
+     */
+    public function reprint(PrintJob $original, ReprintReason $reason, ?User $user): PrintJob
+    {
+        if ($original->status !== PrintJobStatus::Printed) {
+            throw new RuntimeException("Job {$original->id} was not printed; it cannot be reprinted.");
+        }
+
+        $disk = Storage::disk(config('printing.disk'));
+        $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
+        $disk->copy($original->pdf_path, $pdfPath);
+
+        $job = $original->replicate([
+            'folio', 'status', 'error_message', 'confirmed_at', 'ready_at', 'paid_at', 'queued_at', 'printed_at',
+        ]);
+        $job->fill([
+            'pdf_path' => $pdfPath,
+            'price' => 0,
+            'reprint_of_id' => $original->id,
+            'reprint_reason' => $reason,
+            'reprinted_by' => $user?->id,
+        ]);
+        $job->status = PrintJobStatus::Confirmed;
+        $job->save();
+
+        return $this->queue($job);
+    }
+
+    /**
      * One job of a WhatsApp order: some pages of one of its PDFs, all in color or
      * all in grayscale. The order carries the folio, so the job gets none.
      */
     public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price): PrintJob
     {
         $disk = Storage::disk(config('printing.disk'));
-        $pdfPath = 'print-jobs/'.Str::uuid().'.pdf';
+        $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
         $disk->copy($sourcePath, $pdfPath);
 
         $job = new PrintJob([
@@ -201,7 +233,7 @@ class PrintJobService
      */
     private function newJob(Location $location, string $pdfContents, string $originalName, Channel $channel, array $options): PrintJob
     {
-        $pdfPath = 'print-jobs/'.Str::uuid().'.pdf';
+        $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
         Storage::disk(config('printing.disk'))->put($pdfPath, $pdfContents);
 
         $job = new PrintJob([

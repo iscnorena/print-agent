@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
+use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Models\Business;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +31,13 @@ Route::middleware('business')->group(function (): void {
         Route::post('jobs', [PrintJobController::class, 'store'])->name('store');
         Route::post('jobs/{printJob}/queue', [PrintJobController::class, 'queue'])->whereNumber('printJob')->name('queue');
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
+    });
+
+    // WhatsApp orders at the counter.
+    Route::middleware(['auth', 'operates'])->prefix('print/orders/{order}')->where(['order' => '[0-9]+'])->name('operator.orders.')->group(function (): void {
+        Route::post('charge', [OrderController::class, 'charge'])->name('charge');
+        Route::post('reprint', [OrderController::class, 'reprint'])->name('reprint');
+        Route::get('download', [OrderController::class, 'download'])->name('download');
     });
 });
 

@@ -41,7 +41,7 @@ class OrderPricer
             $order->images_per_sheet,
         );
 
-        $path = "orders/{$order->id}/fotos-{$order->images_per_sheet}-por-hoja.pdf";
+        $path = $order->storageDir()."/fotos-{$order->images_per_sheet}-por-hoja.pdf";
         $disk->put($path, $pdf);
 
         $order->update(['images_pdf_path' => $path, 'images_pdf_areas' => $this->pdfTools->colorAreas($disk->path($path))]);

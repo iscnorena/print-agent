@@ -1,3 +1,63 @@
+@if ($recentOrders->isNotEmpty())
+    <h3 class="eyebrow" style="margin: 4px 0 6px;">Pedidos de WhatsApp</h3>
+    <div class="table-wrap" style="margin-bottom: 18px;">
+        <table style="min-width: 720px;">
+            <thead>
+                <tr>
+                    <th>Folio</th>
+                    <th>Cliente</th>
+                    <th>Archivos</th>
+                    <th>Cobrado</th>
+                    <th>Estado</th>
+                    <th>Hora</th>
+                    <th aria-label="Acciones"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($recentOrders as $order)
+                    @php($status = $order->counterStatus())
+                    <tr>
+                        <td class="num">#{{ $order->folio }}</td>
+                        <td>
+                            {{ $order->customer?->profile_name ?: 'Sin nombre' }}
+                            <div class="hint">{{ $order->customer?->formattedPhone() }}</div>
+                        </td>
+                        <td style="color: var(--ink-2); word-break: break-word;">
+                            {{ implode(' · ', $order->filesSummary()) }}
+                            <div class="hint">{{ $order->optionsSummary() }}@if ($order->paper_note) · papel {{ $order->paper_note }} @endif</div>
+                        </td>
+                        <td class="num">
+                            {{ \App\Services\Orders\OrderQuote::money($order->amountToCharge()) }}
+                            @if ($order->charged_total !== null) <div class="hint">cotizado {{ \App\Services\Orders\OrderQuote::money((float) $order->total) }}</div> @endif
+                        </td>
+                        <td>
+                            <span class="badge badge-{{ $status->value }}">{{ $status->label() }}</span>
+                            @if ($order->printJobs->whereNotNull('reprint_of_id')->isNotEmpty())
+                                <div class="hint">Reimpreso</div>
+                            @endif
+                        </td>
+                        <td class="muted" style="white-space: nowrap; font-variant-numeric: tabular-nums;">{{ $order->confirmed_at?->timezone(config('printing.display_timezone'))->format('d/m H:i') }}</td>
+                        <td style="white-space: nowrap;">
+                            @if ($order->files_deleted_at === null)
+                                <a class="link-btn" href="{{ route('operator.orders.download', $order) }}">Descargar</a>
+                            @else
+                                <span class="hint">Archivos borrados</span>
+                            @endif
+                            @if ($order->canBeReprinted())
+                                <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
+                                    data-url="{{ route('operator.orders.reprint', $order) }}"
+                                    data-folio="{{ $order->folio }}"
+                                    data-files="{{ implode(' · ', $order->filesSummary()) }}">Reimprimir</button>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    <h3 class="eyebrow" style="margin: 4px 0 6px;">Página y mostrador</h3>
+@endif
+
 <div class="table-wrap">
     <table style="min-width: 720px;">
         <thead>
