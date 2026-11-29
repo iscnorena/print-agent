@@ -1,0 +1,327 @@
+<?php
+
+namespace App\Services\Bot;
+
+use App\Enums\OrderStatus;
+use App\Enums\OrderStep;
+use App\Enums\PrintJobStatus;
+use App\Models\Order;
+use App\Services\Orders\OrderPreview;
+use App\Services\Orders\OrderPricer;
+use App\Services\Orders\OrderQuote;
+use App\Services\Orders\OrderSubmission;
+use App\Services\Orders\QuoteLine;
+use App\Services\WhatsApp\WhatsAppClient;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * The WhatsApp questions for an order: photos per sheet, color and copies,
+ * then a preview with the price to confirm, change or cancel.
+ */
+class OrderConversation
+{
+    /** Photos per sheet offered in the list. */
+    public const SHEET_OPTIONS = [1, 2, 4, 6, 9, 10];
+
+    public const MAX_IMAGES_PER_SHEET = 20;
+
+    public const MAX_COPIES = 100;
+
+    public const PAPERS = [
+        'opalina' => 'Opalina',
+        'fotografico' => 'Papel fotográfico',
+        'sticker' => 'Papel sticker',
+    ];
+
+    public function __construct(
+        private WhatsAppClient $whatsApp,
+        private OrderPricer $pricer,
+        private OrderPreview $preview,
+        private OrderSubmission $submission,
+    ) {}
+
+    /**
+     * Files stopped arriving: say what was received and ask what is still missing.
+     * Answers given before more files arrived are kept.
+     */
+    public function start(Order $order): void
+    {
+        $order->update(['status' => OrderStatus::Quoting, 'summarized_at' => now()]);
+        $this->say($order, self::filesReceived($order));
+        $this->askNext($order);
+    }
+
+    /**
+     * The customer answered: a button or list id, or what they typed.
+     */
+    public function handle(Order $order, string $input): void
+    {
+        $id = trim($input);
+        $text = self::normalize($input);
+        $number = preg_match('/^\d{1,3}$/', $text) === 1 ? (int) $text : null;
+
+        if (self::wantsToCancel($input)) {
+            $this->cancel($order);
+
+            return;
+        }
+
+        match ($order->step) {
+            OrderStep::ImagesPerSheet, OrderStep::ImagesPerSheetOther => $this->answerImagesPerSheet($order, $id, $number),
+            OrderStep::Color => $this->answerColor($order, $id, $text),
+            OrderStep::Copies, OrderStep::CopiesOther => $this->answerCopies($order, $id, $number),
+            OrderStep::Review => $this->answerReview($order, $id, $text),
+            OrderStep::Change => $this->answerChange($order, $id),
+            OrderStep::Paper => $this->answerPaper($order, $id),
+            null => $this->askNext($order),
+        };
+    }
+
+    public static function wantsToCancel(string $input): bool
+    {
+        return trim($input) === 'review:cancel'
+            || in_array(self::normalize($input), ['cancelar', 'cancela', 'cancel', 'salir'], true);
+    }
+
+    private static function normalize(string $input): string
+    {
+        return Str::of($input)->lower()->ascii()->squish()->toString();
+    }
+
+    public static function filesReceived(Order $order): string
+    {
+        $count = $order->files->count();
+        $lines = collect($order->filesSummary())->map(fn (string $line): string => "• {$line}")->implode("\n");
+
+        return ($count === 1 ? "Recibí tu archivo:\n" : "Recibí {$count} archivos para un solo pedido:\n").$lines;
+    }
+
+    private function answerImagesPerSheet(Order $order, string $id, ?int $number): void
+    {
+        if ($id === 'sheet:other') {
+            $this->ask($order, OrderStep::ImagesPerSheetOther);
+
+            return;
+        }
+
+        $value = preg_match('/^sheet:(\d+)$/', $id, $match) === 1 ? (int) $match[1] : $number;
+
+        if ($value === null || $value < 1 || $value > self::MAX_IMAGES_PER_SHEET) {
+            $this->say($order, 'Escribe cuántas fotos quieres por hoja, del 1 al '.self::MAX_IMAGES_PER_SHEET.'.');
+
+            return;
+        }
+
+        $order->update(['images_per_sheet' => $value]);
+        $this->askNext($order);
+    }
+
+    private function answerColor(Order $order, string $id, string $text): void
+    {
+        // Button ids first: "color:0" contains the word "color".
+        $color = match (true) {
+            $id === 'color:1' => true,
+            $id === 'color:0' => false,
+            str_contains($text, 'negro'), in_array($text, ['b/n', 'bn', 'byn'], true) => false,
+            str_contains($text, 'color') => true,
+            default => null,
+        };
+
+        if ($color === null) {
+            $this->ask($order, OrderStep::Color);
+
+            return;
+        }
+
+        $order->update(['color' => $color]);
+        $this->askNext($order);
+    }
+
+    private function answerCopies(Order $order, string $id, ?int $number): void
+    {
+        if ($id === 'copies:other') {
+            $this->ask($order, OrderStep::CopiesOther);
+
+            return;
+        }
+
+        $value = preg_match('/^copies:(\d+)$/', $id, $match) === 1 ? (int) $match[1] : $number;
+
+        if ($value === null || $value < 1 || $value > self::MAX_COPIES) {
+            $this->say($order, 'Escribe cuántas copias quieres, del 1 al '.self::MAX_COPIES.'.');
+
+            return;
+        }
+
+        $order->update(['copies' => $value]);
+        $this->askNext($order);
+    }
+
+    private function answerReview(Order $order, string $id, string $text): void
+    {
+        match (true) {
+            $id === 'review:confirm', in_array($text, ['confirmar', 'confirmo', 'si', 'ok', 'va'], true) => $this->confirm($order),
+            $id === 'review:change', $text === 'cambiar' => $this->ask($order, OrderStep::Change),
+            default => $this->whatsApp->sendButtons($order->business, $order->customer, '¿Confirmas tu pedido?', self::reviewButtons()),
+        };
+    }
+
+    private function answerChange(Order $order, string $id): void
+    {
+        match ($id) {
+            'change:sheet' => $this->reask($order, ['images_per_sheet' => null]),
+            'change:color' => $this->reask($order, ['color' => null]),
+            'change:copies' => $this->reask($order, ['copies' => null]),
+            'change:paper' => $this->ask($order, OrderStep::Paper),
+            'change:back' => $this->ask($order, OrderStep::Review),
+            default => $this->ask($order, OrderStep::Change),
+        };
+    }
+
+    private function answerPaper(Order $order, string $id): void
+    {
+        $key = Str::after($id, 'paper:');
+
+        if ($id !== 'paper:normal' && ! isset(self::PAPERS[$key])) {
+            $this->ask($order, OrderStep::Paper);
+
+            return;
+        }
+
+        $order->update(['paper_note' => self::PAPERS[$key] ?? null]);
+        $this->ask($order, OrderStep::Review);
+    }
+
+    /**
+     * Forget one answer and ask it again (from "Cambiar").
+     *
+     * @param  array<string, null>  $attributes
+     */
+    private function reask(Order $order, array $attributes): void
+    {
+        $order->update($attributes);
+        $this->askNext($order);
+    }
+
+    /**
+     * Ask the first question still unanswered, or show the quote when all are.
+     */
+    private function askNext(Order $order): void
+    {
+        if ($order->color === null && ! $order->location->supportsColor()) {
+            $order->update(['color' => false]);
+        }
+
+        $step = match (true) {
+            $order->hasImages() && $order->images_per_sheet === null => OrderStep::ImagesPerSheet,
+            $order->color === null => OrderStep::Color,
+            $order->copies === null => OrderStep::Copies,
+            default => OrderStep::Review,
+        };
+
+        $this->ask($order, $step);
+    }
+
+    private function ask(Order $order, OrderStep $step): void
+    {
+        $order->update(['step' => $step]);
+        $business = $order->business;
+        $customer = $order->customer;
+
+        match ($step) {
+            OrderStep::ImagesPerSheet => $this->whatsApp->sendList($business, $customer, '¿Cuántas fotos quieres por hoja?', 'Elegir', [
+                ...collect(self::SHEET_OPTIONS)->mapWithKeys(fn (int $n): array => ["sheet:{$n}" => $n === 1 ? '1 por hoja (completa)' : "{$n} por hoja"])->all(),
+                'sheet:other' => 'Otra cantidad',
+            ]),
+            OrderStep::ImagesPerSheetOther => $this->say($order, 'Escribe cuántas fotos quieres por hoja, del 1 al '.self::MAX_IMAGES_PER_SHEET.'.'),
+            OrderStep::Color => $this->whatsApp->sendButtons($business, $customer, '¿En blanco y negro o a color?', ['color:0' => 'Blanco y negro', 'color:1' => 'Color']),
+            OrderStep::Copies => $this->whatsApp->sendButtons($business, $customer, '¿Cuántas copias quieres?', ['copies:1' => '1 copia', 'copies:2' => '2 copias', 'copies:other' => 'Otra cantidad']),
+            OrderStep::CopiesOther => $this->say($order, 'Escribe cuántas copias quieres, del 1 al '.self::MAX_COPIES.'.'),
+            OrderStep::Review => $this->review($order),
+            OrderStep::Change => $this->whatsApp->sendList($business, $customer, '¿Qué quieres cambiar?', 'Elegir', array_filter([
+                'change:sheet' => $order->hasImages() ? 'Fotos por hoja' : null,
+                'change:color' => $order->location->supportsColor() ? 'Color o blanco y negro' : null,
+                'change:copies' => 'Copias',
+                'change:paper' => 'Papel especial',
+                'change:back' => 'Nada, regresar',
+            ])),
+            OrderStep::Paper => $this->whatsApp->sendList($business, $customer, '¿En qué papel? El papel especial se cobra aparte en la papelería.', 'Elegir', [
+                'paper:normal' => 'Papel normal',
+                ...collect(self::PAPERS)->mapWithKeys(fn (string $label, string $key): array => ["paper:{$key}" => $label])->all(),
+            ]),
+        };
+    }
+
+    /**
+     * The quote with a preview image and Confirmar / Cambiar / Cancelar.
+     */
+    private function review(Order $order): void
+    {
+        $order->load('files');
+        $this->pricer->prepareImages($order);
+        $quote = $this->pricer->quote($order);
+        $order->update(['total' => $quote->total()]);
+
+        $mediaId = null;
+        try {
+            $mediaId = $this->whatsApp->uploadMedia($order->business, $this->preview->render($order, $this->pricer), 'vista-previa.jpg', 'image/jpeg');
+        } catch (Throwable $e) {
+            logger()->warning('WhatsApp: preview could not be sent', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+        }
+
+        $this->whatsApp->sendButtons(
+            $order->business,
+            $order->customer,
+            self::quoteText($order, $quote),
+            self::reviewButtons(),
+            $mediaId,
+            'Precio en papel normal; el papel especial se cobra aparte.',
+        );
+    }
+
+    public static function quoteText(Order $order, OrderQuote $quote): string
+    {
+        $lines = collect($quote->lines)
+            ->map(fn (QuoteLine $line): string => '• '.$line->describe().' — '.OrderQuote::money($line->amount))
+            ->implode("\n");
+
+        $options = ($order->color ? 'Color' : 'Blanco y negro').' · '.($quote->copies === 1 ? '1 copia' : "{$quote->copies} copias");
+        $paper = $order->paper_note !== null ? "\nPapel: {$order->paper_note} (se cobra aparte en la papelería)" : '';
+
+        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function reviewButtons(): array
+    {
+        return ['review:confirm' => 'Confirmar', 'review:change' => 'Cambiar', 'review:cancel' => 'Cancelar'];
+    }
+
+    private function confirm(Order $order): void
+    {
+        $this->submission->confirm($order);
+        $order->load('printJobs');
+
+        $queued = $order->printJobs->contains(fn ($job): bool => $job->status !== PrintJobStatus::Ready);
+        $total = OrderQuote::money((float) $order->total);
+        $paper = $order->paper_note !== null ? " El papel {$order->paper_note} se cobra aparte." : '';
+
+        $this->say($order, $queued
+            ? "Listo. Tu folio es *{$order->folio}*. Ya lo estamos imprimiendo; total {$total}.{$paper}"
+            : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name} y pagues {$total}.{$paper}");
+    }
+
+    private function cancel(Order $order): void
+    {
+        $this->submission->cancel($order);
+        $this->say($order, 'Cancelé tu pedido. Cuando quieras imprimir algo, mándame tus archivos.');
+    }
+
+    private function say(Order $order, string $text): void
+    {
+        $this->whatsApp->sendText($order->business, $order->customer, $text);
+    }
+}

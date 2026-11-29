@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -221,6 +221,9 @@ class Business extends Model
     {
         return [
             'is_active' => 'boolean',
+            'price_bw' => 'decimal:2',
+            'price_color_half' => 'decimal:2',
+            'price_color_full' => 'decimal:2',
         ];
     }
 }

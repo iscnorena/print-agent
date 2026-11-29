@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
+use App\Enums\OrderStep;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,7 +17,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Files a customer sent in a row, handled together: one set of questions,
  * one total and one folio.
  */
-#[Fillable(['business_id', 'location_id', 'customer_id', 'channel', 'status', 'last_file_at', 'summarized_at'])]
+#[Fillable([
+    'business_id', 'location_id', 'customer_id', 'folio', 'channel', 'status', 'step', 'last_file_at', 'summarized_at',
+    'images_per_sheet', 'color', 'copies', 'paper_note', 'images_pdf_path', 'images_pdf_areas', 'total', 'confirmed_at', 'cancelled_at',
+])]
 class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
@@ -88,6 +92,22 @@ class Order extends Model
     }
 
     /**
+     * @return HasMany<PrintJob, $this>
+     */
+    public function printJobs(): HasMany
+    {
+        return $this->hasMany(PrintJob::class);
+    }
+
+    /**
+     * Whether the order has photos, so the bot asks how many per sheet.
+     */
+    public function hasImages(): bool
+    {
+        return $this->files->contains('kind', OrderFileKind::Image);
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -97,8 +117,14 @@ class Order extends Model
         return [
             'channel' => Channel::class,
             'status' => OrderStatus::class,
+            'step' => OrderStep::class,
             'last_file_at' => 'datetime',
             'summarized_at' => 'datetime',
+            'color' => 'boolean',
+            'images_pdf_areas' => 'array',
+            'total' => 'decimal:2',
+            'confirmed_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 }

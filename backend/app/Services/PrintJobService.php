@@ -7,8 +7,10 @@ use App\Enums\Duplex;
 use App\Enums\PrintJobStatus;
 use App\Enums\PrintMode;
 use App\Exceptions\InvalidStatusTransition;
+use App\Jobs\NotifyOrderPrinted;
 use App\Models\Customer;
 use App\Models\Location;
+use App\Models\Order;
 use App\Models\Printer;
 use App\Models\PrintJob;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +58,11 @@ class PrintJobService
 
             $locked->save();
 
+            // The customer hears "it's ready" once the order's last job is printed.
+            if ($to === PrintJobStatus::Printed && $locked->order_id !== null) {
+                NotifyOrderPrinted::dispatch($locked->order_id)->afterCommit();
+            }
+
             return $job->setRawAttributes($locked->getAttributes(), true);
         });
     }
@@ -94,13 +101,45 @@ class PrintJobService
     }
 
     /**
+     * One job of a WhatsApp order: some pages of one of its PDFs, all in color or
+     * all in grayscale. The order carries the folio, so the job gets none.
+     */
+    public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price): PrintJob
+    {
+        $disk = Storage::disk(config('printing.disk'));
+        $pdfPath = 'print-jobs/'.Str::uuid().'.pdf';
+        $disk->copy($sourcePath, $pdfPath);
+
+        $job = new PrintJob([
+            'channel' => Channel::WhatsApp,
+            'original_name' => $name,
+            'pdf_path' => $pdfPath,
+            'total_pages' => $totalPages,
+            'page_range' => $pageRange,
+            'copies' => max(1, (int) $order->copies),
+            'color' => $color,
+            'duplex' => Duplex::Simplex,
+            'price' => $price,
+        ]);
+        $job->order()->associate($order);
+        $job->location()->associate($order->location);
+        $job->customer()->associate($order->customer);
+        $job->status = PrintJobStatus::Quoted;
+        $job->save();
+
+        return $this->confirm($job, assignFolio: false);
+    }
+
+    /**
      * Customer accepted the quote: assign a folio and apply the location's print mode.
      */
-    public function confirm(PrintJob $job): PrintJob
+    public function confirm(PrintJob $job, bool $assignFolio = true): PrintJob
     {
         $this->transition($job, PrintJobStatus::Confirmed);
 
-        $job->assignFolio();
+        if ($assignFolio) {
+            $job->assignFolio();
+        }
 
         $queueNow = match ($job->location->print_mode) {
             PrintMode::Manual => false,

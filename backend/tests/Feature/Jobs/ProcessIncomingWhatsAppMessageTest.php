@@ -2,6 +2,7 @@
 
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
+use App\Enums\OrderStep;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
 use App\Models\Business;
@@ -233,6 +234,30 @@ it('keeps each business\'s customers and orders apart', function () {
     expect(Customer::where('phone', '7441234567')->pluck('business_id')->sort()->values()->all())
         ->toBe(collect([$this->business->id, $other->id])->sort()->values()->all())
         ->and(Order::sole()->business_id)->toBe($this->business->id);
+});
+
+it('passes a tapped button to the order\'s questions', function () {
+    fakeMeta();
+    $customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234567', 'wa_id' => '5217441234567']);
+    $order = Order::factory()->create([
+        'business_id' => $this->business->id, 'location_id' => $this->location->id, 'customer_id' => $customer->id,
+        'status' => OrderStatus::Quoting, 'step' => OrderStep::Color,
+    ]);
+    $order->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => 'a.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1, 'path' => 'a.pdf', 'pages' => 1, 'page_color_areas' => [0.0]]);
+
+    receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'color:0', 'title' => 'Blanco y negro']]]);
+
+    expect($order->fresh())->color->toBeFalse()->step->toBe(OrderStep::Copies);
+});
+
+it('cancels an order while files are still arriving', function () {
+    fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'a.pdf']]);
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'cancelar']]);
+
+    expect(Order::sole()->status)->toBe(OrderStatus::Cancelled)
+        ->and(sentTexts())->toBe(['Cancelé tu pedido. Cuando quieras imprimir algo, mándame tus archivos.']);
 });
 
 it('does not process the same message twice', function () {

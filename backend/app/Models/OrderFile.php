@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One file the customer sent, stored as received.
  */
-#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'wa_media_id'])]
+#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'wa_media_id', 'pages', 'page_color_areas'])]
 class OrderFile extends Model
 {
     /**
@@ -30,6 +30,8 @@ class OrderFile extends Model
     {
         return [
             'kind' => OrderFileKind::class,
+            'pages' => 'integer',
+            'page_color_areas' => 'array',
         ];
     }
 }

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'channel', 'location_id', 'customer_id', 'printer_id',
+    'channel', 'order_id', 'location_id', 'customer_id', 'printer_id',
     'original_path', 'original_name', 'pdf_path', 'total_pages',
     'page_range', 'copies', 'color', 'duplex', 'price',
 ])]
@@ -54,6 +54,16 @@ class PrintJob extends Model
     public function printer(): BelongsTo
     {
         return $this->belongsTo(Printer::class);
+    }
+
+    /**
+     * The WhatsApp order this job was made from, if any.
+     *
+     * @return BelongsTo<Order, $this>
+     */
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
     }
 
     /**

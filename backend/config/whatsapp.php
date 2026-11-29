@@ -47,4 +47,9 @@ return [
     */
     'collect_seconds' => (int) env('WHATSAPP_COLLECT_SECONDS', 15),
 
+    /*
+    | Hours without news before an unconfirmed order is cancelled and its files deleted.
+    */
+    'abandon_hours' => (int) env('WHATSAPP_ABANDON_HOURS', 12),
+
 ];

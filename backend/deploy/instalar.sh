@@ -123,6 +123,11 @@ if [ -s /root/.ssh/authorized_keys ]; then
     install -m 600 -o "$USUARIO" -g "$USUARIO" /root/.ssh/authorized_keys "/home/$USUARIO/.ssh/authorized_keys"
 fi
 
+paso "Herramientas para PDF e imágenes (contar páginas, medir color, vista previa)"
+# Si ya están instaladas no hace nada; en un servidor ya preparado solo agrega lo que falte.
+apt-get install -y poppler-utils "php$PHP_VER-gd"
+php -m | grep -qi '^gd$' || { echo "PHP $PHP_VER no cargó la extensión gd."; exit 1; }
+
 paso "PHP-FPM propio de $APP"
 # ondemand: sin visitas no gasta memoria; así caben varios proyectos en el mismo VPS.
 cat > "/etc/php/$PHP_VER/fpm/pool.d/$APP.conf" <<EOF

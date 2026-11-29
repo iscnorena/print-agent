@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Services\Documents;
+
+use App\Exceptions\MediaRejected;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Reads PDFs with poppler-utils: page count, how much of each page is in
+ * color, and page images for previews.
+ */
+class PdfTools
+{
+    /**
+     * @throws MediaRejected when the PDF is damaged or asks for a password
+     */
+    public function pageCount(string $pdfPath): int
+    {
+        $result = Process::timeout(30)->run([config('documents.pdfinfo'), $pdfPath]);
+
+        if ($result->failed()) {
+            throw str_contains(strtolower($result->errorOutput()), 'password')
+                ? MediaRejected::passwordProtected()
+                : MediaRejected::damaged();
+        }
+
+        if (preg_match('/^Pages:\s+(\d+)/m', $result->output(), $match) !== 1 || (int) $match[1] < 1) {
+            throw MediaRejected::damaged();
+        }
+
+        return (int) $match[1];
+    }
+
+    /**
+     * Share of each page (0 to 1) that is in color, measured on a small render.
+     *
+     * @return list<float>
+     */
+    public function colorAreas(string $pdfPath): array
+    {
+        return $this->withTempDir(function (string $dir) use ($pdfPath): array {
+            $this->run([config('documents.pdftoppm'), '-r', '20', $pdfPath, "{$dir}/p"]);
+
+            $pages = glob("{$dir}/p-*.ppm") ?: [];
+            natsort($pages);
+
+            return array_values(array_map(fn (string $file): float => self::colorShare((string) file_get_contents($file)), $pages));
+        });
+    }
+
+    /**
+     * One page as a JPEG, for previews.
+     */
+    public function renderPage(string $pdfPath, int $page, int $dpi, bool $grayscale = false): string
+    {
+        return $this->withTempDir(function (string $dir) use ($pdfPath, $page, $dpi, $grayscale): string {
+            $this->run(array_values(array_filter([
+                config('documents.pdftoppm'), '-f', (string) $page, '-l', (string) $page, '-r', (string) $dpi,
+                '-jpeg', '-jpegopt', 'quality=80', $grayscale ? '-gray' : null, '-singlefile', $pdfPath, "{$dir}/page",
+            ])));
+
+            return (string) file_get_contents("{$dir}/page.jpg");
+        });
+    }
+
+    /**
+     * Share of pixels of a binary PPM (P6) image whose channels differ enough to be color.
+     */
+    public static function colorShare(string $ppm): float
+    {
+        if (preg_match('/^P6\s+(\d+)\s+(\d+)\s+(\d+)\s/', $ppm, $header) !== 1) {
+            throw new RuntimeException('Not a binary PPM image.');
+        }
+
+        $pixels = (int) $header[1] * (int) $header[2];
+        if ($pixels === 0) {
+            return 0.0;
+        }
+
+        $threshold = config('documents.color_threshold');
+        $offset = strlen($header[0]);
+        $end = min(strlen($ppm), $offset + $pixels * 3);
+        $colored = 0;
+
+        for ($i = $offset; $i + 2 < $end; $i += 3) {
+            $r = ord($ppm[$i]);
+            $g = ord($ppm[$i + 1]);
+            $b = ord($ppm[$i + 2]);
+
+            if (max($r, $g, $b) - min($r, $g, $b) > $threshold) {
+                $colored++;
+            }
+        }
+
+        return round($colored / $pixels, 4);
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function run(array $command): void
+    {
+        $result = Process::timeout(120)->run($command);
+
+        if ($result->failed()) {
+            throw new RuntimeException("{$command[0]} failed: ".trim($result->errorOutput()));
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(string): T  $callback
+     * @return T
+     */
+    private function withTempDir(callable $callback): mixed
+    {
+        $dir = storage_path('app/tmp/pdf-'.Str::uuid());
+        File::ensureDirectoryExists($dir);
+
+        try {
+            return $callback($dir);
+        } finally {
+            File::deleteDirectory($dir);
+        }
+    }
+}

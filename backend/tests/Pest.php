@@ -93,3 +93,42 @@ function whatsAppWebhook(string $phoneNumberId, array $messages, string $from = 
         ]],
     ];
 }
+
+/**
+ * A letter-size PDF, one page per value: the share of the page covered in red
+ * (0 = a page with black text only).
+ *
+ * @param  list<float>  $colorShares
+ */
+function pdfWithColor(array $colorShares): string
+{
+    $pdf = new FPDF('P', 'mm', [215.9, 279.4]);
+    $pdf->SetAutoPageBreak(false);
+    $pdf->SetFont('Arial', '', 14);
+
+    foreach ($colorShares as $share) {
+        $pdf->AddPage();
+        $pdf->SetFillColor(220, 20, 20);
+        if ($share > 0) {
+            $pdf->Rect(0, 0, 215.9, 279.4 * $share, 'F');
+        }
+        $pdf->SetXY(20, 260);
+        $pdf->Cell(0, 10, 'Texto en negro');
+    }
+
+    return $pdf->Output('S');
+}
+
+/**
+ * A JPEG photo of one flat color.
+ */
+function photoJpeg(int $red, int $green, int $blue, int $width = 400, int $height = 300): string
+{
+    $image = imagecreatetruecolor($width, $height);
+    imagefill($image, 0, 0, imagecolorallocate($image, $red, $green, $blue));
+    ob_start();
+    imagejpeg($image);
+    imagedestroy($image);
+
+    return (string) ob_get_clean();
+}

@@ -8,6 +8,7 @@ use App\Models\WhatsAppMessage;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 /**
  * WhatsApp Cloud API calls. Messages go out from the business's own number;
@@ -21,6 +22,79 @@ class WhatsAppClient
     public function sendText(Business $business, Customer $customer, string $body): ?string
     {
         return $this->send($business, $customer, 'text', ['text' => ['body' => $body]], $body);
+    }
+
+    /**
+     * Up to 3 reply buttons (titles up to 20 characters), optionally under an image.
+     *
+     * @param  array<string, string>  $buttons  [id => title]
+     */
+    public function sendButtons(Business $business, Customer $customer, string $body, array $buttons, ?string $headerImageId = null, ?string $footer = null): ?string
+    {
+        $interactive = array_filter([
+            'type' => 'button',
+            'header' => $headerImageId !== null ? ['type' => 'image', 'image' => ['id' => $headerImageId]] : null,
+            'body' => ['text' => Str::limit($body, 1024, '')],
+            'footer' => $footer !== null ? ['text' => Str::limit($footer, 60, '')] : null,
+            'action' => [
+                'buttons' => collect($buttons)->take(3)->map(fn (string $title, string|int $id): array => [
+                    'type' => 'reply',
+                    'reply' => ['id' => (string) $id, 'title' => Str::limit($title, 20, '')],
+                ])->values()->all(),
+            ],
+        ]);
+
+        return $this->send($business, $customer, 'interactive', ['interactive' => $interactive], $body);
+    }
+
+    /**
+     * A list of up to 10 options (titles up to 24 characters) behind a button.
+     *
+     * @param  array<string, string>  $rows  [id => title]
+     */
+    public function sendList(Business $business, Customer $customer, string $body, string $button, array $rows): ?string
+    {
+        return $this->send($business, $customer, 'interactive', ['interactive' => [
+            'type' => 'list',
+            'body' => ['text' => Str::limit($body, 1024, '')],
+            'action' => [
+                'button' => Str::limit($button, 20, ''),
+                'sections' => [[
+                    'title' => Str::limit($button, 24, ''),
+                    'rows' => collect($rows)->take(10)->map(fn (string $title, string|int $id): array => [
+                        'id' => (string) $id,
+                        'title' => Str::limit($title, 24, ''),
+                    ])->values()->all(),
+                ]],
+            ],
+        ]], $body);
+    }
+
+    /**
+     * Upload a file (e.g. a preview image) and return its media id, without keeping it on disk.
+     *
+     * @throws RequestException
+     */
+    public function uploadMedia(Business $business, string $contents, string $filename, string $mime): string
+    {
+        return (string) $this->numberRequest($business)
+            ->attach('file', $contents, $filename, ['Content-Type' => $mime])
+            ->post('media', ['messaging_product' => 'whatsapp', 'type' => $mime])
+            ->throw()
+            ->json('id');
+    }
+
+    /**
+     * WhatsApp lets a business write freely only within 24 hours of the customer's last message.
+     */
+    public function withinServiceWindow(Business $business, Customer $customer): bool
+    {
+        return WhatsAppMessage::query()
+            ->where('business_id', $business->id)
+            ->where('customer_id', $customer->id)
+            ->where('direction', 'in')
+            ->where('created_at', '>=', now()->subHours(24)->addMinutes(5))
+            ->exists();
     }
 
     /**

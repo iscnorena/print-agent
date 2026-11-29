@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Services\Orders;
+
+use App\Enums\OrderFileKind;
+use App\Enums\PageClass;
+use App\Models\Order;
+use App\Models\OrderFile;
+use App\Services\Documents\ImageSheetComposer;
+use App\Services\Documents\PdfTools;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Turns an order into what will print (its PDFs plus the photo sheets) and
+ * prices it with the business's rates: per printed side, by how much color it has.
+ */
+class OrderPricer
+{
+    public function __construct(private ImageSheetComposer $composer, private PdfTools $pdfTools) {}
+
+    /**
+     * Build the photo sheets for the chosen number per sheet (again, if photos changed).
+     */
+    public function prepareImages(Order $order): void
+    {
+        $images = $order->files->where('kind', OrderFileKind::Image)->values();
+        $disk = Storage::disk(config('printing.disk'));
+
+        if ($order->images_pdf_path !== null) {
+            $disk->delete($order->images_pdf_path);
+        }
+
+        if ($images->isEmpty() || $order->images_per_sheet === null) {
+            $order->update(['images_pdf_path' => null, 'images_pdf_areas' => null]);
+
+            return;
+        }
+
+        $pdf = $this->composer->compose(
+            $images->map(fn (OrderFile $file): string => $disk->path($file->path))->all(),
+            $order->images_per_sheet,
+        );
+
+        $path = "orders/{$order->id}/fotos-{$order->images_per_sheet}-por-hoja.pdf";
+        $disk->put($path, $pdf);
+
+        $order->update(['images_pdf_path' => $path, 'images_pdf_areas' => $this->pdfTools->colorAreas($disk->path($path))]);
+    }
+
+    /**
+     * @return list<Printable>
+     */
+    public function printables(Order $order): array
+    {
+        $printables = $order->files
+            ->where('kind', OrderFileKind::Pdf)
+            ->map(fn (OrderFile $file): Printable => new Printable(
+                $file->original_name ?? 'documento.pdf',
+                $file->path,
+                $file->page_color_areas ?? array_fill(0, max(1, (int) $file->pages), 0.0),
+            ))
+            ->values()
+            ->all();
+
+        if ($order->images_pdf_path !== null) {
+            $photos = $order->files->where('kind', OrderFileKind::Image)->count();
+            $name = $photos === 1 ? '1 foto' : "{$photos} fotos, {$order->images_per_sheet} por hoja";
+            $printables[] = new Printable($name, $order->images_pdf_path, $order->images_pdf_areas ?? []);
+        }
+
+        return $printables;
+    }
+
+    /**
+     * The business's price for one printed side of a class.
+     */
+    public function price(Order $order, PageClass $class): float
+    {
+        return (float) match ($class) {
+            PageClass::Gray => $order->business->price_bw,
+            PageClass::ColorHalf => $order->business->price_color_half,
+            PageClass::ColorFull => $order->business->price_color_full,
+        };
+    }
+
+    /**
+     * Price per page and in total, with one line per printable.
+     */
+    public function quote(Order $order): OrderQuote
+    {
+        $color = (bool) $order->color;
+
+        $lines = [];
+        $sides = 0;
+        foreach ($this->printables($order) as $printable) {
+            $counts = array_count_values(array_map(fn (float $area): string => PageClass::of($area, $color)->value, $printable->areas));
+            $amount = array_sum(array_map(fn (string $class, int $count): float => $this->price($order, PageClass::from($class)) * $count, array_keys($counts), $counts));
+
+            $lines[] = new QuoteLine($printable->name, $printable->pages(), $counts, $amount);
+            $sides += $printable->pages();
+        }
+
+        return new OrderQuote($lines, max(1, (int) $order->copies), $sides);
+    }
+}

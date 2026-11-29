@@ -122,6 +122,15 @@ bash backend/deploy/subir.sh 179.236.87.145
 Sube el último commit (nunca el `.env`, la base, `storage`, `vendor` ni pruebas), instala
 dependencias, migra, limpia cachés y reinicia la cola. La página muestra "en mantenimiento" unos segundos.
 
+**Una sola vez, antes de la primera actualización con el bot de WhatsApp** (como root): el bot
+cuenta páginas, mide el color y arma la vista previa con poppler-utils y la extensión gd de PHP.
+
+```bash
+apt-get install -y poppler-utils php8.5-gd && systemctl reload php8.5-fpm
+```
+
+Si faltan, `actualizar.sh` se detiene y muestra este mismo comando.
+
 ## Respaldos
 
 Diario de madrugada (hora de México) en `/var/backups/impresiones`: base de datos y `.env`. Se guardan
