@@ -1,8 +1,11 @@
 <?php
 
 /*
-| Tools to read PDFs and draw their pages (poppler-utils). On Ubuntu:
-| apt install poppler-utils
+| Tools to read PDFs and draw their pages (poppler-utils), and LibreOffice to
+| turn Word, Excel, PowerPoint and Publisher into PDF. On Ubuntu:
+| apt install poppler-utils libreoffice-writer-nogui libreoffice-calc-nogui \
+|   libreoffice-impress-nogui libreoffice-draw-nogui fonts-liberation \
+|   fonts-crosextra-carlito fonts-crosextra-caladea
 */
 
 return [
@@ -10,6 +13,13 @@ return [
     'pdfinfo' => env('PDFINFO_PATH', 'pdfinfo'),
 
     'pdftoppm' => env('PDFTOPPM_PATH', 'pdftoppm'),
+
+    'soffice' => env('SOFFICE_PATH', 'soffice'),
+
+    /*
+    | Seconds one conversion may take before the customer is asked for a PDF.
+    */
+    'convert_timeout' => (int) env('DOCUMENTS_CONVERT_TIMEOUT', 120),
 
     /*
     | A pixel counts as "color" when its channels differ by more than this (0-255),

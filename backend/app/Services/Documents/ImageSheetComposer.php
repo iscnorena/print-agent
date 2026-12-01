@@ -18,9 +18,11 @@ class ImageSheetComposer
 
     private const PAGE_HEIGHT = 279.4;
 
-    private const MARGIN = 8.0;
+    /** Around the sheet: ink tank printers cannot print the last ~3 mm of the paper. */
+    private const MARGIN = 4.0;
 
-    private const GAP = 4.0;
+    /** Between photos: just enough to cut them apart. */
+    private const GAP = 1.5;
 
     /**
      * @param  list<string>  $imagePaths  local files, JPEG or PNG
@@ -61,7 +63,6 @@ class ImageSheetComposer
                 $y = self::MARGIN + intdiv($slot, $cols) * ($cellHeight + self::GAP) + ($cellHeight - $height) / 2;
 
                 $pdf->Image($jpeg, $x, $y, $width, $height, 'JPG');
-                imagedestroy($image);
             }
 
             return $pdf->Output('S');
@@ -116,7 +117,6 @@ class ImageSheetComposer
         $flat = imagecreatetruecolor(imagesx($image), imagesy($image));
         imagefill($flat, 0, 0, imagecolorallocate($flat, 255, 255, 255));
         imagecopy($flat, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
-        imagedestroy($image);
 
         return $flat;
     }

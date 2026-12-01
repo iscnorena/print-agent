@@ -216,3 +216,24 @@ it('keeps files in a folder per month, in Mexico time', function () {
 
     expect($order->storageDir())->toBe("orders/2026-11/{$order->id}");
 });
+
+it('downloads a Word file together with the PDF it prints from', function () {
+    $order = confirmedOrder();
+    $disk = Storage::disk(config('printing.disk'));
+    $order->files()->delete();
+    $disk->put($order->storageDir().'/d1.docx', 'PK-word');
+    $disk->put($order->storageDir().'/d1.pdf', '%PDF-word');
+    $order->files()->create([
+        'kind' => OrderFileKind::Document, 'original_name' => 'Oficio.docx', 'size_bytes' => 7, 'pages' => 1,
+        'mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'path' => $order->storageDir().'/d1.docx', 'pdf_path' => $order->storageDir().'/d1.pdf',
+    ]);
+
+    $response = $this->actingAs($this->operator)->get(route('operator.orders.download', $order));
+    $response->assertOk()->assertDownload("pedido-{$order->folio}.zip");
+
+    $zip = new ZipArchive;
+    $zip->open($response->baseResponse->getFile()->getPathname());
+    expect([$zip->getNameIndex(0), $zip->getNameIndex(1)])->toBe(['1-Oficio.docx', '1-Oficio.pdf'])
+        ->and($zip->getFromName('1-Oficio.pdf'))->toBe('%PDF-word');
+});

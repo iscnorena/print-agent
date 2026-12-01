@@ -8,9 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One file the customer sent, stored as received.
+ * One file the customer sent, stored as received (Word and the like also as the PDF that prints).
  */
-#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'wa_media_id', 'pages', 'page_color_areas'])]
+#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'pdf_path', 'wa_media_id', 'pages', 'page_color_areas'])]
 class OrderFile extends Model
 {
     /**
@@ -19,6 +19,22 @@ class OrderFile extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /**
+     * The PDF that prints: the file itself, or its conversion for Word and the like.
+     */
+    public function printablePath(): string
+    {
+        return $this->pdf_path ?? $this->path;
+    }
+
+    /**
+     * PDFs and converted documents: printed page by page (photos go N per sheet).
+     */
+    public function isPaged(): bool
+    {
+        return $this->kind !== OrderFileKind::Image;
     }
 
     /**
