@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco de imágenes · revisión</title>
+<style>
+  :root { --accent: #C8157A; --ink: #14181f; --ink-2: #4b5563; --line: #e5e7eb; --bg: #f3f4f6; --ok: #15803d; --no: #b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 20px; }
+  h1 { margin: 0 0 8px; font-size: 20px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; color: var(--ink-2); }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip b { font-variant-numeric: tabular-nums; }
+  input[type=search], input[type=text] { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 220px; }
+  .hint { color: var(--ink-2); font-size: 13px; }
+  main { padding: 16px 20px 110px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .card { position: relative; background: #fff; border-radius: 10px; border: 3px solid transparent; overflow: hidden; cursor: pointer; user-select: none; }
+  .card img { display: block; width: 100%; height: 160px; object-fit: contain; background: #fafafa; }
+  .card .meta { padding: 6px 8px; font-size: 12px; color: var(--ink-2); }
+  .card .topics { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .card .topics span { background: #fce7f3; color: #831843; border-radius: 6px; padding: 1px 6px; font-size: 11px; }
+  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 3px #f9a8d4; }
+  .card .badge { position: absolute; top: 6px; left: 6px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; color: #fff; }
+  .card[data-state="sirve"] .badge { background: var(--ok); }
+  .card[data-state="descartada"] .badge { background: var(--no); }
+  .card[data-state="chica"] .badge, .card[data-state="captura"] .badge { background: #6b7280; }
+  .card[data-state="descartada"] img { opacity: .35; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--ink); color: #fff; padding: 12px 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; z-index: 6; }
+  .bar button { font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  .bar .ok { background: var(--ok); color: #fff; } .bar .no { background: var(--no); color: #fff; } .bar .plain { background: #374151; color: #fff; }
+  .bar input { min-width: 260px; }
+  kbd { background: rgba(255,255,255,.15); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  .pager { display: flex; gap: 8px; align-items: center; margin: 16px 0; }
+  .pager button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  dialog { border: 0; border-radius: 12px; padding: 0; max-width: 92vw; max-height: 92vh; }
+  dialog img { display: block; max-width: 90vw; max-height: 80vh; }
+  dialog p { margin: 8px 12px; }
+  .empty { text-align: center; color: var(--ink-2); padding: 60px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Banco de imágenes · revisión</h1>
+  <div class="row" id="states"></div>
+  <div class="row" style="margin-top: 8px;">
+    <input type="search" id="topic-filter" list="topic-list" placeholder="Filtrar por tema…">
+    <span class="hint" id="skipped"></span>
+  </div>
+</header>
+
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="pager">
+    <button id="prev">← Anterior <kbd>[</kbd></button>
+    <span id="page-info" class="hint"></span>
+    <button id="next">Siguiente <kbd>]</kbd> →</button>
+  </div>
+</main>
+
+<div class="bar">
+  <span id="sel-count">0 seleccionadas</span>
+  <button class="ok" id="keep">Sirve <kbd>S</kbd></button>
+  <button class="no" id="discard">No sirve <kbd>X</kbd></button>
+  <input type="text" id="topic" list="topic-list" placeholder="Tema y Enter (marca como Sirve) · T">
+  <button class="plain" id="all">Toda la página <kbd>A</kbd></button>
+  <button class="plain" id="none">Quitar selección <kbd>Esc</kbd></button>
+  <span class="hint" style="color:#d1d5db">Clic selecciona · Shift+clic rango · doble clic ver grande</span>
+</div>
+
+<datalist id="topic-list"></datalist>
+<dialog id="viewer"><img id="viewer-img" alt=""><p id="viewer-meta" class="hint"></p></dialog>
+
+<script>
+const STATE_LABELS = { pendiente: 'Por revisar', sirve: 'Sirven', descartada: 'No sirven', chica: 'Muy chicas', captura: 'Capturas de pantalla', '': 'Todas' };
+const view = { state: 'pendiente', topic: '', page: 1, items: [], total: 0, pageSize: 120 };
+const selected = new Set();
+let lastIndex = null;
+
+const $ = (id) => document.getElementById(id);
+
+async function load() {
+  const params = new URLSearchParams({ state: view.state, topic: view.topic, page: view.page });
+  const data = await (await fetch('/api/images?' + params)).json();
+  Object.assign(view, { items: data.items, total: data.total, pageSize: data.page_size });
+  selected.clear(); lastIndex = null;
+  renderStates(data.counts);
+  renderTopics(data.topics, data.school_topics);
+  $('skipped').textContent = skippedText(data.skipped);
+  renderGrid();
+}
+
+function renderStates(counts) {
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  $('states').innerHTML = Object.entries(STATE_LABELS).map(([key, label]) =>
+    `<button class="chip" data-state="${key}" aria-pressed="${view.state === key}">${label} <b>${(key ? counts[key] : all).toLocaleString('es-MX')}</b></button>`).join('');
+}
+
+function renderTopics(used, school) {
+  const names = [...new Set([...used.map(([t]) => t), ...school])];
+  $('topic-list').innerHTML = names.map((t) => `<option value="${escapeHtml(t)}">`).join('');
+}
+
+function skippedText(skipped) {
+  const entries = Object.entries(skipped);
+  if (!entries.length) return '';
+  const total = entries.reduce((a, [, n]) => a + n, 0);
+  return `No se abrieron ${total.toLocaleString('es-MX')} archivos que no son imagen (` +
+    entries.slice(0, 5).map(([ext, n]) => `${n.toLocaleString('es-MX')} ${ext}`).join(', ') + (entries.length > 5 ? '…' : '') + ')';
+}
+
+const BADGES = { sirve: 'Sirve', descartada: 'No sirve', chica: 'Muy chica', captura: 'Captura' };
+
+function cardHtml(item, i) {
+  return `
+      <div class="card ${selected.has(item.sha1) ? 'sel' : ''}" data-i="${i}" data-state="${item.state}" title="${escapeHtml(item.name)}">
+        ${BADGES[item.state] ? `<span class="badge">${BADGES[item.state]}</span>` : ''}
+        <img loading="lazy" src="/thumb/${item.sha1}" alt="">
+        <div class="meta">${item.width}×${item.height} · ${item.modified}${item.copies > 1 ? ` · ${item.copies} copias` : ''}
+          <div class="topics">${item.topics ? item.topics.split(',').map((t) => `<span>${escapeHtml(t)}</span>`).join('') : ''}</div>
+        </div>
+      </div>`;
+}
+
+function renderGrid() {
+  const grid = $('grid');
+  if (!view.items.length) {
+    grid.innerHTML = '<div class="empty">No hay imágenes aquí.</div>';
+  } else {
+    grid.innerHTML = view.items.map(cardHtml).join('');
+  }
+  const pages = Math.max(1, Math.ceil(view.total / view.pageSize));
+  $('page-info').textContent = `Página ${view.page} de ${pages} · ${view.total.toLocaleString('es-MX')} imágenes`;
+  $('prev').disabled = view.page <= 1;
+  $('next').disabled = view.page >= pages;
+  $('sel-count').textContent = `${selected.size} seleccionadas`;
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+async function mark(body) {
+  if (!selected.size) return;
+  // Take the selection now: the next click must not join a request still on its way.
+  const sha1s = [...selected];
+  selected.clear();
+  document.querySelectorAll('.card.sel').forEach((card) => card.classList.remove('sel'));
+  $('sel-count').textContent = '0 seleccionadas';
+  const res = await fetch('/api/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sha1s, ...body }) });
+  const data = await res.json();
+  // Redraw only the marked cards, so a click on another one is never lost.
+  for (const item of data.items || []) {
+    const i = view.items.findIndex((x) => x.sha1 === item.sha1);
+    if (i < 0) continue;
+    view.items[i] = { ...view.items[i], state: item.state, topics: item.topics };
+    const card = document.querySelector(`.card[data-i="${i}"]`);
+    if (card) card.outerHTML = cardHtml(view.items[i], i);
+  }
+  renderStates(data.counts);
+}
+
+$('grid').addEventListener('click', (e) => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const i = Number(card.dataset.i);
+  if (e.shiftKey && lastIndex !== null) {
+    const [a, b] = [Math.min(i, lastIndex), Math.max(i, lastIndex)];
+    for (let k = a; k <= b; k++) selected.add(view.items[k].sha1);
+  } else {
+    const sha1 = view.items[i].sha1;
+    selected.has(sha1) ? selected.delete(sha1) : selected.add(sha1);
+  }
+  lastIndex = i;
+  renderGrid();
+});
+$('grid').addEventListener('dblclick', (e) => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const item = view.items[Number(card.dataset.i)];
+  $('viewer-img').src = '/original/' + item.sha1;
+  $('viewer-meta').textContent = `${item.name} · ${item.width}×${item.height} · ${item.modified}`;
+  $('viewer').showModal();
+});
+$('viewer').addEventListener('click', () => $('viewer').close());
+$('states').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip'); if (!chip) return;
+  view.state = chip.dataset.state; view.page = 1; load();
+});
+$('topic-filter').addEventListener('change', (e) => { view.topic = e.target.value.trim(); view.page = 1; load(); });
+$('prev').onclick = () => { if (view.page > 1) { view.page--; load(); scrollTo(0, 0); } };
+$('next').onclick = () => { view.page++; load(); scrollTo(0, 0); };
+$('keep').onclick = () => mark({ state: 'sirve' });
+$('discard').onclick = () => mark({ state: 'descartada' });
+$('all').onclick = () => { view.items.forEach((x) => selected.add(x.sha1)); renderGrid(); };
+$('none').onclick = () => { selected.clear(); renderGrid(); };
+$('topic').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.value.trim()) {
+    mark({ add_topics: [e.target.value.trim()], state: 'sirve' });
+    e.target.value = '';
+    e.target.blur();
+  }
+  if (e.key === 'Escape') e.target.blur();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || $('viewer').open) return;
+  const key = e.key.toLowerCase();
+  if (key === 's') mark({ state: 'sirve' });
+  else if (key === 'x' || key === 'n') mark({ state: 'descartada' });
+  else if (key === 't') { e.preventDefault(); $('topic').focus(); }
+  else if (key === 'a') { view.items.forEach((x) => selected.add(x.sha1)); renderGrid(); }
+  else if (key === 'escape') { selected.clear(); renderGrid(); }
+  else if (key === '[') $('prev').click();
+  else if (key === ']') $('next').click();
+});
+
+load();
+</script>
+</body>
+</html>
