@@ -2,7 +2,32 @@
 
 Imprime en silencio en la impresora configurada los trabajos que le manda el backend. Probado para Windows (SumatraPDF) y Linux/Raspberry Pi (CUPS).
 
-## Instalación en Windows
+## Instalar en la computadora de una papelería (Windows)
+
+1. **En el servidor**, da de alta la impresora y copia el token que imprime (solo se muestra una vez):
+
+   ```bash
+   ssh -t root@<ip-del-vps> "sudo -iu impresiones"
+   cd /var/www/impresiones
+   php artisan business:create "Papelería Ejemplo" ejemplo     # solo si la papelería es nueva
+   php artisan printer:create "Epson L3250" --business=ejemplo --color
+   ```
+
+2. **En la laptop**: instala el driver oficial de la impresora e imprime una página de prueba desde Windows.
+3. Copia esta carpeta a un lugar fijo (por ejemplo `C:\agente-impresion`) y da doble clic en **`instalar.cmd`**. Instala Python y SumatraPDF si faltan (con winget), prepara `.venv`, pregunta servidor, token, impresora y papel (`python agent.py --setup`), deja el agente arrancando oculto al entrar a Windows (tarea programada «Agente de impresion»; si no hay permiso, acceso en la carpeta Inicio) y corre la revisión. No necesita administrador.
+4. Para actualizar, copia los archivos nuevos encima (sin borrar `config.yaml` ni `.env`) y vuelve a correr `instalar.cmd`.
+
+| Archivo | Para qué |
+| --- | --- |
+| `instalar.cmd` | Instala o actualiza, y permite cambiar servidor, token o impresora |
+| `revisar.cmd` | `agent.py --check`: impresora, SumatraPDF, servidor, token y si el agente corre |
+| `iniciar.cmd` | Arranca el agente ahora (si ya corre, el segundo se cierra solo) |
+| `prueba.cmd` | Arrastra un PDF encima para imprimir una prueba |
+| `desinstalar.cmd` | Detiene el agente y quita el arranque automático (deja la carpeta) |
+
+Requisitos: Windows 10/11 con internet, la sesión del usuario abierta (el agente imprime en su sesión) y la laptop sin suspenderse mientras la papelería está abierta.
+
+## Instalación manual en Windows (desarrollo)
 
 1. Instala **Python 3.10+** (marca "Add Python to PATH").
 2. Instala **SumatraPDF**: https://www.sumatrapdfreader.org (instalador o versión portable).

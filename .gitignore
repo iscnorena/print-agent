@@ -12,6 +12,8 @@ __pycache__/
 agent/logs/
 agent/downloads/
 agent/state.json
+agent/agent.lock
+agent/.env.produccion
 
 # Windows copy artifacts
 *:Zone.Identifier
