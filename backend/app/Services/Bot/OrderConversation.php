@@ -319,8 +319,11 @@ class OrderConversation
 
         $options = ($order->color ? 'Color' : 'Blanco y negro').' · '.($quote->copies === 1 ? '1 copia' : "{$quote->copies} copias");
         $paper = $order->paper_note !== null ? "\nPapel: {$order->paper_note} (se cobra aparte en la papelería)" : '';
+        $converted = $order->hasDocuments()
+            ? "\n\nRevisa la vista previa: al pasar Word, Excel, PowerPoint o Publisher a PDF algo puede moverse. Si ves algo raro, mándalo en PDF."
+            : '';
 
-        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*';
+        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted;
     }
 
     /**

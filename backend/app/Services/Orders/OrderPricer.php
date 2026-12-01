@@ -53,10 +53,10 @@ class OrderPricer
     public function printables(Order $order): array
     {
         $printables = $order->files
-            ->where('kind', OrderFileKind::Pdf)
+            ->filter(fn (OrderFile $file): bool => $file->isPaged())
             ->map(fn (OrderFile $file): Printable => new Printable(
                 $file->original_name ?? 'documento.pdf',
-                $file->path,
+                $file->printablePath(),
                 $file->page_color_areas ?? array_fill(0, max(1, (int) $file->pages), 0.0),
             ))
             ->values()

@@ -11,6 +11,7 @@ use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderFile;
+use App\Services\Documents\DocumentConverter;
 use App\Services\Documents\PdfTools;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\Client\RequestException;
@@ -24,7 +25,7 @@ use Illuminate\Support\Str;
  */
 class OrderCollector
 {
-    public function __construct(private WhatsAppClient $whatsApp, private PdfTools $pdfTools) {}
+    public function __construct(private WhatsAppClient $whatsApp, private PdfTools $pdfTools, private DocumentConverter $converter) {}
 
     /**
      * Download a file the customer sent by WhatsApp and add it to their order.
@@ -43,7 +44,8 @@ class OrderCollector
         $maxBytes = config('whatsapp.max_media_kb') * 1024;
 
         $info = $this->whatsApp->mediaInfo($mediaId);
-        $kind = OrderFileKind::fromMime($info['mime']) ?? throw MediaRejected::unsupported();
+        $kind = OrderFileKind::fromMime($info['mime'], $filename) ?? throw MediaRejected::unsupported();
+        $extension = $kind->extension($info['mime'], $filename);
         if ($info['size'] > $maxBytes) {
             throw MediaRejected::tooLarge(config('whatsapp.max_media_kb'));
         }
@@ -52,13 +54,19 @@ class OrderCollector
         if (strlen($contents) > $maxBytes) {
             throw MediaRejected::tooLarge(config('whatsapp.max_media_kb'));
         }
-        if (! self::looksLike($kind, $contents)) {
+        if (! self::looksLike($kind, $extension, $contents)) {
             throw MediaRejected::damaged();
         }
 
-        [$pages, $areas] = $kind === OrderFileKind::Pdf ? $this->analyse($contents) : [1, null];
+        // Word and the like print from their PDF; the original stays for the counter.
+        $pdf = match ($kind) {
+            OrderFileKind::Pdf => $contents,
+            OrderFileKind::Document => $this->converter->toPdf($contents, $extension),
+            OrderFileKind::Image => null,
+        };
+        [$pages, $areas] = $pdf !== null ? $this->analyse($pdf) : [1, null];
 
-        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $info, $contents, $filename, $mediaId, $pages, $areas): OrderFile {
+        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $extension, $info, $contents, $pdf, $filename, $mediaId, $pages, $areas): OrderFile {
             $order = Order::openFor($customer) ?? Order::create([
                 'business_id' => $business->id,
                 'location_id' => $location->id,
@@ -67,8 +75,14 @@ class OrderCollector
                 'status' => OrderStatus::Collecting,
             ]);
 
-            $path = $order->storageDir().'/'.Str::uuid().'.'.$kind->extension($info['mime']);
+            $name = $order->storageDir().'/'.Str::uuid();
+            $path = "{$name}.{$extension}";
             Storage::disk(config('printing.disk'))->put($path, $contents);
+            $pdfPath = null;
+            if ($kind === OrderFileKind::Document) {
+                $pdfPath = "{$name}.pdf";
+                Storage::disk(config('printing.disk'))->put($pdfPath, (string) $pdf);
+            }
 
             // A file that arrives while the bot is asking questions (or after the
             // customer went quiet) reopens collection.
@@ -85,6 +99,7 @@ class OrderCollector
                 'mime' => mb_substr($info['mime'], 0, 100),
                 'size_bytes' => strlen($contents),
                 'path' => $path,
+                'pdf_path' => $pdfPath,
                 'wa_media_id' => $mediaId,
                 'pages' => $pages,
                 'page_color_areas' => $areas,
@@ -120,11 +135,12 @@ class OrderCollector
     /**
      * Cheap check that the bytes really are what the MIME type claims.
      */
-    private static function looksLike(OrderFileKind $kind, string $contents): bool
+    private static function looksLike(OrderFileKind $kind, string $extension, string $contents): bool
     {
         return match ($kind) {
             OrderFileKind::Pdf => str_starts_with($contents, '%PDF-'),
             OrderFileKind::Image => in_array(@getimagesizefromstring($contents)[2] ?? null, [IMAGETYPE_JPEG, IMAGETYPE_PNG], true),
+            OrderFileKind::Document => DocumentConverter::looksLike($extension, $contents),
         };
     }
 }

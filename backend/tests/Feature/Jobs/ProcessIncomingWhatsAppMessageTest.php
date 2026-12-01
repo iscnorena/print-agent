@@ -3,6 +3,7 @@
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
+use App\Exceptions\MediaRejected;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
 use App\Models\Business;
@@ -10,6 +11,7 @@ use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
+use App\Services\Documents\DocumentConverter;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -178,15 +180,20 @@ it('explains what it cannot receive', function (array $message, array $media, st
         ->and(sentTexts())->toBe([$reply]);
     Queue::assertNotPushed(SummarizeOrder::class);
 })->with([
-    'Word file' => [
-        ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'tarea.docx']],
-        ['media-doc' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'body' => 'PK...']],
-        'Por ahora solo recibo archivos PDF y fotos (JPG o PNG). Si es Word, Excel o PowerPoint, guárdalo como PDF y mándamelo de nuevo.',
+    'ZIP file' => [
+        ['type' => 'document', 'document' => ['id' => 'media-zip', 'filename' => 'fotos.zip']],
+        ['media-zip' => ['mime' => 'application/zip', 'body' => "PK\x03\x04"]],
+        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG o PNG).',
     ],
     'voice note' => [
         ['type' => 'audio', 'audio' => ['id' => 'media-audio']],
         [],
-        'Por ahora solo recibo archivos PDF y fotos (JPG o PNG). Si es Word, Excel o PowerPoint, guárdalo como PDF y mándamelo de nuevo.',
+        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG o PNG).',
+    ],
+    'Word file that is not really one' => [
+        ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'tarea.docx']],
+        ['media-doc' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'body' => 'MZ executable']],
+        'No pude abrir ese archivo; parece dañado. ¿Me lo vuelves a mandar?',
     ],
     'too large' => [
         ['type' => 'document', 'document' => ['id' => 'media-big', 'filename' => 'libro.pdf']],
@@ -318,4 +325,80 @@ it('does not process the same message twice', function () {
     ProcessIncomingWhatsAppMessage::dispatchSync($record->id);
 
     expect(sentTexts())->toHaveCount(1);
+});
+
+/**
+ * LibreOffice stand-in: every document becomes the one-page test PDF, or fails.
+ */
+function fakeConverter(?string $pdf, ?Closure $check = null): void
+{
+    app()->instance(DocumentConverter::class, new class($pdf, $check) extends DocumentConverter
+    {
+        public function __construct(private ?string $pdf, private ?Closure $check) {}
+
+        public function toPdf(string $contents, string $extension): string
+        {
+            if ($this->check !== null) {
+                ($this->check)($contents, $extension);
+            }
+
+            return $this->pdf ?? throw MediaRejected::notConverted(OrderFileKind::documentLabel($extension));
+        }
+    });
+}
+
+it('converts a Word file to PDF and keeps both', function () {
+    $docx = "PK\x03\x04 word";
+    $seen = [];
+    fakeConverter($this->pdf, function (string $contents, string $extension) use (&$seen): void {
+        $seen = [$contents, $extension];
+    });
+    fakeMeta(['media-doc' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'body' => $docx]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'Tarea.docx']]);
+
+    $order = Order::with('files')->sole();
+    $file = $order->files->sole();
+    $disk = Storage::disk(config('printing.disk'));
+
+    expect($seen)->toBe([$docx, 'docx'])
+        ->and($file)
+        ->kind->toBe(OrderFileKind::Document)
+        ->pages->toBe(1)
+        ->and($file->path)->toEndWith('.docx')
+        ->and($disk->get($file->path))->toBe($docx)
+        ->and($file->pdf_path)->toEndWith('.pdf')
+        ->and($disk->get($file->pdf_path))->toBe($this->pdf)
+        ->and($file->printablePath())->toBe($file->pdf_path)
+        ->and($order->filesSummary())->toBe(['Tarea.docx (1 página)'])
+        ->and(sentTexts())->toBe([]);
+    Queue::assertPushed(SummarizeOrder::class);
+});
+
+it('takes Publisher and Excel files that phones send as a generic type, by their name', function (string $filename, string $mime, string $body, string $extension) {
+    $seen = null;
+    fakeConverter($this->pdf, function (string $contents, string $ext) use (&$seen): void {
+        $seen = $ext;
+    });
+    fakeMeta(['media-doc' => ['mime' => $mime, 'body' => $body]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => $filename]]);
+
+    expect($seen)->toBe($extension)
+        ->and(Order::sole()->files->sole()->kind)->toBe(OrderFileKind::Document);
+})->with([
+    'Publisher' => ['Invitación.pub', 'application/octet-stream', "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 pub", 'pub'],
+    'Excel as zip' => ['lista.xlsx', 'application/zip', "PK\x03\x04 xlsx", 'xlsx'],
+    'old Word' => ['oficio.doc', 'application/msword', "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 doc", 'doc'],
+]);
+
+it('asks for a PDF when the document cannot be converted', function () {
+    fakeConverter(null);
+    fakeMeta(['media-pub' => ['mime' => 'application/vnd.ms-publisher', 'body' => "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 pub"]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pub', 'filename' => 'volante.pub']]);
+
+    expect(Order::count())->toBe(0)
+        ->and(sentTexts())->toBe(['No pude abrir ese archivo de Publisher. ¿Me lo mandas en PDF? (En Publisher: Archivo → Guardar como → PDF.)']);
+    Queue::assertNotPushed(SummarizeOrder::class);
 });

@@ -111,8 +111,10 @@ class Order extends Model
     public function filesSummary(): array
     {
         $lines = $this->files
-            ->where('kind', OrderFileKind::Pdf)
-            ->map(fn (OrderFile $file): string => $file->original_name ?? 'documento.pdf')
+            ->filter(fn (OrderFile $file): bool => $file->isPaged())
+            ->map(fn (OrderFile $file): string => $file->kind === OrderFileKind::Document
+                ? ($file->original_name ?? 'documento').' ('.($file->pages === 1 ? '1 página' : "{$file->pages} páginas").')'
+                : $file->original_name ?? 'documento.pdf')
             ->values()
             ->all();
 
@@ -170,6 +172,14 @@ class Order extends Model
     public function hasImages(): bool
     {
         return $this->files->contains('kind', OrderFileKind::Image);
+    }
+
+    /**
+     * Word, Excel, PowerPoint or Publisher files, which may shift a little when converted.
+     */
+    public function hasDocuments(): bool
+    {
+        return $this->files->contains('kind', OrderFileKind::Document);
     }
 
     /**

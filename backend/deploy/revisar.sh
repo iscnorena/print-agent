@@ -22,6 +22,7 @@ rev "Cola de trabajos activa ($APP-cola)" "systemctl is-active --quiet $APP-cola
 rev "Programador en cron" "{ [ \"\$(id -u)\" -eq 0 ] && crontab -l -u $APP || crontab -l; } | grep -q schedule:run"
 rev "Herramientas de PDF (poppler-utils)" "command -v pdftoppm && command -v pdfinfo"
 rev "Extensión gd de PHP (vista previa y fotos)" "/usr/bin/php$PHP_VER -m | grep -qi '^gd$'"
+rev "LibreOffice (Word, Excel, PowerPoint y Publisher a PDF)" "command -v soffice"
 
 echo "Plataforma ($URL)"
 rev "Salud de Laravel (/up)" "curl -fsS -o /dev/null $URL/up"

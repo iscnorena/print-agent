@@ -87,7 +87,8 @@ class OrderCounter
 
         $sheets = $order->images_pdf_path !== null && $disk->exists($order->images_pdf_path) ? $order->images_pdf_path : null;
 
-        if ($files->count() === 1 && $sheets === null) {
+        // A Word or Excel file goes with its PDF, so the counter can print it without Office.
+        if ($files->count() === 1 && $sheets === null && $files->first()->pdf_path === null) {
             $file = $files->first();
 
             return ['path' => $disk->path($file->path), 'name' => self::fileName($file, 1), 'temporary' => false];
@@ -99,6 +100,9 @@ class OrderCounter
 
         foreach ($files as $index => $file) {
             $zip->addFile($disk->path($file->path), self::fileName($file, $index + 1));
+            if ($file->pdf_path !== null && $disk->exists($file->pdf_path)) {
+                $zip->addFile($disk->path($file->pdf_path), pathinfo(self::fileName($file, $index + 1), PATHINFO_FILENAME).'.pdf');
+            }
         }
         if ($sheets !== null) {
             $zip->addFile($disk->path($sheets), "fotos-{$order->images_per_sheet}-por-hoja.pdf");
@@ -113,7 +117,7 @@ class OrderCounter
      */
     private static function fileName(OrderFile $file, int $number): string
     {
-        $extension = $file->kind->extension($file->mime);
+        $extension = $file->kind->extension($file->mime, $file->original_name);
 
         if ($file->kind === OrderFileKind::Image || $file->original_name === null) {
             return ($file->kind === OrderFileKind::Image ? 'foto' : 'documento')."-{$number}.{$extension}";
