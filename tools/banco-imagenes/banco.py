@@ -1,6 +1,7 @@
 """Banco de imágenes de la papelería: find reusable images among years of customer files.
 
     py banco.py escanear "E:\\Papeleria"     index the images (other files are only counted)
+    py banco.py ia                           local AI: personal or generic, topic suggestions, search
     py banco.py galeria                      review them in the browser (127.0.0.1 only)
     py banco.py resumen                      counts per state and topic
     py banco.py exportar "C:\\banco-listo"   copy the approved images by topic, with banco.json
@@ -60,10 +61,33 @@ def cmd_summary(args, store: Store, data: Path) -> int:
     return 0
 
 
+def cmd_ai(args, store: Store, data: Path) -> int:
+    try:
+        from ai import ClipEngine, analyse
+    except ImportError:
+        print("Falta instalar la IA local: corre instalar.cmd.")
+        return 1
+    from gallery import SCHOOL_TOPICS
+
+    print("Cargando la IA local (la primera vez descarga el modelo, ~1.5 GB)...")
+    engine = ClipEngine(data / "modelo")
+    if args.solo_descargar:
+        print("Modelo listo.")
+        return 0
+    pending = store.pending_ai()
+    print(f"Analizando {pending:,} imágenes en esta computadora (nada se envía a internet)...")
+    done = analyse(store, engine, data / "miniaturas", SCHOOL_TOPICS,
+                   progress=lambda n: print(f"\r  {n:,} de {pending:,}", end="", flush=True))
+    counts = store.ai_counts()
+    print(f"\rListo: {done:,} analizadas. Parecen personales: {counts.get('personal', 0):,}; "
+          f"parecen genéricas: {counts.get('generica', 0):,}.")
+    return 0
+
+
 def cmd_gallery(args, store: Store, data: Path) -> int:
     from gallery import serve
 
-    server = serve(store, data / "miniaturas", args.puerto)
+    server = serve(store, data / "miniaturas", args.puerto, data / "modelo")
     url = f"http://127.0.0.1:{args.puerto}/"
     print(f"Galería en {url} (solo en esta computadora). Cierra esta ventana o Ctrl+C para terminar.")
     if not args.sin_navegador:
@@ -105,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     gallery_p.add_argument("--puerto", type=int, default=8765)
     gallery_p.add_argument("--sin-navegador", action="store_true")
     sub.add_parser("resumen", help="cuántas hay por estado y tema")
+    ai_p = sub.add_parser("ia", help="IA local: personales o genéricas, temas sugeridos y búsqueda")
+    ai_p.add_argument("--solo-descargar", action="store_true", help="solo descargar el modelo")
     export_p = sub.add_parser("exportar", help="copiar las aprobadas por tema")
     export_p.add_argument("destino")
     args = parser.parse_args(argv)
@@ -112,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
     data: Path = args.datos
     store = Store(data / "banco.sqlite")
     try:
-        return {"escanear": cmd_scan, "galeria": cmd_gallery, "resumen": cmd_summary, "exportar": cmd_export}[args.comando](args, store, data)
+        return {"escanear": cmd_scan, "ia": cmd_ai, "galeria": cmd_gallery, "resumen": cmd_summary,
+                "exportar": cmd_export}[args.comando](args, store, data)
     finally:
         store.close()
 

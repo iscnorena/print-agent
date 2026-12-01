@@ -40,6 +40,12 @@
   dialog img { display: block; max-width: 90vw; max-height: 80vh; }
   dialog p { margin: 8px 12px; }
   .empty { text-align: center; color: var(--ink-2); padding: 60px; }
+  .ai { font-size: 11px; margin-top: 4px; color: var(--ink-2); }
+  .ai.personal { color: var(--no); font-weight: 600; }
+  .suggest { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .suggest button { font: inherit; font-size: 11px; border: 1px dashed var(--accent); color: var(--accent); background: #fff; border-radius: 6px; padding: 1px 6px; cursor: pointer; }
+  .chip.ai-chip[aria-pressed="true"] { background: #1f2937; border-color: #1f2937; }
+  .notice { background: #fef3c7; color: #78350f; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -48,7 +54,12 @@
   <div class="row" id="states"></div>
   <div class="row" style="margin-top: 8px;">
     <input type="search" id="topic-filter" list="topic-list" placeholder="Filtrar por tema…">
+    <input type="search" id="search" placeholder="Buscar con IA: volcán, aparato digestivo…" style="min-width: 300px;">
+    <span id="ai-chips" class="row"></span>
+  </div>
+  <div class="row" style="margin-top: 6px;">
     <span class="hint" id="skipped"></span>
+    <span class="notice" id="ai-notice" hidden></span>
   </div>
 </header>
 
@@ -66,6 +77,7 @@
   <button class="ok" id="keep">Sirve <kbd>S</kbd></button>
   <button class="no" id="discard">No sirve <kbd>X</kbd></button>
   <input type="text" id="topic" list="topic-list" placeholder="Tema y Enter (marca como Sirve) · T">
+  <button class="plain" id="accept">Aceptar temas de la IA <kbd>G</kbd></button>
   <button class="plain" id="all">Toda la página <kbd>A</kbd></button>
   <button class="plain" id="none">Quitar selección <kbd>Esc</kbd></button>
   <span class="hint" style="color:#d1d5db">Clic selecciona · Shift+clic rango · doble clic ver grande</span>
@@ -76,20 +88,24 @@
 
 <script>
 const STATE_LABELS = { pendiente: 'Por revisar', sirve: 'Sirven', descartada: 'No sirven', chica: 'Muy chicas', captura: 'Capturas de pantalla', '': 'Todas' };
-const view = { state: 'pendiente', topic: '', page: 1, items: [], total: 0, pageSize: 120 };
+const view = { state: 'pendiente', topic: '', ai: '', q: '', page: 1, items: [], total: 0, pageSize: 120 };
 const selected = new Set();
 let lastIndex = null;
 
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const params = new URLSearchParams({ state: view.state, topic: view.topic, page: view.page });
-  const data = await (await fetch('/api/images?' + params)).json();
+  const params = new URLSearchParams({ state: view.state, topic: view.topic, ai: view.ai, q: view.q, page: view.page });
+  if (view.q) $('page-info').textContent = 'Buscando con la IA local…';
+  const res = await fetch('/api/images?' + params);
+  const data = await res.json();
+  if (!res.ok) { $('ai-notice').hidden = false; $('ai-notice').textContent = data.error; return; }
   Object.assign(view, { items: data.items, total: data.total, pageSize: data.page_size });
   selected.clear(); lastIndex = null;
   renderStates(data.counts);
   renderTopics(data.topics, data.school_topics);
   $('skipped').textContent = skippedText(data.skipped);
+  renderAi(data.ai_counts, data.ai_pending);
   renderGrid();
 }
 
@@ -102,6 +118,15 @@ function renderStates(counts) {
 function renderTopics(used, school) {
   const names = [...new Set([...used.map(([t]) => t), ...school])];
   $('topic-list').innerHTML = names.map((t) => `<option value="${escapeHtml(t)}">`).join('');
+}
+
+function renderAi(counts, pending) {
+  const chips = [['personal', 'IA: parecen personales'], ['generica', 'IA: parecen genéricas']];
+  $('ai-chips').innerHTML = chips.map(([key, label]) =>
+    `<button class="chip ai-chip" data-ai="${key}" aria-pressed="${view.ai === key}">${label} <b>${(counts[key] || 0).toLocaleString('es-MX')}</b></button>`).join('');
+  const notice = $('ai-notice');
+  notice.hidden = !pending;
+  notice.textContent = pending ? `Faltan ${pending.toLocaleString('es-MX')} imágenes por analizar con la IA local (corre ia.cmd).` : '';
 }
 
 function skippedText(skipped) {
@@ -121,6 +146,8 @@ function cardHtml(item, i) {
         <img loading="lazy" src="/thumb/${item.sha1}" alt="">
         <div class="meta">${item.width}×${item.height} · ${item.modified}${item.copies > 1 ? ` · ${item.copies} copias` : ''}
           <div class="topics">${item.topics ? item.topics.split(',').map((t) => `<span>${escapeHtml(t)}</span>`).join('') : ''}</div>
+          ${item.ai_kind === 'personal' ? `<div class="ai personal">IA: parece personal (${Math.round(item.ai_score * 100)}%)</div>` : ''}
+          ${item.suggested && item.state !== 'descartada' ? `<div class="suggest">${item.suggested.split(',').filter((t) => !(item.topics || '').split(',').includes(t)).map((t) => `<button type="button" data-topic="${escapeHtml(t)}" title="Aceptar tema">+ ${escapeHtml(t)}</button>`).join('')}</div>` : ''}
         </div>
       </div>`;
 }
@@ -154,7 +181,7 @@ async function mark(body) {
   for (const item of data.items || []) {
     const i = view.items.findIndex((x) => x.sha1 === item.sha1);
     if (i < 0) continue;
-    view.items[i] = { ...view.items[i], state: item.state, topics: item.topics };
+    view.items[i] = { ...view.items[i], state: item.state, topics: item.topics, suggested: item.suggested };
     const card = document.querySelector(`.card[data-i="${i}"]`);
     if (card) card.outerHTML = cardHtml(view.items[i], i);
   }
@@ -163,6 +190,13 @@ async function mark(body) {
 
 $('grid').addEventListener('click', (e) => {
   const card = e.target.closest('.card'); if (!card) return;
+  const suggestion = e.target.closest('[data-topic]');
+  if (suggestion) {
+    selected.clear();
+    selected.add(view.items[Number(card.dataset.i)].sha1);
+    mark({ add_topics: [suggestion.dataset.topic], state: 'sirve' });
+    return;
+  }
   const i = Number(card.dataset.i);
   if (e.shiftKey && lastIndex !== null) {
     const [a, b] = [Math.min(i, lastIndex), Math.max(i, lastIndex)];
@@ -187,6 +221,21 @@ $('states').addEventListener('click', (e) => {
   view.state = chip.dataset.state; view.page = 1; load();
 });
 $('topic-filter').addEventListener('change', (e) => { view.topic = e.target.value.trim(); view.page = 1; load(); });
+$('search').addEventListener('change', (e) => { view.q = e.target.value.trim(); view.page = 1; load(); });
+$('ai-chips').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-ai]'); if (!chip) return;
+  view.ai = view.ai === chip.dataset.ai ? '' : chip.dataset.ai; view.page = 1; load();
+});
+function acceptSuggestions() {
+  const picked = view.items.filter((x) => selected.has(x.sha1) && x.suggested);
+  if (!picked.length) return;
+  // Each image gets its own suggestions, so send them one by one.
+  for (const item of picked) {
+    selected.clear(); selected.add(item.sha1);
+    mark({ add_topics: item.suggested.split(','), state: 'sirve' });
+  }
+}
+$('accept').onclick = acceptSuggestions;
 $('prev').onclick = () => { if (view.page > 1) { view.page--; load(); scrollTo(0, 0); } };
 $('next').onclick = () => { view.page++; load(); scrollTo(0, 0); };
 $('keep').onclick = () => mark({ state: 'sirve' });
@@ -208,6 +257,7 @@ document.addEventListener('keydown', (e) => {
   if (key === 's') mark({ state: 'sirve' });
   else if (key === 'x' || key === 'n') mark({ state: 'descartada' });
   else if (key === 't') { e.preventDefault(); $('topic').focus(); }
+  else if (key === 'g') acceptSuggestions();
   else if (key === 'a') { view.items.forEach((x) => selected.add(x.sha1)); renderGrid(); }
   else if (key === 'escape') { selected.clear(); renderGrid(); }
   else if (key === '[') $('prev').click();

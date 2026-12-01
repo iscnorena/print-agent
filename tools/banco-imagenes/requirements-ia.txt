@@ -1,0 +1,4 @@
+# Local AI. Install torch first from the CPU index:
+#   py -3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+open_clip_torch>=2.24
+transformers>=4.40

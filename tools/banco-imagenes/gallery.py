@@ -31,7 +31,26 @@ SCHOOL_TOPICS = [
 ]
 
 
-def make_handler(store: Store, thumbs: Path):
+class LazyEngine:
+    """Loads the local AI on the first search, so the gallery opens at once."""
+
+    def __init__(self, cache: Path | None):
+        self.cache, self.engine, self.error = cache, None, None
+
+    def get(self):
+        if self.engine is None and self.error is None and self.cache is not None:
+            try:
+                from ai import ClipEngine
+
+                self.engine = ClipEngine(self.cache)
+            except Exception as e:  # missing packages or model
+                self.error = str(e)
+        return self.engine
+
+
+def make_handler(store: Store, thumbs: Path, engine: LazyEngine | None = None):
+    engine = engine or LazyEngine(None)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # quiet console
             pass
@@ -62,11 +81,25 @@ def make_handler(store: Store, thumbs: Path):
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 page = max(1, int(query.get("page", "1") or 1))
                 state = query.get("state") or None
-                items, total = store.page(state if state in STATES else None, query.get("topic") or None,
-                                          (page - 1) * PAGE_SIZE, PAGE_SIZE)
+                ai_kind = query.get("ai") if query.get("ai") in ("personal", "generica") else None
+                search = (query.get("q") or "").strip()
+                if search:
+                    from ai import search as ai_search
+
+                    found = engine.get()
+                    if found is None:
+                        self._json({"error": "La IA local no está instalada: corre instalar.cmd. " + (engine.error or "")}, 503)
+                        return
+                    ranked = ai_search(store, found, search)
+                    total = len(ranked)
+                    items = store.get_many(ranked[(page - 1) * PAGE_SIZE: page * PAGE_SIZE])
+                else:
+                    items, total = store.page(state if state in STATES else None, query.get("topic") or None,
+                                              (page - 1) * PAGE_SIZE, PAGE_SIZE, ai_kind)
                 self._json({
                     "items": items, "total": total, "page": page, "page_size": PAGE_SIZE,
                     "counts": store.counts(), "topics": store.topics(), "skipped": store.skipped(),
+                    "ai_counts": store.ai_counts(), "ai_pending": store.pending_ai(),
                     "school_topics": SCHOOL_TOPICS,
                 })
             elif url.path.startswith("/thumb/") and SHA1.match(url.path[7:]):
@@ -108,8 +141,8 @@ def make_handler(store: Store, thumbs: Path):
     return Handler
 
 
-def serve(store: Store, thumbs: Path, port: int) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(store, thumbs))
+def serve(store: Store, thumbs: Path, port: int, model_cache: Path | None = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(store, thumbs, LazyEngine(model_cache)))
 
 
 def topics_text(topics: str) -> str:
