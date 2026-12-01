@@ -86,12 +86,12 @@
                                     <label for="printer_id">Impresora</label>
                                     <select id="printer_id" name="printer_id" class="input">
                                         @foreach ($printers as $printer)
-                                            <option value="{{ $printer->id }}" data-color="{{ $printer->supports_color ? 1 : 0 }}" @selected(old('printer_id') == $printer->id)>{{ $printer->name }} — {{ $printer->isOnline() ? 'conectada' : 'sin conexión' }}</option>
+                                            <option value="{{ $printer->id }}" data-color="{{ $printer->supports_color ? 1 : 0 }}" data-duplex="{{ $printer->supports_duplex ? 1 : 0 }}" @selected(old('printer_id') == $printer->id)>{{ $printer->name }} — {{ $printer->isOnline() ? 'conectada' : 'sin conexión' }}</option>
                                         @endforeach
                                     </select>
                                 </div>
                             @else
-                                <input type="hidden" id="printer_id" name="printer_id" value="{{ $printers->first()->id }}" data-color="{{ $printers->first()->supports_color ? 1 : 0 }}">
+                                <input type="hidden" id="printer_id" name="printer_id" value="{{ $printers->first()->id }}" data-color="{{ $printers->first()->supports_color ? 1 : 0 }}" data-duplex="{{ $printers->first()->supports_duplex ? 1 : 0 }}">
                             @endif
                             @error('printer_id') <div class="error">{{ $message }}</div> @enderror
 
@@ -294,18 +294,23 @@
     @include('partials.form-scripts')
     <script>
         (() => {
-            // Color is only offered when the chosen printer supports it.
+            // Color and both sides are only offered when the chosen printer can do them.
             const printer = document.getElementById('printer_id');
             const directColor = document.getElementById('direct-color');
-            const syncColor = () => {
+            const directDuplex = document.getElementById('direct-duplex');
+            const syncCapabilities = () => {
                 const source = printer.tagName === 'SELECT' ? printer.selectedOptions[0] : printer;
                 const supportsColor = source.dataset.color === '1';
                 directColor.querySelector('option[value="1"]').disabled = !supportsColor;
                 if (!supportsColor) directColor.value = '0';
+                const supportsDuplex = source.dataset.duplex === '1';
+                directDuplex.querySelectorAll('option:not([value="simplex"])').forEach((option) => { option.disabled = !supportsDuplex; });
+                directDuplex.closest('.field').hidden = !supportsDuplex;
+                if (!supportsDuplex) directDuplex.value = 'simplex';
             };
-            if (printer && directColor) {
-                printer.addEventListener('change', syncColor);
-                syncColor();
+            if (printer && directColor && directDuplex) {
+                printer.addEventListener('change', syncCapabilities);
+                syncCapabilities();
             }
 
             document.querySelectorAll('dialog [data-close]').forEach((button) => {
@@ -326,7 +331,10 @@
                 document.getElementById('queue-file').textContent = data.name;
                 document.getElementById('queue-copies').value = data.copies;
                 document.getElementById('queue-pages').value = data.pages;
-                const duplex = data.duplex === 'simplex' ? 'simplex' : 'long';
+                const canDuplex = data.canDuplex === '1';
+                const duplex = data.duplex === 'simplex' || !canDuplex ? 'simplex' : 'long';
+                queueForm.querySelector('input[name=duplex][value=long]').disabled = !canDuplex;
+                queueForm.querySelector('input[name=duplex]').closest('fieldset').hidden = !canDuplex;
                 queueForm.querySelector(`input[name=duplex][value=${duplex}]`).checked = true;
                 queueForm.querySelector(`input[name=color][value="${data.color}"]`).checked = true;
                 queueDialog.showModal();

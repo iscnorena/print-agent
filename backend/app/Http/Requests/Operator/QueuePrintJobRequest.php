@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Operator;
 
 use App\Http\Requests\PrintOptionsRequest;
+use App\Models\Printer;
 use App\Models\PrintJob;
 
 /**
@@ -28,9 +29,19 @@ class QueuePrintJobRequest extends PrintOptionsRequest
 
     protected function supportsColor(): bool
     {
+        return $this->targetPrinter()?->supports_color ?? false;
+    }
+
+    protected function supportsDuplex(): bool
+    {
+        return $this->targetPrinter()?->supports_duplex ?? false;
+    }
+
+    private function targetPrinter(): ?Printer
+    {
         /** @var PrintJob $job */
         $job = $this->route('printJob');
 
-        return ($job->printer ?? $job->location->defaultPrinter())?->supports_color ?? false;
+        return $job->printer ?? $job->location->defaultPrinter();
     }
 }

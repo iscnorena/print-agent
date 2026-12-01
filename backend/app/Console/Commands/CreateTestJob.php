@@ -48,6 +48,12 @@ class CreateTestJob extends Command
             return self::FAILURE;
         }
 
+        if ($duplex !== Duplex::Simplex && ! $printer->supports_duplex) {
+            $this->error("Printer \"{$printer->name}\" does not print both sides.");
+
+            return self::FAILURE;
+        }
+
         $color = (bool) $this->option('color');
         if ($color && ! $printer->supports_color) {
             $this->error("Printer \"{$printer->name}\" does not support color.");

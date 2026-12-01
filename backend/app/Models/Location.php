@@ -41,6 +41,14 @@ class Location extends Model
         return $this->printers()->where('status', PrinterStatus::Active)->orderBy('id')->first();
     }
 
+    /**
+     * Whether the printer that takes customer jobs prints both sides by itself.
+     */
+    public function supportsDuplex(): bool
+    {
+        return $this->defaultPrinter()?->supports_duplex ?? false;
+    }
+
     public function supportsColor(): bool
     {
         return $this->printers()

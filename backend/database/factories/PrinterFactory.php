@@ -25,8 +25,14 @@ class PrinterFactory extends Factory
             'name' => 'Brother DCP-T720DW',
             'agent_token_hash' => Printer::hashToken(Str::random(48)),
             'supports_color' => true,
+            'supports_duplex' => false,
             'status' => PrinterStatus::Active,
         ];
+    }
+
+    public function duplex(): static
+    {
+        return $this->state(fn (array $attributes) => ['supports_duplex' => true]);
     }
 
     public function disabled(): static

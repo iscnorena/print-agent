@@ -23,6 +23,7 @@ class UploadController extends Controller
         return view('customer.uploads.create', [
             'location' => $location,
             'supportsColor' => $location?->supportsColor() ?? false,
+            'supportsDuplex' => $location?->supportsDuplex() ?? false,
         ]);
     }
 

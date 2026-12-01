@@ -56,4 +56,9 @@ class StorePrintJobRequest extends PrintOptionsRequest
     {
         return $this->printer()->supports_color;
     }
+
+    protected function supportsDuplex(): bool
+    {
+        return $this->printer()->supports_duplex;
+    }
 }

@@ -12,7 +12,8 @@ use Illuminate\Console\Command;
     {name : Printer name, e.g. "Brother casa"}
     {--business= : Subdomain of the business (optional when there is only one)}
     {--location=Matriz : Location name; created if it does not exist}
-    {--color : The printer can print in color}')]
+    {--color : The printer can print in color}
+    {--duplex : The printer prints both sides by itself}')]
 #[Description('Register a printer and print its agent token (shown only once)')]
 class CreatePrinter extends Command
 {
@@ -34,6 +35,7 @@ class CreatePrinter extends Command
             'location_id' => $location->id,
             'name' => $this->argument('name'),
             'supports_color' => (bool) $this->option('color'),
+            'supports_duplex' => (bool) $this->option('duplex'),
         ]);
         $token = $printer->issueToken();
 

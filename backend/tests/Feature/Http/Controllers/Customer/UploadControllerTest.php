@@ -22,7 +22,7 @@ beforeEach(function () {
     Storage::fake('local');
     $this->business = onBusiness(Business::factory()->create(['name' => 'Papelería Gabbana']));
     $this->location = Location::factory()->printMode(PrintMode::Manual)->create(['business_id' => $this->business->id]);
-    $this->printer = Printer::factory()->create(['location_id' => $this->location->id, 'supports_color' => true]);
+    $this->printer = Printer::factory()->duplex()->create(['location_id' => $this->location->id, 'supports_color' => true]);
 });
 
 it('does not exist on the platform domain or an unknown subdomain', function (string $root) {

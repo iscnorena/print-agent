@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-#[Fillable(['location_id', 'name', 'supports_color', 'status'])]
+#[Fillable(['location_id', 'name', 'supports_color', 'supports_duplex', 'status'])]
 #[Hidden(['agent_token_hash'])]
 class Printer extends Model
 {
@@ -84,6 +84,7 @@ class Printer extends Model
     {
         return [
             'supports_color' => 'boolean',
+            'supports_duplex' => 'boolean',
             'status' => PrinterStatus::class,
             'last_seen_at' => 'datetime',
         ];
