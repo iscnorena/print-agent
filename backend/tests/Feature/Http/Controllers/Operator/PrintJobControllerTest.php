@@ -2,7 +2,9 @@
 
 use App\Enums\Channel;
 use App\Enums\Duplex;
+use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
+use App\Enums\ReprintReason;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Location;
@@ -324,3 +326,119 @@ describe('queue', function () {
         expect($this->job->fresh()->status)->toBe(PrintJobStatus::Ready);
     });
 });
+
+function printedJob(Printer $printer, array $attributes = []): PrintJob
+{
+    $job = PrintJob::factory()->queuedOn($printer)->create([
+        'channel' => Channel::Web, 'original_name' => 'curp.pdf', 'copies' => 2, 'color' => true,
+        'status' => PrintJobStatus::Printed, 'printed_at' => now(), 'folio' => null, ...$attributes,
+    ]);
+    $job->assignFolio();
+    if ($job->pdf_path !== null) {
+        Storage::disk('local')->put($job->pdf_path, file_get_contents(base_path('tests/Fixtures/one-page.pdf')));
+    }
+
+    return $job;
+}
+
+it('shows Reimprimir and Descargar on a printed page or counter job', function () {
+    $job = printedJob($this->printer);
+
+    $this->actingAs($this->operator)
+        ->get(route('operator.print-jobs.index'))
+        ->assertOk()
+        ->assertSee(route('operator.print-jobs.reprint', $job))
+        ->assertSee(route('operator.print-jobs.download', $job));
+});
+
+it('reprints a printed job at no charge, with the same options and the reason', function () {
+    $job = printedJob($this->printer);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.print-jobs.reprint', $job), ['reason' => 'jam'])
+        ->assertRedirect(route('operator.print-jobs.index'))
+        ->assertSessionHas('status', "Folio #{$job->folio} enviado otra vez a Brother casa, sin cobrar.");
+
+    $reprint = PrintJob::where('reprint_of_id', $job->id)->sole();
+    expect($reprint)
+        ->status->toBe(PrintJobStatus::Queued)
+        ->printer_id->toBe($this->printer->id)
+        ->copies->toBe(2)
+        ->color->toBeTrue()
+        ->price->toBe('0.00')
+        ->reprint_reason->toBe(ReprintReason::Jam)
+        ->reprinted_by->toBe($this->operator->id)
+        ->and($reprint->pdf_path)->not->toBe($job->pdf_path)
+        ->and(Storage::disk('local')->exists($reprint->pdf_path))->toBeTrue()
+        ->and($job->fresh()->status)->toBe(PrintJobStatus::Printed);
+
+    // The reprint row says what it reprints and offers no reprint of its own.
+    $this->get(route('operator.print-jobs.index'))
+        ->assertSee("reimpresión de #{$job->folio}")
+        ->assertDontSee(route('operator.print-jobs.reprint', $reprint));
+});
+
+it('reprints on the active printer when the original one was switched off', function () {
+    $job = printedJob($this->printer);
+    $this->printer->update(['status' => PrinterStatus::Disabled]);
+    $epson = Printer::factory()->create(['location_id' => $this->location->id, 'name' => 'Epson L3250']);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.print-jobs.reprint', $job), ['reason' => 'smudged'])
+        ->assertSessionHas('status', "Folio #{$job->folio} enviado otra vez a Epson L3250, sin cobrar.");
+
+    expect(PrintJob::where('reprint_of_id', $job->id)->sole()->printer_id)->toBe($epson->id);
+});
+
+it('only reprints printed jobs that still have their file', function (array $state) {
+    $job = printedJob($this->printer, $state);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.print-jobs.reprint', $job), ['reason' => 'jam'])
+        ->assertSessionHasErrors(['job'], null, 'queue');
+
+    expect(PrintJob::whereNotNull('reprint_of_id')->count())->toBe(0);
+})->with([
+    'still in the printer queue' => [['status' => PrintJobStatus::Queued]],
+    'failed' => [['status' => PrintJobStatus::Failed]],
+    'file deleted' => [['pdf_path' => null]],
+]);
+
+it('asks why a job is reprinted', function () {
+    $job = printedJob($this->printer);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.print-jobs.reprint', $job), ['reason' => 'porque sí'])
+        ->assertSessionHasErrors(['reason' => 'Elige por qué se reimprime.'], null, 'queue');
+});
+
+it('downloads the job PDF with its original name', function () {
+    $job = printedJob($this->printer);
+
+    $this->actingAs($this->operator)
+        ->get(route('operator.print-jobs.download', $job))
+        ->assertOk()
+        ->assertDownload('curp.pdf');
+});
+
+it('says when the job file was already deleted', function () {
+    $job = printedJob($this->printer);
+    Storage::disk('local')->delete($job->pdf_path);
+
+    $this->actingAs($this->operator)
+        ->get(route('operator.print-jobs.download', $job))
+        ->assertRedirect(route('operator.print-jobs.index'))
+        ->assertSessionHasErrors(['job' => "El archivo del folio #{$job->folio} ya se borró."], null, 'queue');
+});
+
+it('never reprints or downloads another business\'s job', function (string $method, string $route) {
+    $other = Printer::factory()->create();
+    $job = printedJob($other);
+
+    $this->actingAs($this->operator)
+        ->call($method, route($route, $job), ['reason' => 'jam'])
+        ->assertNotFound();
+})->with([
+    'reprint' => ['POST', 'operator.print-jobs.reprint'],
+    'download' => ['GET', 'operator.print-jobs.download'],
+]);

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\Channel;
 use App\Enums\Duplex;
+use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
 use App\Enums\PrintMode;
 use App\Enums\ReprintReason;
@@ -126,6 +127,10 @@ class PrintJobService
             'reprint_reason' => $reason,
             'reprinted_by' => $user?->id,
         ]);
+        // The original printer may be switched off since; then the location's active one prints it.
+        if ($original->printer?->status !== PrinterStatus::Active) {
+            $job->printer_id = null;
+        }
         $job->status = PrintJobStatus::Confirmed;
         $job->save();
 

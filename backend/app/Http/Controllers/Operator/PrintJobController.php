@@ -9,6 +9,7 @@ use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Operator\QueuePrintJobRequest;
+use App\Http\Requests\Operator\ReprintOrderRequest;
 use App\Http\Requests\Operator\StorePrintJobRequest;
 use App\Models\Business;
 use App\Models\Order;
@@ -22,7 +23,10 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The counter of the current business: customer jobs waiting to print,
@@ -119,6 +123,43 @@ class PrintJobController extends Controller
     }
 
     /**
+     * "Reimprimir" on a printed job from the page or the counter: same file and
+     * options, no charge, with the reason for the waste report.
+     */
+    public function reprint(ReprintOrderRequest $request, PrintJob $printJob, PrintJobService $service): RedirectResponse
+    {
+        $folio = $printJob->folio ?? $printJob->id;
+        if (! $printJob->canBeReprinted()) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['job' => "El folio #{$folio} no se puede reimprimir (todavía no se imprime o ya se borró su archivo)."], 'queue');
+        }
+
+        try {
+            $reprint = $service->reprint($printJob, ReprintReason::from($request->validated('reason')), $request->user());
+        } catch (RuntimeException) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['job' => "El folio #{$folio} no se pudo reimprimir: no hay una impresora activa."], 'queue');
+        }
+
+        return redirect()->route('operator.print-jobs.index')
+            ->with('status', "Folio #{$folio} enviado otra vez a {$reprint->printer->name}, sin cobrar.");
+    }
+
+    /**
+     * The job's PDF, to print it again by hand with other settings.
+     */
+    public function download(PrintJob $printJob): StreamedResponse|RedirectResponse
+    {
+        $disk = Storage::disk(config('printing.disk'));
+        if ($printJob->pdf_path === null || ! $disk->exists($printJob->pdf_path)) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['job' => 'El archivo del folio #'.($printJob->folio ?? $printJob->id).' ya se borró.'], 'queue');
+        }
+
+        return $disk->download($printJob->pdf_path, $printJob->original_name);
+    }
+
+    /**
      * QR code of the business's customer page, to print and stick on the counter.
      */
     public function qr(Business $business): Response
@@ -156,7 +197,7 @@ class PrintJobController extends Controller
             ->forBusiness($business)
             ->whereNull('order_id')
             ->where('status', '!=', PrintJobStatus::Ready)
-            ->with(['printer', 'customer'])
+            ->with(['printer', 'customer', 'reprintOf'])
             ->latest('id')
             ->limit(15)
             ->get();

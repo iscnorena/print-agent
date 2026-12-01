@@ -30,6 +30,8 @@ Route::middleware('business')->group(function (): void {
         Route::get('jobs', [PrintJobController::class, 'list'])->name('list');
         Route::post('jobs', [PrintJobController::class, 'store'])->name('store');
         Route::post('jobs/{printJob}/queue', [PrintJobController::class, 'queue'])->whereNumber('printJob')->name('queue');
+        Route::post('jobs/{printJob}/reprint', [PrintJobController::class, 'reprint'])->whereNumber('printJob')->name('reprint');
+        Route::get('jobs/{printJob}/download', [PrintJobController::class, 'download'])->whereNumber('printJob')->name('download');
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
     });
 
