@@ -59,6 +59,16 @@ class StoreUploadRequest extends PrintOptionsRequest
         return app(Business::class)->locationForCustomerUploads()?->supportsColor() ?? false;
     }
 
+    protected function supportsDuplex(): bool
+    {
+        return app(Business::class)->locationForCustomerUploads()?->supportsDuplex() ?? false;
+    }
+
+    protected function duplexUnavailableMessage(): string
+    {
+        return 'Por ahora solo imprimimos a una cara.';
+    }
+
     protected function colorUnavailableMessage(): string
     {
         return 'Por ahora solo imprimimos en blanco y negro.';

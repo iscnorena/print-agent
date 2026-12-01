@@ -12,7 +12,7 @@ beforeEach(function () {
 });
 
 it('queues a job on the first printer with the given options', function () {
-    $printer = Printer::factory()->create();
+    $printer = Printer::factory()->duplex()->create();
 
     $this->artisan('job:create-test', [
         'pdf' => $this->pdf, '--copies' => 2, '--color' => true, '--duplex' => 'long', '--pages' => '1',

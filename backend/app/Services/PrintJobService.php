@@ -128,8 +128,10 @@ class PrintJobService
             'reprinted_by' => $user?->id,
         ]);
         // The original printer may be switched off since; then the location's active one prints it.
-        if ($original->printer?->status !== PrinterStatus::Active) {
-            $job->printer_id = null;
+        $printer = $original->printer?->status === PrinterStatus::Active ? $original->printer : $original->location->defaultPrinter();
+        $job->printer_id = $printer?->id;
+        if ($printer !== null && ! $printer->supports_duplex) {
+            $job->duplex = Duplex::Simplex;
         }
         $job->status = PrintJobStatus::Confirmed;
         $job->save();

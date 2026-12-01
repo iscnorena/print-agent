@@ -23,7 +23,7 @@ beforeEach(function () {
     Storage::fake('local');
     $this->business = onBusiness(Business::factory()->create());
     $this->location = Location::factory()->create(['business_id' => $this->business->id]);
-    $this->printer = Printer::factory()->create(['location_id' => $this->location->id, 'name' => 'Brother casa']);
+    $this->printer = Printer::factory()->duplex()->create(['location_id' => $this->location->id, 'name' => 'Brother casa']);
     $this->operator = User::factory()->create(['business_id' => $this->business->id]);
 });
 

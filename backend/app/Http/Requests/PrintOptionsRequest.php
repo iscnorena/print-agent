@@ -19,9 +19,19 @@ abstract class PrintOptionsRequest extends FormRequest
      */
     abstract protected function supportsColor(): bool;
 
+    /**
+     * Whether the printer that will take the job prints both sides by itself.
+     */
+    abstract protected function supportsDuplex(): bool;
+
     protected function colorUnavailableMessage(): string
     {
         return 'Esta impresora solo imprime en blanco y negro.';
+    }
+
+    protected function duplexUnavailableMessage(): string
+    {
+        return 'Esta impresora solo imprime a una cara.';
     }
 
     /**
@@ -46,12 +56,16 @@ abstract class PrintOptionsRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                if ($validator->errors()->isNotEmpty() || ! $this->boolean('color')) {
+                if ($validator->errors()->isNotEmpty()) {
                     return;
                 }
 
-                if (! $this->supportsColor()) {
+                if ($this->boolean('color') && ! $this->supportsColor()) {
                     $validator->errors()->add('color', $this->colorUnavailableMessage());
+                }
+
+                if ($this->enum('duplex', Duplex::class) !== Duplex::Simplex && ! $this->supportsDuplex()) {
+                    $validator->errors()->add('duplex', $this->duplexUnavailableMessage());
                 }
             },
         ];

@@ -108,14 +108,19 @@
                     </div>
                     @error('copies') <div class="error">{{ $message }}</div> @enderror
 
-                    <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
-                        <legend class="label" style="margin-bottom: 8px;">Caras</legend>
-                        <div class="segmented">
-                            <label><input type="radio" name="duplex" value="simplex" @checked(old('duplex', 'simplex') === 'simplex')><span>Una cara</span></label>
-                            <label><input type="radio" name="duplex" value="long" @checked(old('duplex') === 'long')><span>Doble cara</span></label>
-                        </div>
+                    @if ($supportsDuplex)
+                        <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                            <legend class="label" style="margin-bottom: 8px;">Caras</legend>
+                            <div class="segmented">
+                                <label><input type="radio" name="duplex" value="simplex" @checked(old('duplex', 'simplex') === 'simplex')><span>Una cara</span></label>
+                                <label><input type="radio" name="duplex" value="long" @checked(old('duplex') === 'long')><span>Doble cara</span></label>
+                            </div>
+                            @error('duplex') <div class="error">{{ $message }}</div> @enderror
+                        </fieldset>
+                    @else
+                        <input type="hidden" name="duplex" value="simplex">
                         @error('duplex') <div class="error">{{ $message }}</div> @enderror
-                    </fieldset>
+                    @endif
 
                     @if ($supportsColor)
                         <fieldset class="field" style="border: 0; padding: 0; margin: 0;">

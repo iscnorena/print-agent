@@ -58,6 +58,7 @@
             data-copies="{{ $job->copies }}"
             data-color="{{ $job->color ? 1 : 0 }}"
             data-duplex="{{ $job->duplex->value }}"
+            data-can-duplex="{{ ($job->printer ?? $job->location->defaultPrinter())?->supports_duplex ? 1 : 0 }}"
             data-pages="{{ $job->page_range }}">
             @include('partials.printer-icon')
             Imprimir
