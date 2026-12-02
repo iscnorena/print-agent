@@ -16,6 +16,14 @@ return [
 
     'pdftoppm' => env('PDFTOPPM_PATH', 'pdftoppm'),
 
+    'pdftocairo' => env('PDFTOCAIRO_PATH', 'pdftocairo'),
+
+    /*
+    | Seconds fitting a PDF to letter may take; after that it prints as it came
+    | and the agent's "fit to page" takes care of the size.
+    */
+    'letter_timeout' => (int) env('DOCUMENTS_LETTER_TIMEOUT', 20),
+
     'soffice' => env('SOFFICE_PATH', 'soffice'),
 
     'heif_convert' => env('HEIF_CONVERT_PATH', 'heif-convert'),

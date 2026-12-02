@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Enums\Channel;
+use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreUploadRequest;
@@ -57,7 +58,8 @@ class UploadController extends Controller
             'options' => $job->optionsSummary(),
             'total' => $job->price === null ? null : OrderQuote::money((float) $job->price),
             'blurry' => $upload->blurry,
-            'converted' => $upload->original !== null,
+            'converted' => $upload->original !== null && $upload->original['extension'] !== 'pdf',
+            'oficio' => $upload->resizedFrom === PaperSize::Oficio,
             'phone' => $customer->formattedPhone(),
         ]);
     }

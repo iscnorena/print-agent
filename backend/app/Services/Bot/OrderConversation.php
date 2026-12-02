@@ -324,7 +324,11 @@ class OrderConversation
             ? "\n\nRevisa la vista previa: al pasar Word, Excel, PowerPoint o Publisher a PDF algo puede moverse. Si ves algo raro, mándalo en PDF."
             : '';
 
-        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.self::blurryWarning($order);
+        $oficio = $order->hasOficio()
+            ? "\n\nTu archivo es tamaño oficio: sale completo pero más chico, en hoja carta. Si lo necesitas en oficio, pregunta en el mostrador."
+            : '';
+
+        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.$oficio.self::blurryWarning($order);
     }
 
     /**

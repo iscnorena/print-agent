@@ -70,9 +70,10 @@ class OrderCollector
             $path = "{$name}.{$prepared->extension}";
             Storage::disk(config('printing.disk'))->put($path, $prepared->contents);
             $pdfPath = null;
-            // Word and the like print from their PDF; the original stays for the counter.
-            if ($prepared->kind === OrderFileKind::Document) {
-                $pdfPath = "{$name}.pdf";
+            // Word and the like, and pages that were not letter, print from their own PDF;
+            // the original stays for the counter.
+            if ($prepared->isConverted()) {
+                $pdfPath = "{$name}-carta.pdf";
                 Storage::disk(config('printing.disk'))->put($pdfPath, (string) $prepared->pdf);
             }
 
@@ -95,6 +96,7 @@ class OrderCollector
                 'wa_media_id' => $mediaId,
                 'pages' => $prepared->pages,
                 'page_color_areas' => $prepared->areas,
+                'resized_from' => $prepared->resizedFrom,
                 'width' => $prepared->width,
                 'height' => $prepared->height,
             ]);

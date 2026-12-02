@@ -185,3 +185,24 @@ function uploadOf(string $contents, string $name): UploadedFile
 
     return new UploadedFile($path, $name, null, null, true);
 }
+
+/**
+ * A PDF with one page per size in millimeters, black text and a red box in its first corner.
+ *
+ * @param  list<array{float, float}>  $sizes
+ */
+function pdfOfSizes(array $sizes): string
+{
+    $pdf = new FPDF('P', 'mm');
+    $pdf->SetAutoPageBreak(false);
+    $pdf->SetFont('Arial', '', 14);
+    $pdf->SetFillColor(220, 20, 20);
+
+    foreach ($sizes as $i => [$width, $height]) {
+        $pdf->AddPage($width > $height ? 'L' : 'P', [$width, $height]);
+        $pdf->Rect(0, 0, $width / 10, $width / 10, 'F');
+        $pdf->Text($width / 3, $height / 2, 'Hoja '.($i + 1));
+    }
+
+    return $pdf->Output('S');
+}

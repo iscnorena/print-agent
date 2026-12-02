@@ -87,7 +87,7 @@ class OrderCounter
 
         $sheets = $order->images_pdf_path !== null && $disk->exists($order->images_pdf_path) ? $order->images_pdf_path : null;
 
-        // A Word or Excel file goes with its PDF, so the counter can print it without Office.
+        // A Word or Excel file (or a PDF that was not letter) goes with the PDF that prints.
         if ($files->count() === 1 && $sheets === null && $files->first()->pdf_path === null) {
             $file = $files->first();
 
@@ -101,7 +101,7 @@ class OrderCounter
         foreach ($files as $index => $file) {
             $zip->addFile($disk->path($file->path), self::fileName($file, $index + 1));
             if ($file->pdf_path !== null && $disk->exists($file->pdf_path)) {
-                $zip->addFile($disk->path($file->pdf_path), pathinfo(self::fileName($file, $index + 1), PATHINFO_FILENAME).'.pdf');
+                $zip->addFile($disk->path($file->pdf_path), pathinfo(self::fileName($file, $index + 1), PATHINFO_FILENAME).($file->kind === OrderFileKind::Pdf ? '-carta.pdf' : '.pdf'));
             }
         }
         if ($sheets !== null) {

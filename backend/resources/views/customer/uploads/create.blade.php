@@ -61,6 +61,9 @@
             @if ($submitted['blurry'])
                 <div class="alert alert-warn">{{ $submitted['blurry'] === 1 ? 'Una foto tiene poca resolución y puede salir borrosa.' : $submitted['blurry'].' fotos tienen poca resolución y pueden salir borrosas.' }} Con más fotos por hoja se ven mejor.</div>
             @endif
+            @if ($submitted['oficio'])
+                <div class="alert alert-warn">Tu archivo es tamaño oficio: sale completo pero más chico, en hoja carta. Si lo necesitas en oficio, pregunta en el mostrador.</div>
+            @endif
             @if ($submitted['converted'])
                 <div class="alert alert-warn">Convertimos tu archivo a PDF y algo pudo moverse. En el mostrador puedes pedir que te lo muestren antes de imprimir.</div>
             @endif

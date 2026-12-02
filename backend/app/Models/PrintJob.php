@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PageClass;
+use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
 use Database\Factories\PrintJobFactory;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'channel', 'order_id', 'reprint_of_id', 'reprint_reason', 'reprinted_by', 'location_id', 'customer_id', 'printer_id',
-    'original_path', 'original_name', 'pdf_path', 'total_pages', 'page_color_areas',
+    'original_path', 'original_name', 'pdf_path', 'total_pages', 'page_color_areas', 'resized_from',
     'page_range', 'copies', 'color', 'duplex', 'price',
 ])]
 class PrintJob extends Model
@@ -115,6 +116,9 @@ class PrintJob extends Model
         if ($this->page_range !== null) {
             $parts[] = 'págs. '.$this->page_range;
         }
+        if ($this->resized_from === PaperSize::Oficio) {
+            $parts[] = 'oficio reducido a carta';
+        }
 
         return implode(' · ', $parts);
     }
@@ -211,6 +215,7 @@ class PrintJob extends Model
             'reprint_reason' => ReprintReason::class,
             'color' => 'boolean',
             'page_color_areas' => 'array',
+            'resized_from' => PaperSize::class,
             'price' => 'decimal:2',
             'confirmed_at' => 'datetime',
             'ready_at' => 'datetime',
