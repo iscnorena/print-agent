@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Channel;
 use App\Enums\Duplex;
 use App\Enums\PageClass;
+use App\Enums\Paper;
 use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
@@ -18,8 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'channel', 'order_id', 'reprint_of_id', 'reprint_reason', 'reprinted_by', 'location_id', 'customer_id', 'printer_id',
-    'original_path', 'original_name', 'pdf_path', 'total_pages', 'page_color_areas', 'resized_from',
-    'page_range', 'copies', 'color', 'duplex', 'price',
+    'original_path', 'original_name', 'pdf_path', 'total_pages', 'page_color_areas', 'page_size',
+    'page_range', 'copies', 'color', 'duplex', 'paper', 'price',
 ])]
 class PrintJob extends Model
 {
@@ -33,6 +34,7 @@ class PrintJob extends Model
      */
     protected $attributes = [
         'status' => 'received',
+        'paper' => 'letter',
     ];
 
     /**
@@ -116,8 +118,12 @@ class PrintJob extends Model
         if ($this->page_range !== null) {
             $parts[] = 'págs. '.$this->page_range;
         }
-        if ($this->resized_from === PaperSize::Oficio) {
-            $parts[] = 'oficio reducido a carta';
+        if ($this->page_size === PaperSize::Oficio) {
+            $parts[] = match (true) {
+                $this->paper === Paper::Oficio => 'papel oficio',
+                in_array($this->status, [PrintJobStatus::Quoted, PrintJobStatus::Confirmed, PrintJobStatus::Ready], true) => 'archivo tamaño oficio',
+                default => 'oficio en hoja carta',
+            };
         }
 
         return implode(' · ', $parts);
@@ -215,7 +221,8 @@ class PrintJob extends Model
             'reprint_reason' => ReprintReason::class,
             'color' => 'boolean',
             'page_color_areas' => 'array',
-            'resized_from' => PaperSize::class,
+            'page_size' => PaperSize::class,
+            'paper' => Paper::class,
             'price' => 'decimal:2',
             'confirmed_at' => 'datetime',
             'ready_at' => 'datetime',

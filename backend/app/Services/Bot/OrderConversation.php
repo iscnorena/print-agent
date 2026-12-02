@@ -325,7 +325,7 @@ class OrderConversation
             : '';
 
         $oficio = $order->hasOficio()
-            ? "\n\nTu archivo es tamaño oficio: sale completo pero más chico, en hoja carta. Si lo necesitas en oficio, pregunta en el mostrador."
+            ? "\n\nMandaste un archivo tamaño oficio. Al recogerlo eliges: en papel oficio o, más chico, en hoja carta."
             : '';
 
         return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.$oficio.self::blurryWarning($order);

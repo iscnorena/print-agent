@@ -6,6 +6,7 @@ use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
+use App\Enums\Paper;
 use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
 use App\Services\Documents\ImageSheetComposer;
@@ -94,7 +95,7 @@ class Order extends Model
             $this->color ? 'Color' : 'B/N',
             $this->copies === 1 ? '1 copia' : "{$this->copies} copias",
             $this->hasImages() && $this->images_per_sheet !== null ? "{$this->images_per_sheet} fotos por hoja" : null,
-            $this->hasOficio() ? 'oficio reducido a carta' : null,
+            $this->oficioSummary(),
         ]));
     }
 
@@ -202,12 +203,36 @@ class Order extends Model
         return $this->files->contains('kind', OrderFileKind::Document);
     }
 
-    /**
-     * Whether some file was oficio size and prints smaller, on letter.
-     */
     public function hasOficio(): bool
     {
-        return $this->files->contains('resized_from', PaperSize::Oficio);
+        return $this->files->contains('page_size', PaperSize::Oficio);
+    }
+
+    /**
+     * Whether everything in it is oficio size, so it can all print on oficio
+     * paper. An order that mixes sizes prints on letter: the printer holds one paper.
+     */
+    public function isAllOficio(): bool
+    {
+        return $this->files->isNotEmpty() && $this->files->every(fn (OrderFile $file): bool => $file->page_size === PaperSize::Oficio);
+    }
+
+    /**
+     * Whether some of its jobs go (or went) on oficio paper.
+     */
+    public function printsOnOficio(): bool
+    {
+        return $this->printJobs->contains('paper', Paper::Oficio);
+    }
+
+    private function oficioSummary(): ?string
+    {
+        return match (true) {
+            ! $this->hasOficio() => null,
+            $this->printsOnOficio() => 'papel oficio',
+            $this->paid_at !== null => 'oficio en hoja carta',
+            default => 'archivo tamaño oficio',
+        };
     }
 
     /**

@@ -22,7 +22,7 @@ final readonly class PreparedUpload
         public ?array $original = null,
         public int $photos = 0,
         public int $blurry = 0,
-        public ?PaperSize $resizedFrom = null,
+        public ?PaperSize $pageSize = null,
     ) {}
 
     public function pages(): int

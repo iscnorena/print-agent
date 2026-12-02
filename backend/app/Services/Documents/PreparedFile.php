@@ -13,9 +13,9 @@ final readonly class PreparedFile
 {
     /**
      * @param  string  $contents  the file to keep (photos already as JPEG or PNG)
-     * @param  ?string  $pdf  what prints (on letter pages), or null for photos
+     * @param  ?string  $pdf  what prints (letter or oficio pages), or null for photos
      * @param  ?list<float>  $areas  share of each page in color, or null for photos
-     * @param  ?PaperSize  $resizedFrom  size its pages had before fitting them to letter
+     * @param  ?PaperSize  $pageSize  size of its pages when not letter; all but oficio were fitted to letter
      */
     public function __construct(
         public OrderFileKind $kind,
@@ -27,7 +27,7 @@ final readonly class PreparedFile
         public ?array $areas,
         public ?int $width = null,
         public ?int $height = null,
-        public ?PaperSize $resizedFrom = null,
+        public ?PaperSize $pageSize = null,
     ) {}
 
     /**
@@ -35,6 +35,6 @@ final readonly class PreparedFile
      */
     public function isConverted(): bool
     {
-        return $this->kind === OrderFileKind::Document || $this->resizedFrom !== null;
+        return $this->kind === OrderFileKind::Document || ! in_array($this->pageSize, [null, PaperSize::Oficio], true);
     }
 }

@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Enums\Channel;
 use App\Enums\Duplex;
+use App\Enums\Paper;
+use App\Enums\PaperSize;
 use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
 use App\Enums\PrintMode;
@@ -89,6 +91,23 @@ class PrintJobService
     }
 
     /**
+     * An operator's upload that needs oficio paper: it waits in "ready" so they can
+     * choose the paper and load it before it prints.
+     *
+     * @param  array{copies?: int, color?: bool, duplex?: Duplex, page_range?: ?string}  $options
+     */
+    public function holdDirect(Printer $printer, PreparedUpload $upload, Channel $channel, array $options = []): PrintJob
+    {
+        $job = $this->newJob($printer->location, $upload, $channel, $options);
+        $job->printer()->associate($printer);
+        $job->status = PrintJobStatus::Confirmed;
+        $job->save();
+        $job->assignFolio();
+
+        return $this->transition($job, PrintJobStatus::Ready);
+    }
+
+    /**
      * A customer sent a file with their print options already chosen: confirm it
      * so it gets a folio and follows the location's print mode (manual = waits in "ready").
      *
@@ -134,6 +153,9 @@ class PrintJobService
         if ($printer !== null && ! $printer->supports_duplex) {
             $job->duplex = Duplex::Simplex;
         }
+        if ($printer !== null && ! $printer->supportsOficio()) {
+            $job->paper = Paper::Letter;
+        }
         $job->status = PrintJobStatus::Confirmed;
         $job->save();
 
@@ -144,7 +166,7 @@ class PrintJobService
      * One job of a WhatsApp order: some pages of one of its PDFs, all in color or
      * all in grayscale. The order carries the folio, so the job gets none.
      */
-    public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price): PrintJob
+    public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price, ?PaperSize $pageSize = null): PrintJob
     {
         $disk = Storage::disk(config('printing.disk'));
         $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
@@ -159,6 +181,7 @@ class PrintJobService
             'copies' => max(1, (int) $order->copies),
             'color' => $color,
             'duplex' => Duplex::Simplex,
+            'page_size' => $pageSize,
             'price' => $price,
         ]);
         $job->order()->associate($order);
@@ -258,7 +281,7 @@ class PrintJobService
             'pdf_path' => "{$path}.pdf",
             'total_pages' => $upload->pages(),
             'page_color_areas' => $upload->areas,
-            'resized_from' => $upload->resizedFrom,
+            'page_size' => $upload->pageSize,
             'page_range' => $options['page_range'] ?? null,
             'copies' => max(1, $options['copies'] ?? 1),
             'color' => $options['color'] ?? false,

@@ -207,3 +207,12 @@ def test_backoff_grows_and_caps(make_worker):
     assert worker.backoff_delay(1) == 10
     assert worker.backoff_delay(2) == 20
     assert worker.backoff_delay(10) == 60
+
+
+def test_oficio_jobs_switch_paper_and_the_rest_use_the_configured_one(make_worker):
+    client = FakeClient([make_job(1, paper="oficio"), make_job(2, paper="letter"), make_job(3)])
+    printer = FakePrinter()
+    worker = make_worker(client, printer)
+    for _ in range(3):
+        worker.tick()
+    assert [opts.paper for _, opts in printer.calls] == ["oficio", "letter", "letter"]

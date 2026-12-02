@@ -3,13 +3,13 @@
 namespace App\Enums;
 
 /**
- * Size of the customer's pages when they are not letter, the paper in the printers.
+ * Size of the customer's pages when they are not letter, the usual paper in the printers.
  */
 enum PaperSize: string
 {
     case A4 = 'a4';
 
-    /** Mexican oficio (21.6 × 34 cm), US legal and folio: the text ends up clearly smaller on letter. */
+    /** Mexican oficio (21.6 × 34 cm), US legal and folio: the counter chooses oficio paper or letter, smaller. */
     case Oficio = 'oficio';
 
     case Other = 'otra';

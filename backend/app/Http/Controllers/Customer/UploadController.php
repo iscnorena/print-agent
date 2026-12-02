@@ -59,7 +59,7 @@ class UploadController extends Controller
             'total' => $job->price === null ? null : OrderQuote::money((float) $job->price),
             'blurry' => $upload->blurry,
             'converted' => $upload->original !== null && $upload->original['extension'] !== 'pdf',
-            'oficio' => $upload->resizedFrom === PaperSize::Oficio,
+            'oficio' => $upload->pageSize === PaperSize::Oficio,
             'phone' => $customer->formattedPhone(),
         ]);
     }

@@ -27,6 +27,7 @@ class AgentJobResource extends JsonResource
             'copies' => $this->copies,
             'color' => $this->color,
             'duplex' => $this->duplex->value,
+            'paper' => $this->paper->value,
             'page_range' => $this->page_range,
             'total_pages' => $this->total_pages,
             'queued_at' => $this->queued_at?->toIso8601String(),
