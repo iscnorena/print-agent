@@ -46,6 +46,18 @@
   .suggest button { font: inherit; font-size: 11px; border: 1px dashed var(--accent); color: var(--accent); background: #fff; border-radius: 6px; padding: 1px 6px; cursor: pointer; }
   .chip.ai-chip[aria-pressed="true"] { background: #1f2937; border-color: #1f2937; }
   .notice { background: #fef3c7; color: #78350f; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  .card .src { font-size: 11px; margin-top: 4px; color: #0e7490; }
+  .card .match { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #e0f2fe; color: #075985; }
+  .card .match.weak { background: #f3f4f6; color: #6b7280; }
+  #external { margin-top: 28px; padding-top: 16px; border-top: 2px dashed var(--line); }
+  #external h2 { font-size: 17px; margin: 0 0 4px; }
+  #external .ext-actions { margin: 10px 0 14px; }
+  #external select, #external button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  #external button.save { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
+  .card.saved { cursor: default; }
+  .card.saved img { opacity: .5; }
+  .card.saved .badge { background: var(--ok); }
+  button.link { border: 0; background: none; color: #0e7490; cursor: pointer; font: inherit; text-decoration: underline; padding: 0; }
 </style>
 </head>
 <body>
@@ -55,6 +67,7 @@
   <div class="row" style="margin-top: 8px;">
     <input type="search" id="topic-filter" list="topic-list" placeholder="Filtrar por tema…">
     <input type="search" id="search" placeholder="Buscar con IA: volcán, aparato digestivo…" style="min-width: 300px;">
+    <button class="link" id="force-external" type="button" hidden>Buscar también en Pixabay</button>
     <span id="ai-chips" class="row"></span>
   </div>
   <div class="row" style="margin-top: 6px;">
@@ -70,6 +83,28 @@
     <span id="page-info" class="hint"></span>
     <button id="next">Siguiente <kbd>]</kbd> →</button>
   </div>
+
+  <section id="external" hidden>
+    <h2 id="ext-title"></h2>
+    <p class="hint">Imágenes gratuitas de <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a>
+      (siempre con filtro de contenido seguro). Selecciona las que quieras y guárdalas: se descargan a tu banco
+      con el tema y quedan como "Sirven".</p>
+    <div class="row ext-actions">
+      <select id="ext-type">
+        <option value="ilustracion">Ilustraciones</option>
+        <option value="vector">Vectores</option>
+        <option value="foto">Fotos</option>
+        <option value="todas">Todas</option>
+      </select>
+      <input type="text" id="ext-topic" list="topic-list" placeholder="Tema para guardarlas">
+      <button class="save" id="ext-save" type="button">Guardar seleccionadas en mi banco</button>
+      <span class="hint" id="ext-status"></span>
+    </div>
+    <div class="grid" id="ext-grid"></div>
+    <div class="pager">
+      <button id="ext-more" type="button">Ver más de Pixabay</button>
+    </div>
+  </section>
 </main>
 
 <div class="bar">
@@ -107,7 +142,75 @@ async function load() {
   $('skipped').textContent = skippedText(data.skipped);
   renderAi(data.ai_counts, data.ai_pending);
   renderGrid();
+  renderSearch(data.search);
 }
+
+// --- Outside search (Pixabay) when the local bank has few good matches ---
+const ext = { q: '', page: 1, hits: [], total: 0, selected: new Set() };
+
+function renderSearch(info) {
+  $('force-external').hidden = !view.q;
+  if (!info) { $('external').hidden = true; return; }
+  if (info.ai_error) { $('ai-notice').hidden = false; $('ai-notice').textContent = info.ai_error; }
+  if (info.external) loadExternal(view.q, `En tu banco hay ${info.good} buenas para «${view.q}». Esto encontré en Pixabay:`);
+  else $('external').hidden = true;
+}
+
+async function loadExternal(q, title, more = false) {
+  if (!more) Object.assign(ext, { q, page: 1, hits: [], selected: new Set() });
+  $('external').hidden = false;
+  if (title) $('ext-title').textContent = title;
+  if (!$('ext-topic').value || !more) $('ext-topic').value = q;
+  $('ext-status').textContent = 'Buscando en Pixabay…';
+  const params = new URLSearchParams({ q: ext.q, tipo: $('ext-type').value, page: ext.page });
+  const res = await fetch('/api/pixabay?' + params);
+  const data = await res.json();
+  if (!res.ok) { $('ext-status').textContent = data.error; $('ext-grid').innerHTML = ''; $('ext-more').hidden = true; return; }
+  ext.hits = more ? [...ext.hits, ...data.hits] : data.hits;
+  ext.total = data.total;
+  $('ext-status').textContent = ext.total ? `${ext.total.toLocaleString('es-MX')} en Pixabay` : 'Pixabay tampoco tiene resultados; prueba con otras palabras.';
+  renderExternal();
+}
+
+function renderExternal() {
+  $('ext-grid').innerHTML = ext.hits.map((hit, i) => `
+      <div class="card ${hit.saved ? 'saved' : ''} ${ext.selected.has(hit.id) ? 'sel' : ''}" data-x="${i}" title="${escapeHtml(hit.tags)}">
+        ${hit.saved ? '<span class="badge">Ya en tu banco</span>' : ''}
+        <img loading="lazy" src="${escapeHtml(hit.preview)}" alt="">
+        <div class="meta">${hit.width}×${hit.height} · ${escapeHtml(hit.tags)}
+          <div class="src"><a href="${escapeHtml(hit.page_url)}" target="_blank" rel="noopener">Pixabay · ${escapeHtml(hit.user)}</a></div>
+        </div>
+      </div>`).join('');
+  $('ext-more').hidden = ext.hits.length >= ext.total;
+  $('ext-save').textContent = `Guardar ${ext.selected.size || ''} seleccionadas en mi banco`.replace('  ', ' ');
+}
+
+$('ext-grid').addEventListener('click', (e) => {
+  if (e.target.closest('a')) return;
+  const card = e.target.closest('.card'); if (!card) return;
+  const hit = ext.hits[Number(card.dataset.x)];
+  if (hit.saved) return;
+  ext.selected.has(hit.id) ? ext.selected.delete(hit.id) : ext.selected.add(hit.id);
+  renderExternal();
+});
+$('ext-type').addEventListener('change', () => loadExternal(ext.q));
+$('ext-more').onclick = () => { ext.page++; loadExternal(ext.q, null, true); };
+$('force-external').onclick = () => loadExternal(view.q, `Resultados de Pixabay para «${view.q}»:`);
+$('ext-save').onclick = async () => {
+  if (!ext.selected.size) { $('ext-status').textContent = 'Primero selecciona imágenes con un clic.'; return; }
+  const topic = $('ext-topic').value.trim();
+  $('ext-status').textContent = 'Descargando a tu banco…';
+  const res = await fetch('/api/pixabay/guardar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: [...ext.selected], topics: topic ? [topic] : [] }) });
+  const data = await res.json();
+  if (!res.ok) { $('ext-status').textContent = data.error; return; }
+  for (const hit of ext.hits) if (ext.selected.has(hit.id)) hit.saved = true;
+  ext.selected.clear();
+  renderStates(data.counts);
+  renderExternal();
+  $('ext-status').textContent = `Se guardaron ${data.saved.length} en tu banco` + (topic ? ` con el tema «${topic}»` : '') +
+    (data.failed ? `; ${data.failed} no se pudieron descargar` : '') + '. Ya aparecen en "Sirven".';
+};
 
 function renderStates(counts) {
   const all = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -143,9 +246,11 @@ function cardHtml(item, i) {
   return `
       <div class="card ${selected.has(item.sha1) ? 'sel' : ''}" data-i="${i}" data-state="${item.state}" title="${escapeHtml(item.name)}">
         ${BADGES[item.state] ? `<span class="badge">${BADGES[item.state]}</span>` : ''}
+        ${item.score !== undefined ? `<span class="match ${item.good ? '' : 'weak'}">${Math.round(item.score * 100)}%</span>` : ''}
         <img loading="lazy" src="/thumb/${item.sha1}" alt="">
         <div class="meta">${item.width}×${item.height} · ${item.modified}${item.copies > 1 ? ` · ${item.copies} copias` : ''}
           <div class="topics">${item.topics ? item.topics.split(',').map((t) => `<span>${escapeHtml(t)}</span>`).join('') : ''}</div>
+          ${item.source ? `<div class="src">Pixabay · ${escapeHtml(item.author)}</div>` : ''}
           ${item.ai_kind === 'personal' ? `<div class="ai personal">IA: parece personal (${Math.round(item.ai_score * 100)}%)</div>` : ''}
           ${item.suggested && item.state !== 'descartada' ? `<div class="suggest">${item.suggested.split(',').filter((t) => !(item.topics || '').split(',').includes(t)).map((t) => `<button type="button" data-topic="${escapeHtml(t)}" title="Aceptar tema">+ ${escapeHtml(t)}</button>`).join('')}</div>` : ''}
         </div>

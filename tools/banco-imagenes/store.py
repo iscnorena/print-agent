@@ -40,7 +40,10 @@ class Store:
         self.db.executescript(SCHEMA)
         columns = {r["name"] for r in self.db.execute("PRAGMA table_info(images)")}
         for column, definition in (("ai_kind", "TEXT NOT NULL DEFAULT ''"), ("ai_score", "REAL NOT NULL DEFAULT 0"),
-                                   ("embedding", "BLOB")):
+                                   ("embedding", "BLOB"),
+                                   # Where it came from when it is not a shop file: "pixabay:<id>", page and author.
+                                   ("source", "TEXT NOT NULL DEFAULT ''"), ("source_url", "TEXT NOT NULL DEFAULT ''"),
+                                   ("author", "TEXT NOT NULL DEFAULT ''")):
             if column not in columns:
                 self.db.execute(f"ALTER TABLE images ADD COLUMN {column} {definition}")
         self.db.commit()
@@ -61,6 +64,16 @@ class Store:
             "VALUES (:sha1, :path, :name, :width, :height, :bytes, :modified, :state)",
             row,
         )
+
+    def set_source(self, sha1: str, source: str, url: str, author: str) -> None:
+        self.db.execute("UPDATE images SET source = ?, source_url = ?, author = ? WHERE sha1 = ?", (source, url, author, sha1))
+
+    def by_source(self, source: str) -> str | None:
+        row = self.db.execute("SELECT sha1 FROM images WHERE source = ?", (source,)).fetchone()
+        return row["sha1"] if row else None
+
+    def sources(self, prefix: str) -> set[str]:
+        return {r["source"] for r in self.db.execute("SELECT source FROM images WHERE source LIKE ?", (prefix + "%",))}
 
     def count_skipped(self, extension: str) -> None:
         self.db.execute(
@@ -167,7 +180,8 @@ class Store:
         return [dict(r) for r in self.db.execute("SELECT * FROM images WHERE state = ? ORDER BY topics, name", (KEEP,))]
 
 
-LIST_COLUMNS = "sha1, name, width, height, bytes, modified, copies, state, topics, suggested, ai_kind, ai_score"
+LIST_COLUMNS = ("sha1, name, width, height, bytes, modified, copies, state, topics, suggested, ai_kind, ai_score, "
+                "source, source_url, author")
 
 
 def normalize_topics(topics: list[str]) -> str:

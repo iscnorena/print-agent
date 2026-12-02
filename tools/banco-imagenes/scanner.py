@@ -51,6 +51,36 @@ def sha1_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def add_image(store: Store, thumbs: Path, path: Path, state: str | None = None) -> tuple[str, bool] | None:
+    """Index one image file (thumbnail included). Returns (sha1, is_new), or None if it cannot be
+    opened. An image already indexed only counts one more copy."""
+    thumbs.mkdir(parents=True, exist_ok=True)
+    try:
+        sha1 = sha1_of(path)
+        if store.has(sha1):
+            store.add_copy(sha1)
+            return sha1, False
+        with Image.open(path) as image:
+            image = ImageOps.exif_transpose(image)
+            width, height = image.size
+            thumb = image.convert("RGB")
+            thumb.thumbnail((THUMB_SIZE, THUMB_SIZE))
+            thumb.save(thumbs / f"{sha1}.jpg", "JPEG", quality=80)
+    except (OSError, UnidentifiedImageError, ValueError):
+        return None
+    store.add({
+        "sha1": sha1,
+        "path": str(path),
+        "name": path.name,
+        "width": width,
+        "height": height,
+        "bytes": path.stat().st_size,
+        "modified": date.fromtimestamp(path.stat().st_mtime).isoformat(),
+        "state": state or classify(width, height, path.suffix.lower()),
+    })
+    return sha1, True
+
+
 def scan(folder: Path, store: Store, thumbs: Path, progress: Callable[[int, int], None] | None = None) -> dict:
     thumbs.mkdir(parents=True, exist_ok=True)
     stats = {"images": 0, "new": 0, "repeated": 0, "unreadable": 0, "skipped": 0}
@@ -68,32 +98,13 @@ def scan(folder: Path, store: Store, thumbs: Path, progress: Callable[[int, int]
                 continue
 
             stats["images"] += 1
-            try:
-                sha1 = sha1_of(path)
-                if store.has(sha1):
-                    store.add_copy(sha1)
-                    stats["repeated"] += 1
-                    continue
-                with Image.open(path) as image:
-                    image = ImageOps.exif_transpose(image)
-                    width, height = image.size
-                    thumb = image.convert("RGB")
-                    thumb.thumbnail((THUMB_SIZE, THUMB_SIZE))
-                    thumb.save(thumbs / f"{sha1}.jpg", "JPEG", quality=80)
-            except (OSError, UnidentifiedImageError, ValueError):
+            added = add_image(store, thumbs, path)
+            if added is None:
                 stats["unreadable"] += 1
                 continue
-
-            store.add({
-                "sha1": sha1,
-                "path": str(path),
-                "name": filename,
-                "width": width,
-                "height": height,
-                "bytes": path.stat().st_size,
-                "modified": date.fromtimestamp(path.stat().st_mtime).isoformat(),
-                "state": classify(width, height, extension),
-            })
+            if not added[1]:
+                stats["repeated"] += 1
+                continue
             stats["new"] += 1
             if stats["new"] % 200 == 0:
                 store.commit()

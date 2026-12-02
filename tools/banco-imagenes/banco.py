@@ -2,7 +2,9 @@
 
     py banco.py escanear "E:\\Papeleria"     index the images (other files are only counted)
     py banco.py ia                           local AI: personal or generic, topic suggestions, search
-    py banco.py galeria                      review them in the browser (127.0.0.1 only)
+    py banco.py galeria                      review them in the browser (127.0.0.1 only); a search
+                                             with few good local matches also looks on Pixabay
+    py banco.py pixabay-clave                save the Pixabay API key on this computer
     py banco.py resumen                      counts per state and topic
     py banco.py exportar "C:\\banco-listo"   copy the approved images by topic, with banco.json
 
@@ -87,7 +89,7 @@ def cmd_ai(args, store: Store, data: Path) -> int:
 def cmd_gallery(args, store: Store, data: Path) -> int:
     from gallery import serve
 
-    server = serve(store, data / "miniaturas", args.puerto, data / "modelo")
+    server = serve(store, data / "miniaturas", args.puerto, data / "modelo", data)
     url = f"http://127.0.0.1:{args.puerto}/"
     print(f"Galería en {url} (solo en esta computadora). Cierra esta ventana o Ctrl+C para terminar.")
     if not args.sin_navegador:
@@ -96,6 +98,25 @@ def cmd_gallery(args, store: Store, data: Path) -> int:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    return 0
+
+
+def cmd_pixabay_key(args, store: Store, data: Path) -> int:
+    from getpass import getpass
+
+    from pixabay import Pixabay, PixabayError, save_key
+
+    key = (args.clave or getpass("Pega tu clave de la API de Pixabay (no se ve al pegar) y Enter: ")).strip()
+    if not key:
+        print("No se guardó nada.")
+        return 1
+    try:
+        Pixabay(key).search("planetas", per_page=3)
+    except PixabayError as e:
+        print(e)
+        return 1
+    save_key(data, key)
+    print(f"Clave guardada en {data / 'pixabay.key'} (solo en esta computadora). Ya puedes buscar en la galería.")
     return 0
 
 
@@ -113,7 +134,10 @@ def cmd_export(args, store: Store, data: Path) -> int:
         folder.mkdir(parents=True, exist_ok=True)
         name = f"{row['sha1'][:10]}{source.suffix.lower()}"
         shutil.copy2(source, folder / name)
-        manifest.append({"file": f"{folder.name}/{name}", "topics": topics, "width": row["width"], "height": row["height"]})
+        entry = {"file": f"{folder.name}/{name}", "topics": topics, "width": row["width"], "height": row["height"]}
+        if row["source"]:
+            entry.update(source=row["source"], source_url=row["source_url"], author=row["author"])
+        manifest.append(entry)
     (target / "banco.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"Se copiaron {len(manifest):,} imágenes aprobadas a {target}" + (f" ({missing} ya no estaban en su lugar)." if missing else "."))
     return 0
@@ -131,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("resumen", help="cuántas hay por estado y tema")
     ai_p = sub.add_parser("ia", help="IA local: personales o genéricas, temas sugeridos y búsqueda")
     ai_p.add_argument("--solo-descargar", action="store_true", help="solo descargar el modelo")
+    key_p = sub.add_parser("pixabay-clave", help="guardar la clave de la API de Pixabay")
+    key_p.add_argument("clave", nargs="?")
     export_p = sub.add_parser("exportar", help="copiar las aprobadas por tema")
     export_p.add_argument("destino")
     args = parser.parse_args(argv)
@@ -139,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     store = Store(data / "banco.sqlite")
     try:
         return {"escanear": cmd_scan, "ia": cmd_ai, "galeria": cmd_gallery, "resumen": cmd_summary,
-                "exportar": cmd_export}[args.comando](args, store, data)
+                "pixabay-clave": cmd_pixabay_key, "exportar": cmd_export}[args.comando](args, store, data)
     finally:
         store.close()
 

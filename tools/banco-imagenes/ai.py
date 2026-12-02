@@ -107,28 +107,51 @@ def analyse(store, engine: Engine, thumbs: Path, topics: Sequence[str], batch: i
     topic_vectors = engine.embed_texts([topic_prompt(t) for t in topics])
     done = 0
     while rows := store.without_ai(batch):
-        present = [r for r in rows if (thumbs / f"{r['sha1']}.jpg").is_file()]
-        for row in rows:
-            if row not in present:
-                store.set_ai(row["sha1"], "sin miniatura", 0.0, [], b"")
-        if present:
-            embeddings = engine.embed_images([thumbs / f"{r['sha1']}.jpg" for r in present])
-            for row, embedding in zip(present, embeddings):
-                kind, score = classify_kind(embedding, personal, generic)
-                suggested = suggest_topics(embedding, topic_vectors, topics) if kind == "generica" else []
-                store.set_ai(row["sha1"], kind, score, suggested, embedding.astype(np.float32).tobytes())
-        store.commit()
+        _analyse_rows(store, engine, thumbs, topics, rows, personal, generic, topic_vectors)
         done += len(rows)
         if progress:
             progress(done)
     return done
 
 
-def search(store, engine: Engine, query: str, limit: int = 240) -> list[str]:
-    """Images closest to a Spanish description, best first."""
+def analyse_some(store, engine: Engine, thumbs: Path, topics: Sequence[str], sha1s: Sequence[str]) -> None:
+    """Same as analyse, only for the given images (just saved from Pixabay), so search finds them at once."""
+    if not sha1s:
+        return
+    _analyse_rows(store, engine, thumbs, topics, [{"sha1": s} for s in sha1s],
+                  engine.embed_texts(PERSONAL), engine.embed_texts(GENERIC),
+                  engine.embed_texts([topic_prompt(t) for t in topics]))
+
+
+def _analyse_rows(store, engine, thumbs, topics, rows, personal, generic, topic_vectors) -> None:
+    present = [r for r in rows if (thumbs / f"{r['sha1']}.jpg").is_file()]
+    for row in rows:
+        if row not in present:
+            store.set_ai(row["sha1"], "sin miniatura", 0.0, [], b"")
+    if present:
+        embeddings = engine.embed_images([thumbs / f"{r['sha1']}.jpg" for r in present])
+        for row, embedding in zip(present, embeddings):
+            kind, score = classify_kind(embedding, personal, generic)
+            suggested = suggest_topics(embedding, topic_vectors, topics) if kind == "generica" else []
+            store.set_ai(row["sha1"], kind, score, suggested, embedding.astype(np.float32).tobytes())
+    store.commit()
+
+
+# Image-text similarity (cosine) from which a result really shows what was asked.
+# CLIP rarely goes above ~0.35; unrelated images sit around 0.10-0.20.
+GOOD_MATCH = 0.24
+
+
+def search_scored(store, engine: Engine, query: str, limit: int = 240) -> list[tuple[str, float]]:
+    """(sha1, similarity) of the images closest to a Spanish description, best first."""
     sha1s, matrix = store.embeddings()
     if not sha1s:
         return []
     vector = engine.embed_texts([query.strip()])[0]
     scores = matrix @ vector
-    return [sha1s[i] for i in np.argsort(-scores)[:limit]]
+    return [(sha1s[i], float(scores[i])) for i in np.argsort(-scores)[:limit]]
+
+
+def search(store, engine: Engine, query: str, limit: int = 240) -> list[str]:
+    """Images closest to a Spanish description, best first."""
+    return [sha1 for sha1, _ in search_scored(store, engine, query, limit)]
