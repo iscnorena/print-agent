@@ -47,6 +47,7 @@
                                 <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
                                     data-url="{{ route('operator.orders.reprint', $order) }}"
                                     data-folio="{{ $order->folio }}"
+                                    data-oficio="{{ $order->printsOnOficio() ? 1 : 0 }}"
                                     data-files="{{ implode(' · ', $order->filesSummary()) }}">Reimprimir</button>
                             @endif
                         </td>
@@ -107,6 +108,7 @@
                             <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
                                 data-url="{{ route('operator.print-jobs.reprint', $job) }}"
                                 data-folio="{{ $job->folio ?? $job->id }}"
+                                data-oficio="{{ $job->paper === \App\Enums\Paper::Oficio ? 1 : 0 }}"
                                 data-files="{{ $job->original_name }}">Reimprimir</button>
                         @endif
                     </td>

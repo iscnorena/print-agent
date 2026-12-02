@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Paper;
 use App\Enums\PrinterStatus;
 use Database\Factories\PrinterFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -51,6 +52,14 @@ class Printer extends Model
     }
 
     /**
+     * Whether its agent can switch to oficio paper for a job (older agents cannot).
+     */
+    public function supportsOficio(): bool
+    {
+        return in_array(Paper::Oficio->value, $this->papers ?? [], true);
+    }
+
+    /**
      * Whether the agent has sent a heartbeat recently.
      */
     public function isOnline(): bool
@@ -85,6 +94,7 @@ class Printer extends Model
         return [
             'supports_color' => 'boolean',
             'supports_duplex' => 'boolean',
+            'papers' => 'array',
             'status' => PrinterStatus::class,
             'last_seen_at' => 'datetime',
         ];

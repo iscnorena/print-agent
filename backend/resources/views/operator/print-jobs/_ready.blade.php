@@ -28,6 +28,7 @@
                 data-files="{{ implode(' · ', $order->filesSummary()) }}"
                 data-options="{{ $order->optionsSummary() }}"
                 data-paper="{{ $order->paper_note }}"
+                data-oficio="{{ ! $order->hasOficio() ? '' : (! $order->isAllOficio() ? 'mixed' : ($order->location->defaultPrinter()?->supportsOficio() ? 'choose' : 'old-agent')) }}"
                 data-total="{{ number_format($order->amountToCharge(), 2, '.', '') }}">
                 @include('partials.printer-icon')
                 Cobrar e imprimir
@@ -44,7 +45,7 @@
         </div>
         <div class="ready-info">
             <span style="font-size: 15px; font-weight: 700;">
-                {{ $job->customer?->profile_name ?: 'Sin nombre' }}
+                {{ $job->customer === null ? 'Mostrador' : ($job->customer->profile_name ?: 'Sin nombre') }}
                 @if ($job->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $job->customer->formattedPhone() }}</span> @endif
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ $job->original_name }}</span>
@@ -61,10 +62,11 @@
         @if ($job->original_path)
             <a class="btn btn-ghost" href="{{ route('operator.print-jobs.download', [$job, 'original' => 1]) }}" title="Descargar el archivo como lo mandó el cliente">Original</a>
         @endif
-        <button type="button" class="btn js-queue"
+        <button type="button" class="btn js-queue" data-id="{{ $job->id }}"
+            data-oficio="{{ $job->page_size !== \App\Enums\PaperSize::Oficio ? '' : (($job->printer ?? $job->location->defaultPrinter())?->supportsOficio() ? 'choose' : 'old-agent') }}"
             data-url="{{ route('operator.print-jobs.queue', $job) }}"
             data-folio="{{ $job->folio }}"
-            data-customer="{{ trim(($job->customer?->profile_name ?: 'Sin nombre').' · '.$job->customer?->formattedPhone(), ' ·') }}"
+            data-customer="{{ trim(($job->customer === null ? 'Mostrador' : ($job->customer->profile_name ?: 'Sin nombre')).' · '.$job->customer?->formattedPhone(), ' ·') }}"
             data-name="{{ $job->original_name }}"
             data-copies="{{ $job->copies }}"
             data-color="{{ $job->color ? 1 : 0 }}"

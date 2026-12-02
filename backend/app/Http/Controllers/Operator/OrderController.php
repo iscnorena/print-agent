@@ -21,14 +21,14 @@ class OrderController extends Controller
     public function charge(ChargeOrderRequest $request, Order $order, OrderCounter $counter): RedirectResponse
     {
         try {
-            $counter->chargeAndPrint($order, $request->amount());
+            $counter->chargeAndPrint($order, $request->amount(), $request->paper());
         } catch (RuntimeException) {
             return redirect()->route('operator.print-jobs.index')
                 ->withErrors(['order' => "El folio #{$order->folio} ya no está esperando para imprimirse."], 'queue');
         }
 
         return redirect()->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$order->folio} cobrado (".OrderQuote::money($request->amount()).') y enviado a imprimir.');
+            ->with('status', "Folio #{$order->folio} cobrado (".OrderQuote::money($request->amount()).') y enviado a imprimir.'.PrintJobController::paperReminder($request->paper()));
     }
 
     public function reprint(ReprintOrderRequest $request, Order $order, OrderCounter $counter): RedirectResponse

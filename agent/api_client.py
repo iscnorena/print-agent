@@ -54,7 +54,8 @@ class ApiClient:
         return resp
 
     def heartbeat(self) -> None:
-        self._request("POST", "heartbeat")
+        # Tells the backend this agent can switch paper per job, so the counter offers oficio.
+        self._request("POST", "heartbeat", json={"papers": ["letter", "oficio"]})
 
     def next_job(self) -> dict | None:
         resp = self._request("GET", "jobs/next")

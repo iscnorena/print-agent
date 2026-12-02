@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Operator;
 
 use App\Enums\Channel;
 use App\Enums\OrderStatus;
+use App\Enums\Paper;
+use App\Enums\PaperSize;
 use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
@@ -92,6 +94,13 @@ class PrintJobController extends Controller
         $printer = $request->printer();
         $upload = $request->preparedUpload($preparer);
 
+        // Oficio needs its paper loaded first: ask before printing.
+        if ($upload->pageSize === PaperSize::Oficio) {
+            $job = $service->holdDirect($printer, $upload, Channel::Web, $request->printOptionsFor($upload));
+
+            return redirect()->route('operator.print-jobs.index')->with('open_job', $job->id);
+        }
+
         $job = $service->queueDirect($printer, $upload, Channel::Web, $request->printOptionsFor($upload));
 
         $blurry = match ($upload->blurry) {
@@ -118,14 +127,22 @@ class PrintJobController extends Controller
         }
 
         $request->checkPageRange($request->printOptions()['page_range'], $printJob->total_pages);
-        $printJob->fill($request->printOptions());
+        $printJob->fill([...$request->printOptions(), 'paper' => $request->paper()]);
         $printJob->price = $printJob->quote() ?? $printJob->price;
         $printJob->save();
         $service->queue($printJob);
 
         return redirect()
             ->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$printJob->folio} enviado a {$printJob->printer->name}.".self::total($printJob));
+            ->with('status', "Folio #{$printJob->folio} enviado a {$printJob->printer->name}.".self::total($printJob).self::paperReminder($printJob->paper));
+    }
+
+    /**
+     * The next job is letter again, and the printer has a single tray.
+     */
+    public static function paperReminder(Paper $paper): string
+    {
+        return $paper === Paper::Oficio ? ' Cuando termine, regresa el papel carta a la impresora.' : '';
     }
 
     /**
@@ -158,7 +175,7 @@ class PrintJobController extends Controller
         }
 
         return redirect()->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$folio} enviado otra vez a {$reprint->printer->name}, sin cobrar.");
+            ->with('status', "Folio #{$folio} enviado otra vez a {$reprint->printer->name}, sin cobrar.".self::paperReminder($reprint->paper));
     }
 
     /**

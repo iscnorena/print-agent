@@ -112,7 +112,7 @@ class Worker:
 
             opts = PrintOptions(copies=job.get("copies", 1), color=bool(job.get("color")),
                                 duplex=job.get("duplex", "simplex"), page_range=job.get("page_range"),
-                                paper=self.paper)
+                                paper="oficio" if job.get("paper") == "oficio" else self.paper)
             try:
                 self.print_fn(pdf, self.printer_name, opts, self.sumatra_path)
             except PrintError as e:

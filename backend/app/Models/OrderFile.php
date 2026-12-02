@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One file the customer sent, stored as received (Word and the like, and pages that are not letter, also as the PDF that prints).
  */
-#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'pdf_path', 'wa_media_id', 'pages', 'page_color_areas', 'resized_from', 'width', 'height'])]
+#[Fillable(['kind', 'original_name', 'mime', 'size_bytes', 'path', 'pdf_path', 'wa_media_id', 'pages', 'page_color_areas', 'page_size', 'width', 'height'])]
 class OrderFile extends Model
 {
     /**
@@ -49,7 +49,7 @@ class OrderFile extends Model
             'kind' => OrderFileKind::class,
             'pages' => 'integer',
             'page_color_areas' => 'array',
-            'resized_from' => PaperSize::class,
+            'page_size' => PaperSize::class,
             'width' => 'integer',
             'height' => 'integer',
         ];

@@ -96,7 +96,7 @@ class OrderCollector
                 'wa_media_id' => $mediaId,
                 'pages' => $prepared->pages,
                 'page_color_areas' => $prepared->areas,
-                'resized_from' => $prepared->resizedFrom,
+                'page_size' => $prepared->pageSize,
                 'width' => $prepared->width,
                 'height' => $prepared->height,
             ]);

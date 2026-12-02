@@ -4,6 +4,7 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
+use App\Enums\Paper;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
 use App\Models\Order;
@@ -27,11 +28,11 @@ class OrderCounter
 
     /**
      * The customer paid: record what was charged (the quote, or an adjusted
-     * amount) and send every waiting job to the printer.
+     * amount) and send every waiting job to the printer, on the paper they loaded.
      */
-    public function chargeAndPrint(Order $order, float $charged): void
+    public function chargeAndPrint(Order $order, float $charged, Paper $paper = Paper::Letter): void
     {
-        DB::transaction(function () use ($order, $charged): void {
+        DB::transaction(function () use ($order, $charged, $paper): void {
             $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
             $waiting = $locked->printJobs()->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id')->get();
 
@@ -44,8 +45,9 @@ class OrderCounter
                 'paid_at' => now(),
             ]);
 
-            $waiting->each(function (PrintJob $job): void {
+            $waiting->each(function (PrintJob $job) use ($paper): void {
                 $job->paid_at = now();
+                $job->paper = $paper;
                 $job->save();
                 $this->jobs->queue($job);
             });

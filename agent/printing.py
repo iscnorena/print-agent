@@ -17,7 +17,9 @@ log = logging.getLogger("agent.printing")
 
 PAGE_RANGE_RE = re.compile(r"^\s*\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*\s*$")
 DUPLEX_VALUES = {"simplex", "long", "short"}
-PAPER_VALUES = {"letter": "Letter", "legal": "Legal", "a4": "A4"}
+# "oficio" is the Mexican 21.6 x 34 cm sheet; "legal" the US 21.6 x 35.6 cm one.
+PAPER_VALUES = {"letter": "Letter", "legal": "Legal", "a4": "A4", "oficio": "Custom.216x340mm"}
+OFICIO_MM10 = (2159, 3400)  # tenths of a millimeter, as Windows drivers report sizes
 
 
 class PrintError(Exception):
@@ -31,7 +33,7 @@ class PrintOptions:
     duplex: str = "simplex"  # simplex | long | short
     page_range: str | None = None  # e.g. "1-3,5"
     fit_to_page: bool = True
-    paper: str = "letter"  # letter | legal | a4
+    paper: str = "letter"  # letter | legal | a4 | oficio
 
     def validate(self) -> None:
         if not 1 <= self.copies <= 99:
@@ -47,9 +49,53 @@ class PrintOptions:
         return re.sub(r"\s+", "", self.page_range) if self.page_range else None
 
 
-def build_windows_command(sumatra_path: str, printer: str, pdf: Path, opts: PrintOptions) -> list[str]:
+def oficio_paper_kind(forms: list[tuple[int, int, int]]) -> int | None:
+    """The driver's own number for a Mexican oficio sheet among (kind, width, height), if it has one."""
+    best = None
+    for kind, width, height in forms:
+        if abs(width - OFICIO_MM10[0]) <= 30 and abs(height - OFICIO_MM10[1]) <= 60:
+            distance = abs(width - OFICIO_MM10[0]) + abs(height - OFICIO_MM10[1])
+            if best is None or distance < best[0]:
+                best = (distance, kind)
+    return best[1] if best else None
+
+
+def windows_paper_forms(printer: str) -> list[tuple[int, int, int]]:
+    """(kind, width, height) of every paper the printer's driver offers, in tenths of a millimeter."""
+    import ctypes
+    from ctypes import wintypes
+
+    dc_papers, dc_papersize = 2, 3
+    capabilities = ctypes.WinDLL("winspool.drv").DeviceCapabilitiesW
+    capabilities.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.WORD, ctypes.c_void_p, ctypes.c_void_p]
+    capabilities.restype = ctypes.c_int
+
+    count = capabilities(printer, None, dc_papers, None, None)
+    if count <= 0:
+        return []
+    kinds = (wintypes.WORD * count)()
+    sizes = (wintypes.POINT * count)()
+    if capabilities(printer, None, dc_papers, kinds, None) <= 0 or capabilities(printer, None, dc_papersize, sizes, None) <= 0:
+        return []
+    return [(kinds[i], sizes[i].x, sizes[i].y) for i in range(count)]
+
+
+def windows_paper_setting(printer: str, paper: str, forms=windows_paper_forms) -> str:
+    """SumatraPDF's paper setting. Drivers without a Mexican oficio use legal, 1.6 cm longer."""
+    if paper != "oficio":
+        return f"paper={paper}"
+    try:
+        kind = oficio_paper_kind(forms(printer))
+    except OSError as e:
+        log.warning("could not read the papers of %r: %s", printer, e)
+        kind = None
+    return f"paperkind={kind}" if kind is not None else "paper=legal"
+
+
+def build_windows_command(sumatra_path: str, printer: str, pdf: Path, opts: PrintOptions,
+                          paper_setting=windows_paper_setting) -> list[str]:
     opts.validate()
-    settings = [f"{opts.copies}x", "fit" if opts.fit_to_page else "noscale", f"paper={opts.paper}"]
+    settings = [f"{opts.copies}x", "fit" if opts.fit_to_page else "noscale", paper_setting(printer, opts.paper)]
     settings.append("color" if opts.color else "monochrome")
     settings.append({"simplex": "simplex", "long": "duplexlong", "short": "duplexshort"}[opts.duplex])
     if opts.normalized_range():

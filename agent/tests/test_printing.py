@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from printing import PrintError, PrintOptions, build_linux_command, build_windows_command  # noqa: E402
+from printing import PrintError, PrintOptions, build_linux_command, build_windows_command, windows_paper_setting  # noqa: E402
 
 PDF = Path("doc.pdf")
 
@@ -61,3 +61,24 @@ def test_missing_print_program_raises_print_error(tmp_path, monkeypatch):
 
     with pytest.raises(PrintError, match="lp not found"):
         printing.print_pdf(pdf, "Brother", PrintOptions())
+
+
+def test_oficio_uses_the_driver_paper_closest_to_the_mexican_sheet():
+    forms = [(1, 2159, 2794), (5, 2159, 3556), (155, 2150, 3450), (300, 2159, 3400)]
+    assert windows_paper_setting("Epson", "oficio", lambda _: forms) == "paperkind=300"
+    assert windows_paper_setting("Epson", "letter", lambda _: forms) == "paper=letter"
+
+
+def test_oficio_falls_back_to_legal():
+    def broken(_):
+        raise OSError("no driver")
+
+    assert windows_paper_setting("Brother", "oficio", lambda _: [(1, 2159, 2794), (5, 2159, 3556)]) == "paper=legal"
+    assert windows_paper_setting("Brother", "oficio", broken) == "paper=legal"
+
+
+def test_oficio_commands():
+    opts = PrintOptions(paper="oficio")
+    cmd = build_windows_command("s.exe", "Epson", Path("a.pdf"), opts, lambda printer, paper: f"paperkind=9 {printer} {paper}")
+    assert "paperkind=9 Epson oficio" in cmd[cmd.index("-print-settings") + 1]
+    assert "media=Custom.216x340mm" in build_linux_command("epson", Path("a.pdf"), opts)

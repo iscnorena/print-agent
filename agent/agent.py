@@ -70,7 +70,7 @@ def main() -> int:
     parser.add_argument("--color", action="store_true", help="print in color (default: black & white)")
     parser.add_argument("--duplex", choices=["simplex", "long", "short"], default="simplex")
     parser.add_argument("--pages", help='page range, e.g. "1-3,5"')
-    parser.add_argument("--paper", choices=["letter", "legal", "a4"], help="paper size (default from config)")
+    parser.add_argument("--paper", choices=["letter", "legal", "a4", "oficio"], help="paper size (default from config)")
     args = parser.parse_args()
 
     if args.list_printers:

@@ -35,15 +35,16 @@ class FilePreparer
         }
 
         $pdf = $kind === OrderFileKind::Document ? $this->converter->toPdf($contents, $extension, $convertTimeout) : $contents;
-        [$pdf, $resizedFrom] = $this->fitToLetter($pdf);
+        [$pdf, $pageSize] = $this->fitToLetter($pdf);
         [$pages, $areas] = $this->measure($pdf);
 
-        return new PreparedFile($kind, $contents, $extension, $mime, $pdf, $pages, $areas, resizedFrom: $resizedFrom);
+        return new PreparedFile($kind, $contents, $extension, $mime, $pdf, $pages, $areas, pageSize: $pageSize);
     }
 
     /**
-     * Letter documents stay exactly as they came; any other size is fitted whole
-     * to letter, so the price, the preview and the print are all of the real sheet.
+     * Letter documents stay exactly as they came, and so do oficio ones: their paper
+     * is chosen when they print. Any other size is fitted whole to letter, so the
+     * price, the preview and the print are all of the real sheet.
      *
      * @return array{string, ?PaperSize}
      *
@@ -56,7 +57,10 @@ class FilePreparer
 
         try {
             $size = PaperSize::ofPages($this->pdfTools->pageSizes($path, $this->pdfTools->pageCount($path)));
-            $fitted = $size === null ? null : $this->pdfTools->toLetter($path);
+            if ($size === null || $size === PaperSize::Oficio) {
+                return [$pdf, $size];
+            }
+            $fitted = $this->pdfTools->toLetter($path);
 
             return $fitted === null ? [$pdf, null] : [$fitted, $size];
         } finally {

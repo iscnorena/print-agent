@@ -2,14 +2,18 @@
 
 namespace App\Http\Requests\Operator;
 
+use App\Models\Order;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 /**
- * "Cobrar e imprimir": the amount charged, which the operator may adjust.
+ * "Cobrar e imprimir": the amount charged, which the operator may adjust, and the paper.
  */
 class ChargeOrderRequest extends FormRequest
 {
+    use ChoosesPaper;
+
     /**
      * The route already requires an operator of this business.
      */
@@ -28,7 +32,19 @@ class ChargeOrderRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['amount' => ['required', 'numeric', 'min:0', 'max:100000']];
+        return ['amount' => ['required', 'numeric', 'min:0', 'max:100000'], ...$this->paperRules()];
+    }
+
+    /**
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            /** @var Order $order */
+            $order = $this->route('order');
+            $this->checkOficio($validator, $order->isAllOficio(), $order->location->defaultPrinter());
+        }];
     }
 
     /**
@@ -36,7 +52,7 @@ class ChargeOrderRequest extends FormRequest
      */
     public function messages(): array
     {
-        return ['amount.*' => 'Escribe el total a cobrar en pesos, por ejemplo 24 o 24.50.'];
+        return ['amount.*' => 'Escribe el total a cobrar en pesos, por ejemplo 24 o 24.50.', ...$this->paperMessages()];
     }
 
     public function amount(): float

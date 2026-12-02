@@ -170,7 +170,8 @@
                 <div class="row" style="flex-wrap: nowrap; padding: 12px; background: var(--bg); border-radius: var(--radius);">
                     <span id="queue-file" class="file-name" style="font-size: 15px; flex-grow: 1;"></span>
                 </div>
-                <p class="hint">Esto pidió el cliente. Puedes ajustarlo antes de imprimir.</p>
+                @include('operator.print-jobs._paper-choice')
+                <p class="hint">Puedes ajustar las opciones antes de imprimir.</p>
 
                 <div class="row" style="justify-content: space-between;">
                     <span class="label" id="queue-copies-label" style="font-size: 15px;">Copias</span>
@@ -225,6 +226,7 @@
                     <span id="charge-options" class="hint"></span>
                 </div>
                 <span id="charge-paper" class="paper-note" hidden></span>
+                @include('operator.print-jobs._paper-choice')
                 <div class="field">
                     <label for="charge-amount">Total a cobrar</label>
                     <div class="money-input">$ <input id="charge-amount" class="input" type="text" name="amount" inputmode="decimal" autocomplete="off" required></div>
@@ -260,6 +262,7 @@
                         @endforeach
                     </div>
                 </fieldset>
+                @include('operator.print-jobs._paper-alert')
                 <p class="hint">Se imprime otra vez todo el pedido con las mismas opciones. Queda registrado para el reporte de merma.</p>
             </div>
             <div class="dialog-foot">
@@ -318,6 +321,33 @@
                 button.addEventListener('click', () => button.closest('dialog').close());
             });
 
+            // Oficio paper is loaded by hand: the form is not sent until they say it is there.
+            const showOficioAlert = (form, show) => {
+                const alert = form.querySelector('[data-oficio-alert]');
+                const loaded = alert.querySelector('input');
+                alert.hidden = !show;
+                loaded.checked = false;
+                loaded.disabled = !show;
+                loaded.required = show;
+            };
+            // data-oficio: "choose" (all oficio), "mixed" (with other files), "old-agent" or empty.
+            const PAPER_NOTES = {
+                mixed: 'El pedido mezcla oficio con otros archivos: todo sale en hoja carta. Para el oficio en su papel, descárgalo e imprímelo a mano.',
+                'old-agent': 'El archivo es tamaño oficio y saldrá más chico, en hoja carta. Para imprimir en papel oficio hay que actualizar el agente de la computadora de la impresora.',
+            };
+            const setPaper = (form, oficio) => {
+                const choose = oficio === 'choose';
+                form.querySelector('[data-paper-choice]').hidden = !choose;
+                form.querySelector(`input[name=paper][value=${choose ? 'oficio' : 'letter'}]`).checked = true;
+                const note = form.querySelector('[data-paper-note]');
+                note.textContent = PAPER_NOTES[oficio] || '';
+                note.hidden = !note.textContent;
+                showOficioAlert(form, choose);
+            };
+            document.querySelectorAll('input[name=paper]').forEach((radio) => {
+                radio.addEventListener('change', () => showOficioAlert(radio.form, radio.value === 'oficio'));
+            });
+
             // "Imprimir" on a customer's job: confirm or adjust their options first.
             const ready = document.getElementById('ready');
             const queueDialog = document.getElementById('queue-dialog');
@@ -338,6 +368,7 @@
                 queueForm.querySelector('input[name=duplex]').closest('fieldset').hidden = !canDuplex;
                 queueForm.querySelector(`input[name=duplex][value=${duplex}]`).checked = true;
                 queueForm.querySelector(`input[name=color][value="${data.color}"]`).checked = true;
+                setPaper(queueForm, data.oficio);
                 queueDialog.showModal();
             });
 
@@ -358,6 +389,7 @@
                 paper.textContent = data.paper ? `Papel ${data.paper}: cobrar aparte` : '';
                 const amount = document.getElementById('charge-amount');
                 amount.value = Number(data.total) % 1 === 0 ? String(Number(data.total)) : data.total;
+                setPaper(chargeForm, data.oficio);
                 chargeDialog.showModal();
                 amount.select();
             });
@@ -370,10 +402,16 @@
                 if (!button) return;
                 reprintForm.action = button.dataset.url;
                 reprintForm.reset();
+                showOficioAlert(reprintForm, button.dataset.oficio === '1');
                 document.getElementById('reprint-title').textContent = `#${button.dataset.folio}`;
                 document.getElementById('reprint-files').textContent = button.dataset.files;
                 reprintDialog.showModal();
             });
+
+            // An oficio file just uploaded here: ask for its paper right away.
+            @if (session('open_job'))
+                ready.querySelector('.js-queue[data-id="{{ (int) session('open_job') }}"]')?.click();
+            @endif
 
             document.getElementById('qr-open').addEventListener('click', () => document.getElementById('qr-dialog').showModal());
 

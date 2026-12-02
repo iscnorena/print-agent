@@ -49,7 +49,7 @@ class UploadPreparer
                     $file->pdf,
                     $file->areas ?? [],
                     $file->isConverted() ? ['contents' => $file->contents, 'extension' => $file->extension] : null,
-                    resizedFrom: $file->resizedFrom,
+                    pageSize: $file->pageSize,
                 );
             }
 

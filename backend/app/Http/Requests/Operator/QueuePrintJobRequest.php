@@ -2,9 +2,11 @@
 
 namespace App\Http\Requests\Operator;
 
+use App\Enums\PaperSize;
 use App\Http\Requests\PrintOptionsRequest;
 use App\Models\Printer;
 use App\Models\PrintJob;
+use Illuminate\Validation\Validator;
 
 /**
  * The operator's "Imprimir" button on a job waiting in "ready". The customer's
@@ -12,6 +14,8 @@ use App\Models\PrintJob;
  */
 class QueuePrintJobRequest extends PrintOptionsRequest
 {
+    use ChoosesPaper;
+
     /**
      * Errors are shown above the jobs table, apart from the upload form's.
      *
@@ -25,6 +29,32 @@ class QueuePrintJobRequest extends PrintOptionsRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [...parent::rules(), ...$this->paperRules()];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [...parent::messages(), ...$this->paperMessages()];
+    }
+
+    /**
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [...parent::after(), function (Validator $validator): void {
+            $this->checkOficio($validator, $this->route('printJob')->page_size === PaperSize::Oficio, $this->targetPrinter());
+        }];
     }
 
     protected function supportsColor(): bool

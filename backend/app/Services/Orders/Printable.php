@@ -2,6 +2,8 @@
 
 namespace App\Services\Orders;
 
+use App\Enums\PaperSize;
+
 /**
  * A PDF of an order as it will print: one of the customer's PDFs, or the
  * sheets made from their photos.
@@ -16,6 +18,7 @@ final readonly class Printable
         public string $name,
         public string $path,
         public array $areas,
+        public ?PaperSize $pageSize = null,
     ) {}
 
     public function pages(): int

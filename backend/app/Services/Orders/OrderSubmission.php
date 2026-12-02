@@ -52,6 +52,7 @@ class OrderSubmission
                         count($pages[$inColor]) === $printable->pages() ? null : self::ranges($pages[$inColor]),
                         (bool) $inColor,
                         round($amounts[$inColor] * $copies, 2),
+                        $printable->pageSize,
                     );
                 }
             }
