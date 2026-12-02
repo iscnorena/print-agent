@@ -5,7 +5,9 @@
 | turn Word, Excel, PowerPoint and Publisher into PDF. On Ubuntu:
 | apt install poppler-utils libreoffice-writer-nogui libreoffice-calc-nogui \
 |   libreoffice-impress-nogui libreoffice-draw-nogui fonts-liberation \
-|   fonts-crosextra-carlito fonts-crosextra-caladea
+|   fonts-crosextra-carlito fonts-crosextra-caladea \
+|   libheif-examples libheif-plugin-libde265
+| (the last two read iPhone HEIC photos; WEBP and AVIF go through PHP's gd).
 */
 
 return [
@@ -15,6 +17,15 @@ return [
     'pdftoppm' => env('PDFTOPPM_PATH', 'pdftoppm'),
 
     'soffice' => env('SOFFICE_PATH', 'soffice'),
+
+    'heif_convert' => env('HEIF_CONVERT_PATH', 'heif-convert'),
+
+    /*
+    | A photo printed below this many dots per inch looks blurry on plain paper,
+    | so the bot warns before confirming. WhatsApp sends photos at about 1600 px:
+    | a whole letter sheet is ~150 dpi (fine); a 640 px picture is ~60 dpi (blurry).
+    */
+    'photo_min_dpi' => (int) env('DOCUMENTS_PHOTO_MIN_DPI', 120),
 
     /*
     | Seconds one conversion may take before the customer is asked for a PDF.

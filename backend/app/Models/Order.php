@@ -7,6 +7,7 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
+use App\Services\Documents\ImageSheetComposer;
 use Carbon\CarbonInterface;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -124,6 +125,25 @@ class Order extends Model
         }
 
         return $lines;
+    }
+
+    /**
+     * Photos that would print blurry at the chosen number per sheet (below the
+     * configured dpi). Photos with no known size are not counted.
+     */
+    public function lowResolutionImages(): int
+    {
+        if ($this->images_per_sheet === null) {
+            return 0;
+        }
+
+        $minDpi = (float) config('documents.photo_min_dpi');
+
+        return $this->files
+            ->where('kind', OrderFileKind::Image)
+            ->filter(fn (OrderFile $file): bool => $file->width !== null && $file->height !== null
+                && ImageSheetComposer::dpi($file->width, $file->height, $this->images_per_sheet) < $minDpi)
+            ->count();
     }
 
     /**

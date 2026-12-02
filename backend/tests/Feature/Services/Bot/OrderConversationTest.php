@@ -261,3 +261,23 @@ it('queues right away when the location prints automatically', function () {
     expect(PrintJob::where('order_id', $order->id)->pluck('status')->unique()->all())->toBe([PrintJobStatus::Queued])
         ->and(lastBotMessage()['text']['body'])->toBe("Listo. Tu folio es *{$order->id}-4567*. Ya lo estamos imprimiendo; total \$3.");
 });
+
+it('warns before confirming when a photo would print blurry, and not otherwise', function (int $width, int $height, string $perSheet, ?string $warning) {
+    $order = orderWithFiles(grayPhotos: 1, pdfColor: null);
+    $order->files()->update(['width' => $width, 'height' => $height]);
+    SummarizeOrder::dispatchSync($order->id);
+
+    $order = reply($order, $perSheet);
+    $order = reply($order, 'color:0');
+    reply($order, 'copies:1');
+
+    $text = lastBotMessage()['interactive']['body']['text'];
+    $warning === null
+        ? expect($text)->not->toContain('⚠️')
+        : expect($text)->toContain($warning)->toContain('manda tus fotos como documento');
+})->with([
+    'small picture on a whole sheet' => [640, 480, 'sheet:1', '⚠️ Tu foto tiene poca resolución para hoja completa y puede salir borrosa.'],
+    'small picture 9 per sheet' => [640, 480, 'sheet:9', null],
+    'WhatsApp photo on a whole sheet' => [1600, 1200, 'sheet:1', null],
+    'tiny picture 2 per sheet' => [300, 300, 'sheet:2', '⚠️ Tu foto tiene poca resolución para 2 por hoja'],
+]);

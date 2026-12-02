@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\WhatsAppMessage;
 use App\Services\Documents\DocumentConverter;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -183,12 +184,12 @@ it('explains what it cannot receive', function (array $message, array $media, st
     'ZIP file' => [
         ['type' => 'document', 'document' => ['id' => 'media-zip', 'filename' => 'fotos.zip']],
         ['media-zip' => ['mime' => 'application/zip', 'body' => "PK\x03\x04"]],
-        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG o PNG).',
+        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
     ],
     'voice note' => [
         ['type' => 'audio', 'audio' => ['id' => 'media-audio']],
         [],
-        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG o PNG).',
+        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
     ],
     'Word file that is not really one' => [
         ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'tarea.docx']],
@@ -401,4 +402,53 @@ it('asks for a PDF when the document cannot be converted', function () {
     expect(Order::count())->toBe(0)
         ->and(sentTexts())->toBe(['No pude abrir ese archivo de Publisher. ¿Me lo mandas en PDF? (En Publisher: Archivo → Guardar como → PDF.)']);
     Queue::assertNotPushed(SummarizeOrder::class);
+});
+
+it('turns iPhone HEIC photos sent as a document into JPEG and keeps their size', function () {
+    $dir = fakeHeifConvert(photoJpeg(200, 10, 10, 300, 500));
+    fakeMeta(['media-heic' => ['mime' => 'application/octet-stream', 'body' => "\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic data"]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-heic', 'filename' => 'IMG_0001.HEIC']]);
+
+    $file = Order::sole()->files->sole();
+    expect($file)
+        ->kind->toBe(OrderFileKind::Image)
+        ->original_name->toBe('IMG_0001.HEIC')
+        ->mime->toBe('image/jpeg')
+        ->width->toBe(300)
+        ->height->toBe(500)
+        ->and($file->path)->toEndWith('.jpg')
+        ->and(Storage::disk(config('printing.disk'))->get($file->path))->toStartWith("\xFF\xD8\xFF")
+        ->and(sentTexts())->toBe([]);
+    File::deleteDirectory($dir);
+});
+
+it('turns WEBP pictures into JPEG', function () {
+    $image = imagecreatetruecolor(60, 40);
+    ob_start();
+    imagewebp($image);
+    fakeMeta(['media-webp' => ['mime' => 'image/webp', 'body' => (string) ob_get_clean()]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-webp', 'filename' => 'dibujo.webp']]);
+
+    expect(Order::sole()->files->sole())
+        ->kind->toBe(OrderFileKind::Image)->mime->toBe('image/jpeg')->width->toBe(60)->height->toBe(40);
+});
+
+it('keeps the size of photos sent as photos', function () {
+    fakeMeta(['media-photo' => ['mime' => 'image/jpeg', 'body' => photoJpeg(10, 10, 10, 1600, 1200)]]);
+
+    receive($this->business, ['type' => 'image', 'image' => ['id' => 'media-photo', 'mime_type' => 'image/jpeg']]);
+
+    expect(Order::sole()->files->sole())->width->toBe(1600)->height->toBe(1200);
+});
+
+it('asks for the photo another way when a HEIC cannot be read', function () {
+    config(['documents.heif_convert' => '/nonexistent/heif-convert']);
+    fakeMeta(['media-heic' => ['mime' => 'image/heic', 'body' => "\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic data"]]);
+
+    receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-heic', 'filename' => 'IMG_0002.HEIC']]);
+
+    expect(Order::count())->toBe(0)
+        ->and(sentTexts())->toBe(['No pude abrir esa foto. ¿Me la mandas como foto (no como documento) o en JPG?']);
 });

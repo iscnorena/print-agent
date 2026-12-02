@@ -29,9 +29,8 @@ class ImageSheetComposer
      */
     public function compose(array $imagePaths, int $perSheet): string
     {
-        [$cols, $rows] = self::grid($perSheet);
-        $cellWidth = (self::PAGE_WIDTH - 2 * self::MARGIN - ($cols - 1) * self::GAP) / $cols;
-        $cellHeight = (self::PAGE_HEIGHT - 2 * self::MARGIN - ($rows - 1) * self::GAP) / $rows;
+        [$cols] = self::grid($perSheet);
+        [$cellWidth, $cellHeight] = self::cellSize($perSheet);
 
         $pdf = new FPDF('P', 'mm', [self::PAGE_WIDTH, self::PAGE_HEIGHT]);
         $pdf->SetAutoPageBreak(false);
@@ -85,6 +84,33 @@ class ImageSheetComposer
         $cols = max(1, (int) floor(sqrt($perSheet)));
 
         return [$cols, (int) ceil($perSheet / $cols)];
+    }
+
+    /**
+     * Size in mm of each photo's space on the sheet, as [width, height].
+     *
+     * @return array{float, float}
+     */
+    public static function cellSize(int $perSheet): array
+    {
+        [$cols, $rows] = self::grid($perSheet);
+
+        return [
+            (self::PAGE_WIDTH - 2 * self::MARGIN - ($cols - 1) * self::GAP) / $cols,
+            (self::PAGE_HEIGHT - 2 * self::MARGIN - ($rows - 1) * self::GAP) / $rows,
+        ];
+    }
+
+    /**
+     * Dots per inch a photo of this size gets on the sheet: whole, turned to fit best
+     * (as compose() places it), so its long side goes along the space's long side.
+     */
+    public static function dpi(int $width, int $height, int $perSheet): float
+    {
+        [$cellWidth, $cellHeight] = self::cellSize($perSheet);
+        $mmPerPixel = min(max($cellWidth, $cellHeight) / max($width, $height), min($cellWidth, $cellHeight) / max(1, min($width, $height)));
+
+        return 25.4 / $mmPerPixel;
     }
 
     /**

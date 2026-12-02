@@ -125,13 +125,14 @@ dependencias, migra, limpia cachés y reinicia la cola. La página muestra "en m
 **Una sola vez, antes de la primera actualización con el bot de WhatsApp** (como root): el bot
 cuenta páginas, mide el color y arma la vista previa con poppler-utils y la extensión gd de PHP,
 y pasa Word, Excel, PowerPoint y Publisher a PDF con LibreOffice (sin pantalla, con fuentes
-compatibles con Arial, Calibri y Cambria). Instalar no reinicia Nginx ni PHP de los otros proyectos.
+compatibles con Arial, Calibri y Cambria). Las fotos HEIC de iPhone se leen con libheif. Instalar no reinicia Nginx ni PHP de los otros proyectos.
 
 ```bash
 export NEEDRESTART_MODE=l
 apt-get install -y poppler-utils php8.5-gd && systemctl reload php8.5-fpm
 apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui \
-    libreoffice-impress-nogui libreoffice-draw-nogui fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
+    libreoffice-impress-nogui libreoffice-draw-nogui fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+    libheif-examples libheif-plugin-libde265
 ```
 
 Si faltan, `actualizar.sh` se detiene y muestra este mismo comando.
