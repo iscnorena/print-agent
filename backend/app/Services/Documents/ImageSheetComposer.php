@@ -21,6 +21,9 @@ class ImageSheetComposer
     /** Around the sheet: ink tank printers cannot print the last ~3 mm of the paper. */
     private const MARGIN = 4.0;
 
+    /** Longest side kept, in pixels: 300 dpi on a whole letter sheet. More only makes the PDF heavy. */
+    private const MAX_PIXELS = 3300;
+
     /** Between photos: just enough to cut them apart. */
     private const GAP = 1.5;
 
@@ -29,6 +32,8 @@ class ImageSheetComposer
      */
     public function compose(array $imagePaths, int $perSheet): string
     {
+        ImageNormalizer::allowMemory();
+
         [$cols] = self::grid($perSheet);
         [$cellWidth, $cellHeight] = self::cellSize($perSheet);
 
@@ -62,6 +67,7 @@ class ImageSheetComposer
                 $y = self::MARGIN + intdiv($slot, $cols) * ($cellHeight + self::GAP) + ($cellHeight - $height) / 2;
 
                 $pdf->Image($jpeg, $x, $y, $width, $height, 'JPG');
+                unset($image);
             }
 
             return $pdf->Output('S');
@@ -114,6 +120,14 @@ class ImageSheetComposer
     }
 
     /**
+     * Whether a photo of this size would print blurry at N per sheet.
+     */
+    public static function isBlurry(int $width, int $height, int $perSheet): bool
+    {
+        return self::dpi($width, $height, $perSheet) < (float) config('documents.photo_min_dpi');
+    }
+
+    /**
      * Sheets needed for a number of photos.
      */
     public static function sheets(int $images, int $perSheet): int
@@ -128,6 +142,12 @@ class ImageSheetComposer
     {
         $contents = (string) file_get_contents($path);
         $image = @imagecreatefromstring($contents) ?: throw MediaRejected::damaged();
+
+        $longest = max(imagesx($image), imagesy($image));
+        if ($longest > self::MAX_PIXELS) {
+            $image = imagescale($image, max(1, (int) round(imagesx($image) * self::MAX_PIXELS / $longest)), max(1, (int) round(imagesy($image) * self::MAX_PIXELS / $longest)))
+                ?: throw MediaRejected::damaged();
+        }
 
         if (function_exists('exif_read_data') && str_starts_with($contents, "\xFF\xD8")) {
             $orientation = @exif_read_data($path)['Orientation'] ?? 1;

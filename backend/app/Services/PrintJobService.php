@@ -16,6 +16,7 @@ use App\Models\Order;
 use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
+use App\Services\Documents\PreparedUpload;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -71,14 +72,14 @@ class PrintJobService
     }
 
     /**
-     * Store a PDF and send it straight to a printer, skipping the customer flow
+     * Store a file and send it straight to a printer, skipping the customer flow
      * (operator upload, test command). The operator is present, so print_mode does not apply.
      *
      * @param  array{copies?: int, color?: bool, duplex?: Duplex, page_range?: ?string}  $options
      */
-    public function queueDirect(Printer $printer, string $pdfContents, string $originalName, Channel $channel, array $options = []): PrintJob
+    public function queueDirect(Printer $printer, PreparedUpload $upload, Channel $channel, array $options = []): PrintJob
     {
-        $job = $this->newJob($printer->location, $pdfContents, $originalName, $channel, $options);
+        $job = $this->newJob($printer->location, $upload, $channel, $options);
         $job->printer()->associate($printer);
         $job->status = PrintJobStatus::Confirmed;
         $job->save();
@@ -88,14 +89,14 @@ class PrintJobService
     }
 
     /**
-     * A customer sent a PDF with their print options already chosen: confirm it
+     * A customer sent a file with their print options already chosen: confirm it
      * so it gets a folio and follows the location's print mode (manual = waits in "ready").
      *
      * @param  array{copies?: int, color?: bool, duplex?: Duplex, page_range?: ?string}  $options
      */
-    public function submitForCustomer(Location $location, Customer $customer, string $pdfContents, string $originalName, Channel $channel, array $options = []): PrintJob
+    public function submitForCustomer(Location $location, Customer $customer, PreparedUpload $upload, Channel $channel, array $options = []): PrintJob
     {
-        $job = $this->newJob($location, $pdfContents, $originalName, $channel, $options);
+        $job = $this->newJob($location, $upload, $channel, $options);
         $job->customer()->associate($customer);
         $job->status = PrintJobStatus::Quoted;
         $job->save();
@@ -118,7 +119,7 @@ class PrintJobService
         $disk->copy($original->pdf_path, $pdfPath);
 
         $job = $original->replicate([
-            'folio', 'status', 'error_message', 'confirmed_at', 'ready_at', 'paid_at', 'queued_at', 'printed_at',
+            'folio', 'original_path', 'status', 'error_message', 'confirmed_at', 'ready_at', 'paid_at', 'queued_at', 'printed_at',
         ]);
         $job->fill([
             'pdf_path' => $pdfPath,
@@ -234,25 +235,36 @@ class PrintJobService
     }
 
     /**
-     * Store the PDF and build an unsaved job with the given print options.
+     * Store the PDF (and the Word or Excel it came from) and build an unsaved job
+     * with the given print options and its price.
      *
      * @param  array{copies?: int, color?: bool, duplex?: Duplex, page_range?: ?string}  $options
      */
-    private function newJob(Location $location, string $pdfContents, string $originalName, Channel $channel, array $options): PrintJob
+    private function newJob(Location $location, PreparedUpload $upload, Channel $channel, array $options): PrintJob
     {
-        $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
-        Storage::disk(config('printing.disk'))->put($pdfPath, $pdfContents);
+        $disk = Storage::disk(config('printing.disk'));
+        $path = 'print-jobs/'.Order::month(now()).'/'.Str::uuid();
+        $disk->put("{$path}.pdf", $upload->pdf);
+        $originalPath = null;
+        if ($upload->original !== null) {
+            $originalPath = "{$path}.{$upload->original['extension']}";
+            $disk->put($originalPath, $upload->original['contents']);
+        }
 
         $job = new PrintJob([
             'channel' => $channel,
-            'original_name' => $originalName,
-            'pdf_path' => $pdfPath,
+            'original_name' => $upload->name,
+            'original_path' => $originalPath,
+            'pdf_path' => "{$path}.pdf",
+            'total_pages' => $upload->pages(),
+            'page_color_areas' => $upload->areas,
             'page_range' => $options['page_range'] ?? null,
             'copies' => max(1, $options['copies'] ?? 1),
             'color' => $options['color'] ?? false,
             'duplex' => $options['duplex'] ?? Duplex::Simplex,
         ]);
         $job->location()->associate($location);
+        $job->price = $job->quote();
 
         return $job;
     }

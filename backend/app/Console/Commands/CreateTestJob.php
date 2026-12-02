@@ -4,7 +4,10 @@ namespace App\Console\Commands;
 
 use App\Enums\Channel;
 use App\Enums\Duplex;
+use App\Exceptions\MediaRejected;
 use App\Models\Printer;
+use App\Services\Documents\FilePreparer;
+use App\Services\Documents\PreparedUpload;
 use App\Services\PrintJobService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -23,7 +26,7 @@ class CreateTestJob extends Command
     /**
      * Execute the console command.
      */
-    public function handle(PrintJobService $service): int
+    public function handle(PrintJobService $service, FilePreparer $files): int
     {
         $source = $this->argument('pdf');
         if (! is_file($source) || strtolower(pathinfo($source, PATHINFO_EXTENSION)) !== 'pdf') {
@@ -61,7 +64,16 @@ class CreateTestJob extends Command
             return self::FAILURE;
         }
 
-        $job = $service->queueDirect($printer, file_get_contents($source), basename($source), Channel::Web, [
+        try {
+            $pdf = (string) file_get_contents($source);
+            $upload = new PreparedUpload(basename($source), $pdf, $files->measure($pdf)[1]);
+        } catch (MediaRejected $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $job = $service->queueDirect($printer, $upload, Channel::Web, [
             'page_range' => $this->option('pages'),
             'copies' => (int) $this->option('copies'),
             'color' => $color,

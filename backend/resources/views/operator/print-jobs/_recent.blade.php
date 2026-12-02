@@ -100,6 +100,9 @@
                         @if ($job->pdf_path !== null)
                             <a class="link-btn" href="{{ route('operator.print-jobs.download', $job) }}">Descargar</a>
                         @endif
+                        @if ($job->original_path !== null)
+                            <a class="link-btn" href="{{ route('operator.print-jobs.download', [$job, 'original' => 1]) }}">Original</a>
+                        @endif
                         @if ($job->canBeReprinted())
                             <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
                                 data-url="{{ route('operator.print-jobs.reprint', $job) }}"

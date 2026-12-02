@@ -48,8 +48,19 @@
                 @if ($job->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $job->customer->formattedPhone() }}</span> @endif
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ $job->original_name }}</span>
-            <span class="hint">{{ $job->optionsSummary() }} · {{ $job->ready_at?->diffForHumans() }}</span>
+            <span class="hint">{{ $job->optionsSummary() }}{{ $job->total_pages ? ' · '.($job->total_pages === 1 ? '1 página' : $job->total_pages.' páginas') : '' }} · {{ $job->ready_at?->diffForHumans() }}</span>
         </div>
+        @if (($total = $job->quote()) !== null)
+            <div class="ready-total">
+                <span class="eyebrow">Total</span>
+                <span>{{ \App\Services\Orders\OrderQuote::money($total) }}</span>
+            </div>
+        @endif
+        <div class="row" style="gap: 8px;">
+        <a class="btn btn-ghost" href="{{ route('operator.print-jobs.download', $job) }}" title="Descargar el PDF para revisarlo">Descargar</a>
+        @if ($job->original_path)
+            <a class="btn btn-ghost" href="{{ route('operator.print-jobs.download', [$job, 'original' => 1]) }}" title="Descargar el archivo como lo mandó el cliente">Original</a>
+        @endif
         <button type="button" class="btn js-queue"
             data-url="{{ route('operator.print-jobs.queue', $job) }}"
             data-folio="{{ $job->folio }}"
@@ -63,6 +74,7 @@
             @include('partials.printer-icon')
             Imprimir
         </button>
+        </div>
     </article>
 @endforeach
 

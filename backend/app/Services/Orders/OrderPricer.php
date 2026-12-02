@@ -76,11 +76,7 @@ class OrderPricer
      */
     public function price(Order $order, PageClass $class): float
     {
-        return (float) match ($class) {
-            PageClass::Gray => $order->business->price_bw,
-            PageClass::ColorHalf => $order->business->price_color_half,
-            PageClass::ColorFull => $order->business->price_color_full,
-        };
+        return $order->business->pagePrice($class);
     }
 
     /**

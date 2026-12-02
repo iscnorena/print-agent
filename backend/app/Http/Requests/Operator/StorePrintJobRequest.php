@@ -28,7 +28,7 @@ class StorePrintJobRequest extends PrintOptionsRequest
     {
         return [
             ...parent::rules(),
-            'file' => $this->pdfRules(),
+            ...$this->fileRules(),
             'printer_id' => ['required', 'integer', Rule::exists('printers', 'id')
                 ->where('status', PrinterStatus::Active->value)
                 ->whereIn('location_id', app(Business::class)->locations()->pluck('id')->all())],
@@ -42,7 +42,7 @@ class StorePrintJobRequest extends PrintOptionsRequest
     {
         return [
             ...parent::messages(),
-            ...$this->pdfMessages(),
+            ...$this->fileMessages(),
             'printer_id.exists' => 'Elige una impresora activa.',
         ];
     }

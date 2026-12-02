@@ -10,6 +10,21 @@ use RuntimeException;
  */
 class MediaRejected extends RuntimeException
 {
+    public static function oneDocumentAtATime(): self
+    {
+        return new self('Sube un documento a la vez, o varias fotos juntas.');
+    }
+
+    public static function busy(): self
+    {
+        return new self('Estamos convirtiendo otro archivo. Intenta otra vez en un minuto.');
+    }
+
+    public static function photoTooBig(): self
+    {
+        return new self('Esa foto es demasiado grande para abrirla. ¿Me la mandas en un tamaño más chico?');
+    }
+
     public static function unsupported(): self
     {
         return new self('Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).');

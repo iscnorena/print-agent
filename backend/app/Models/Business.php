@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PageClass;
 use Database\Factories\BusinessFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,6 +66,18 @@ class Business extends Model
     public function watermarkText(): string
     {
         return filled($this->watermark_text) ? $this->watermark_text : $this->name;
+    }
+
+    /**
+     * The price for one printed side of a class.
+     */
+    public function pagePrice(PageClass $class): float
+    {
+        return (float) match ($class) {
+            PageClass::Gray => $this->price_bw,
+            PageClass::ColorHalf => $this->price_color_half,
+            PageClass::ColorFull => $this->price_color_full,
+        };
     }
 
     /**

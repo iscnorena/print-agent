@@ -1,7 +1,11 @@
 <?php
 
+use App\Enums\OrderFileKind;
+use App\Exceptions\MediaRejected;
 use App\Models\Business;
+use App\Services\Documents\DocumentConverter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -149,4 +153,35 @@ function fakeHeifConvert(string $jpeg): string
     config(['documents.heif_convert' => $script]);
 
     return $dir;
+}
+
+/**
+ * LibreOffice stand-in: every document becomes the one-page test PDF, or fails.
+ */
+function fakeConverter(?string $pdf, ?Closure $check = null): void
+{
+    app()->instance(DocumentConverter::class, new class($pdf, $check) extends DocumentConverter
+    {
+        public function __construct(private ?string $pdf, private ?Closure $check) {}
+
+        public function toPdf(string $contents, string $extension, ?int $timeout = null): string
+        {
+            if ($this->check !== null) {
+                ($this->check)($contents, $extension);
+            }
+
+            return $this->pdf ?? throw MediaRejected::notConverted(OrderFileKind::documentLabel($extension));
+        }
+    });
+}
+
+/**
+ * A real uploaded file: UploadedFile::fake() would report its type from the name.
+ */
+function uploadOf(string $contents, string $name): UploadedFile
+{
+    $path = (string) tempnam(sys_get_temp_dir(), 'upload');
+    file_put_contents($path, $contents);
+
+    return new UploadedFile($path, $name, null, null, true);
 }

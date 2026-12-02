@@ -71,15 +71,17 @@
                 <section class="card stack" style="gap: 14px;" aria-labelledby="direct-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="direct-title">Imprimir ahora</h2>
-                        <p class="hint">Sube un PDF y sale directo en la impresora.</p>
+                        <p class="hint">Sube un documento o varias fotos y sale directo en la impresora.</p>
                     </div>
                     @if ($printers->isEmpty())
                         <div class="alert alert-warn">No hay impresoras activas en este negocio.</div>
                     @else
-                        <form id="print-form" class="stack" style="gap: 14px;" method="POST" action="{{ route('operator.print-jobs.store') }}" enctype="multipart/form-data" data-once>
+                        <form id="print-form" class="stack" style="gap: 14px;" method="POST" action="{{ route('operator.print-jobs.store') }}" enctype="multipart/form-data">
                             @csrf
-                            @include('partials.dropzone', ['inputId' => 'direct-file', 'prompt' => 'Elegir PDF'])
-                            @error('file') <div class="error">{{ $message }}</div> @enderror
+                            @include('partials.dropzone', ['inputId' => 'direct-file', 'prompt' => 'Elegir archivo o fotos'])
+                            @foreach (array_unique([...$errors->get('files'), ...array_merge(...array_values($errors->get('files.*')))]) as $message) <div class="error">{{ $message }}</div> @endforeach
+
+                            @include('partials.images-per-sheet', ['inputId' => 'direct-per-sheet', 'small' => true])
 
                             @if ($printers->count() > 1)
                                 <div class="field">
@@ -100,7 +102,7 @@
                                     <label for="direct-copies" style="font-size: 13px;">Copias</label>
                                     <input id="direct-copies" class="input" type="number" name="copies" min="1" max="100" value="{{ old('copies', 1) }}" required>
                                 </div>
-                                <div class="field">
+                                <div class="field" data-documents-only>
                                     <label for="direct-pages" style="font-size: 13px;">Páginas</label>
                                     <input id="direct-pages" class="input" type="text" name="page_range" value="{{ old('page_range') }}" placeholder="Todas" inputmode="numeric">
                                 </div>
@@ -166,7 +168,6 @@
             </div>
             <div class="dialog-body">
                 <div class="row" style="flex-wrap: nowrap; padding: 12px; background: var(--bg); border-radius: var(--radius);">
-                    <span class="file-icon" aria-hidden="true" style="width: 36px; height: 44px;">PDF</span>
                     <span id="queue-file" class="file-name" style="font-size: 15px; flex-grow: 1;"></span>
                 </div>
                 <p class="hint">Esto pidió el cliente. Puedes ajustarlo antes de imprimir.</p>
@@ -281,7 +282,7 @@
         <div class="dialog-body" style="align-items: center; text-align: center;">
             <div class="qr-box"><img src="{{ route('operator.print-jobs.qr') }}" alt="Código QR de {{ $business->url('/subir') }}" loading="lazy"></div>
             <p style="font-size: 15px; font-weight: 700; word-break: break-all;">{{ $business->url('/subir') }}</p>
-            <p class="hint">Sube tu PDF desde el celular y recógelo con tu folio.</p>
+            <p class="hint">Sube tu archivo o tus fotos desde el celular y recógelo con tu folio.</p>
         </div>
         <div class="dialog-foot">
             <button type="button" class="btn btn-ghost" data-close>Cerrar</button>

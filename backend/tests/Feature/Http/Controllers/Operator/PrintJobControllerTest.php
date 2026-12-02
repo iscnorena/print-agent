@@ -127,7 +127,7 @@ describe('store', function () {
     it('queues the uploaded PDF on the chosen printer', function () {
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $this->printer->id,
                 'copies' => 2,
                 'color' => '1',
@@ -153,7 +153,7 @@ describe('store', function () {
     it('defaults to black and white, single sided, all pages', function () {
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $this->printer->id,
                 'copies' => 1,
                 'duplex' => 'simplex',
@@ -171,7 +171,7 @@ describe('store', function () {
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [])
             ->assertSessionHasErrors([
-                'file' => 'Elige un archivo PDF.',
+                'files' => 'Elige un archivo o tus fotos.',
                 'printer_id',
                 'copies',
                 'duplex',
@@ -188,18 +188,18 @@ describe('store', function () {
 
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => $renamedText,
+                'files' => [$renamedText],
                 'printer_id' => $this->printer->id,
                 'copies' => 1,
                 'duplex' => 'simplex',
             ])
-            ->assertSessionHasErrors(['file' => 'Por ahora solo se aceptan archivos PDF.']);
+            ->assertSessionHasErrors(['files' => 'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).']);
     });
 
     it('rejects a malformed page range', function (string $pageRange) {
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $this->printer->id,
                 'copies' => 1,
                 'duplex' => 'simplex',
@@ -213,7 +213,7 @@ describe('store', function () {
 
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $printer->id,
                 'copies' => 1,
                 'color' => '1',
@@ -229,7 +229,7 @@ describe('store', function () {
 
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $printer->id,
                 'copies' => 1,
                 'duplex' => 'simplex',
@@ -244,7 +244,7 @@ describe('store', function () {
 
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [
-                'file' => pdfUpload(),
+                'files' => [pdfUpload()],
                 'printer_id' => $printer->id,
                 'copies' => 1,
                 'duplex' => 'simplex',
