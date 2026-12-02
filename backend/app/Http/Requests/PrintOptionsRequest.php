@@ -3,9 +3,15 @@
 namespace App\Http\Requests;
 
 use App\Enums\Duplex;
+use App\Exceptions\MediaRejected;
+use App\Models\PrintJob;
+use App\Services\Bot\OrderConversation;
+use App\Services\Documents\PreparedUpload;
+use App\Services\Documents\UploadPreparer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 /**
@@ -14,6 +20,9 @@ use Illuminate\Validation\Validator;
  */
 abstract class PrintOptionsRequest extends FormRequest
 {
+    /** Photos in one upload (PHP takes 20 files per request by default). */
+    public const MAX_FILES = 20;
+
     /**
      * Whether the printer that will take the job can print in color.
      */
@@ -102,25 +111,79 @@ abstract class PrintOptionsRequest extends FormRequest
     }
 
     /**
-     * Rules for the uploaded PDF, shared by the operator and customer pages.
+     * Rules for the uploaded files, shared by the operator and customer pages: one
+     * document or several photos. What each file really is gets checked by UploadPreparer.
      *
-     * @return array<int, string>
+     * @return array<string, array<int, string>>
      */
-    protected function pdfRules(): array
+    protected function fileRules(): array
     {
-        return ['required', 'file', 'mimes:pdf', 'max:'.config('printing.max_upload_kb')];
+        return [
+            'files' => ['required', 'array', 'min:1', 'max:'.self::MAX_FILES],
+            'files.*' => ['required', 'file', 'max:'.config('printing.max_upload_kb')],
+            'images_per_sheet' => ['nullable', 'integer', 'min:1', 'max:'.OrderConversation::MAX_IMAGES_PER_SHEET],
+        ];
     }
 
     /**
      * @return array<string, string>
      */
-    protected function pdfMessages(): array
+    protected function fileMessages(): array
     {
+        $tooBig = 'El archivo pesa demasiado (máximo '.intdiv(config('printing.max_upload_kb'), 1024).' MB).';
+
         return [
-            'file.required' => 'Elige un archivo PDF.',
-            'file.mimes' => 'Por ahora solo se aceptan archivos PDF.',
-            'file.max' => 'El archivo pesa demasiado (máximo '.intdiv(config('printing.max_upload_kb'), 1024).' MB).',
-            'file.uploaded' => 'No se pudo subir el archivo; puede que pese demasiado.',
+            'files.required' => 'Elige un archivo o tus fotos.',
+            'files.max' => 'Sube máximo '.self::MAX_FILES.' fotos a la vez.',
+            'files.*.max' => $tooBig,
+            'files.*.uploaded' => 'No se pudo subir el archivo; puede que pese demasiado.',
+            ...array_fill_keys(
+                ['images_per_sheet.integer', 'images_per_sheet.min', 'images_per_sheet.max'],
+                'Elige de 1 a '.OrderConversation::MAX_IMAGES_PER_SHEET.' fotos por hoja.',
+            ),
         ];
+    }
+
+    /**
+     * The uploaded files, converted and ready to print; problems with them come
+     * back as errors of the form.
+     *
+     * @throws ValidationException
+     */
+    public function preparedUpload(UploadPreparer $preparer): PreparedUpload
+    {
+        try {
+            $upload = $preparer->prepare(array_values($this->file('files')), $this->integer('images_per_sheet') ?: 1);
+        } catch (MediaRejected $e) {
+            throw ValidationException::withMessages(['files' => $e->getMessage()]);
+        }
+
+        $this->checkPageRange($upload->photos > 0 ? null : $this->printOptions()['page_range'], $upload->pages());
+
+        return $upload;
+    }
+
+    /**
+     * Print options for a prepared upload: photo sheets always print whole.
+     *
+     * @return array{copies: int, color: bool, duplex: Duplex, page_range: ?string}
+     */
+    public function printOptionsFor(PreparedUpload $upload): array
+    {
+        return $upload->photos > 0 ? [...$this->printOptions(), 'page_range' => null] : $this->printOptions();
+    }
+
+    /**
+     * @throws ValidationException when the range has none of the file's pages
+     */
+    public function checkPageRange(?string $range, ?int $totalPages): void
+    {
+        if ($range === null || $totalPages === null || PrintJob::pagesInRange($range, $totalPages) !== []) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'page_range' => $totalPages === 1 ? 'El archivo solo tiene 1 página.' : "El archivo solo tiene {$totalPages} páginas.",
+        ])->errorBag($this->errorBag);
     }
 }

@@ -16,9 +16,11 @@ use Illuminate\Support\Str;
 class DocumentConverter
 {
     /**
+     * @param  ?int  $timeout  seconds it may take, or null for the configured limit
+     *
      * @throws MediaRejected when LibreOffice cannot open or convert it
      */
-    public function toPdf(string $contents, string $extension): string
+    public function toPdf(string $contents, string $extension, ?int $timeout = null): string
     {
         $extension = strtolower($extension);
         if (! array_key_exists($extension, OrderFileKind::DOCUMENT_TYPES)) {
@@ -33,7 +35,7 @@ class DocumentConverter
 
         try {
             $result = Process::path($dir)
-                ->timeout((int) config('documents.convert_timeout'))
+                ->timeout($timeout ?? (int) config('documents.convert_timeout'))
                 ->env(['HOME' => $dir])
                 ->run([
                     config('documents.soffice'),

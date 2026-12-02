@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Printer;
 use App\Models\PrintJob;
+use App\Services\Documents\PreparedUpload;
 use App\Services\PrintJobService;
 use Illuminate\Support\Facades\Storage;
 
@@ -160,7 +161,7 @@ describe('submitForCustomer', function () {
         $customer = Customer::factory()->create(['phone' => '7441234521']);
 
         $job = app(PrintJobService::class)->submitForCustomer(
-            $location, $customer, '%PDF-1.4', 'tarea.pdf', Channel::Web, ['copies' => 3, 'duplex' => Duplex::Long],
+            $location, $customer, new PreparedUpload('tarea.pdf', '%PDF-1.4', [0.0]), Channel::Web, ['copies' => 3, 'duplex' => Duplex::Long],
         );
 
         expect($job->fresh())
@@ -178,7 +179,7 @@ describe('submitForCustomer', function () {
         $printer = Printer::factory()->create(['location_id' => $location->id]);
 
         $job = app(PrintJobService::class)->submitForCustomer(
-            $location, Customer::factory()->create(), '%PDF-1.4', 'tarea.pdf', Channel::Web,
+            $location, Customer::factory()->create(), new PreparedUpload('tarea.pdf', '%PDF-1.4', [0.0]), Channel::Web,
         );
 
         expect($job->fresh())

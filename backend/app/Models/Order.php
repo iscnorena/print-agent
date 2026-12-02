@@ -137,12 +137,10 @@ class Order extends Model
             return 0;
         }
 
-        $minDpi = (float) config('documents.photo_min_dpi');
-
         return $this->files
             ->where('kind', OrderFileKind::Image)
             ->filter(fn (OrderFile $file): bool => $file->width !== null && $file->height !== null
-                && ImageSheetComposer::dpi($file->width, $file->height, $this->images_per_sheet) < $minDpi)
+                && ImageSheetComposer::isBlurry($file->width, $file->height, $this->images_per_sheet))
             ->count();
     }
 

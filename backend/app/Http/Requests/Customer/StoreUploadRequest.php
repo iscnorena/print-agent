@@ -27,7 +27,7 @@ class StoreUploadRequest extends PrintOptionsRequest
     {
         return [
             ...parent::rules(),
-            'file' => $this->pdfRules(),
+            ...$this->fileRules(),
             'phone' => ['required', 'string', 'max:20', function (string $attribute, mixed $value, Closure $fail): void {
                 if (! is_string($value) || Customer::normalizePhone($value) === null) {
                     $fail('Escribe tu número de celular a 10 dígitos.');
@@ -44,7 +44,7 @@ class StoreUploadRequest extends PrintOptionsRequest
     {
         return [
             ...parent::messages(),
-            ...$this->pdfMessages(),
+            ...$this->fileMessages(),
             'phone.required' => 'Escribe tu número de celular.',
         ];
     }

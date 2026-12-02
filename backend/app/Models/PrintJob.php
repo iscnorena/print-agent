@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Channel;
 use App\Enums\Duplex;
+use App\Enums\PageClass;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
 use Database\Factories\PrintJobFactory;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'channel', 'order_id', 'reprint_of_id', 'reprint_reason', 'reprinted_by', 'location_id', 'customer_id', 'printer_id',
-    'original_path', 'original_name', 'pdf_path', 'total_pages',
+    'original_path', 'original_name', 'pdf_path', 'total_pages', 'page_color_areas',
     'page_range', 'copies', 'color', 'duplex', 'price',
 ])]
 class PrintJob extends Model
@@ -119,6 +120,63 @@ class PrintJob extends Model
     }
 
     /**
+     * What it costs with its current options at the business's rates, or null
+     * when its pages were never measured.
+     */
+    public function quote(): ?float
+    {
+        if ($this->page_color_areas === null) {
+            return null;
+        }
+
+        $business = $this->location->business;
+        $perCopy = 0.0;
+        foreach (self::pagesInRange($this->page_range, count($this->page_color_areas)) as $page) {
+            $perCopy += $business->pagePrice(PageClass::of((float) $this->page_color_areas[$page - 1], (bool) $this->color));
+        }
+
+        return round($perCopy * max(1, (int) $this->copies), 2);
+    }
+
+    /**
+     * Pages a range like "1-3,5" selects of a document, e.g. [1, 2, 3, 5]; all without a range.
+     *
+     * @return list<int>
+     */
+    public static function pagesInRange(?string $range, int $total): array
+    {
+        if ($total < 1) {
+            return [];
+        }
+        if ($range === null) {
+            return range(1, $total);
+        }
+
+        $pages = [];
+        foreach (explode(',', $range) as $part) {
+            $ends = array_map(intval(...), explode('-', $part));
+            $from = max(1, min($ends));
+            $to = min($total, max($ends));
+            for ($page = $from; $page <= $to; $page++) {
+                $pages[$page] = $page;
+            }
+        }
+        ksort($pages);
+
+        return array_values($pages);
+    }
+
+    /**
+     * Name for downloading the PDF: "Tarea.docx" was converted, so "Tarea.pdf".
+     */
+    public function pdfName(): string
+    {
+        $name = $this->original_name ?? 'documento';
+
+        return str_ends_with(strtolower($name), '.pdf') ? $name : preg_replace('/\.[A-Za-z0-9]{2,5}$/', '', $name).'.pdf';
+    }
+
+    /**
      * Jobs of any location of the given business.
      */
     #[Scope]
@@ -152,6 +210,7 @@ class PrintJob extends Model
             'duplex' => Duplex::class,
             'reprint_reason' => ReprintReason::class,
             'color' => 'boolean',
+            'page_color_areas' => 'array',
             'price' => 'decimal:2',
             'confirmed_at' => 'datetime',
             'ready_at' => 'datetime',

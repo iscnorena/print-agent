@@ -27,6 +27,9 @@ class ImageNormalizer
 
     public const HEIC = 'heic';
 
+    /** Photos above this many pixels (million) would need too much memory to open. */
+    public const MAX_MEGAPIXELS = 60;
+
     /** ISO media brands (the "ftyp" box) of HEIC/HEIF and AVIF files. */
     private const HEIF_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'];
 
@@ -55,6 +58,10 @@ class ImageNormalizer
             throw MediaRejected::damaged();
         }
 
+        if (self::MAX_MEGAPIXELS * 1_000_000 < $size[0] * $size[1]) {
+            throw MediaRejected::photoTooBig();
+        }
+
         [$width, $height] = [$size[0], $size[1]];
         $png = $size[2] === IMAGETYPE_PNG;
         if (! $png && in_array(self::orientation($contents), [5, 6, 7, 8], true)) {
@@ -68,6 +75,17 @@ class ImageNormalizer
             'width' => $width,
             'height' => $height,
         ];
+    }
+
+    /**
+     * Opening a 48-megapixel phone photo takes about 250 MB, more than PHP's usual limit.
+     */
+    public static function allowMemory(): void
+    {
+        $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+        if ($limit !== -1 && $limit < 1024 ** 3) {
+            ini_set('memory_limit', '1G');
+        }
     }
 
     /**
@@ -120,6 +138,13 @@ class ImageNormalizer
      */
     private function withGd(string $contents): ?string
     {
+        // Measured before opening: decoding needs about 5 bytes per pixel.
+        $size = @getimagesizefromstring($contents);
+        if ($size !== false && self::MAX_MEGAPIXELS * 1_000_000 < $size[0] * $size[1]) {
+            throw MediaRejected::photoTooBig();
+        }
+        self::allowMemory();
+
         $image = @imagecreatefromstring($contents);
         if (! $image instanceof GdImage) {
             return null;

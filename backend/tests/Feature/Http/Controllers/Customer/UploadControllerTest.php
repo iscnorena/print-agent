@@ -60,7 +60,7 @@ describe('create', function () {
 describe('store', function () {
     it('leaves the job ready with a folio ending in the phone digits', function () {
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(),
+            'files' => [customerPdf()],
             'phone' => '744 123 4521',
             'name' => ' Ana ',
             'copies' => 2,
@@ -90,7 +90,7 @@ describe('store', function () {
     it('shows the folio to the customer after sending', function () {
         $this->followingRedirects()
             ->post(route('customer.uploads.store'), [
-                'file' => customerPdf(), 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
+                'files' => [customerPdf()], 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
             ])
             ->assertSee('Tu folio es')
             ->assertSee('#'.PrintJob::sole()->folio)
@@ -103,7 +103,7 @@ describe('store', function () {
         Customer::factory()->create(['phone' => '7441234521']);
 
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(), 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
+            'files' => [customerPdf()], 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
         ]);
 
         expect(Customer::count())->toBe(2)
@@ -114,7 +114,7 @@ describe('store', function () {
         $customer = Customer::factory()->create(['business_id' => $this->business->id, 'phone' => '7441234521', 'profile_name' => 'Ana']);
 
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(), 'phone' => '+52 744 123 4521', 'copies' => 1, 'duplex' => 'simplex',
+            'files' => [customerPdf()], 'phone' => '+52 744 123 4521', 'copies' => 1, 'duplex' => 'simplex',
         ]);
 
         expect(Customer::count())->toBe(1)
@@ -124,7 +124,7 @@ describe('store', function () {
 
     it('requires a valid 10-digit phone', function (?string $phone, string $message) {
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(), 'phone' => $phone, 'copies' => 1, 'duplex' => 'simplex',
+            'files' => [customerPdf()], 'phone' => $phone, 'copies' => 1, 'duplex' => 'simplex',
         ])->assertSessionHasErrors(['phone' => $message]);
 
         expect(PrintJob::count())->toBe(0);
@@ -137,7 +137,7 @@ describe('store', function () {
         $this->printer->update(['supports_color' => false]);
 
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(), 'phone' => '7441234521', 'copies' => 1, 'color' => '1', 'duplex' => 'simplex',
+            'files' => [customerPdf()], 'phone' => '7441234521', 'copies' => 1, 'color' => '1', 'duplex' => 'simplex',
         ])->assertSessionHasErrors(['color' => 'Por ahora solo imprimimos en blanco y negro.']);
     });
 
@@ -145,7 +145,7 @@ describe('store', function () {
         $this->location->update(['is_active' => false]);
 
         $this->post(route('customer.uploads.store'), [
-            'file' => customerPdf(), 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
+            'files' => [customerPdf()], 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex',
         ])->assertServiceUnavailable();
 
         expect(PrintJob::count())->toBe(0);

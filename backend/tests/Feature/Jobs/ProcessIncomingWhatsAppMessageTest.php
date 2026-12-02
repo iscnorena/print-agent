@@ -3,7 +3,6 @@
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
-use App\Exceptions\MediaRejected;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
 use App\Models\Business;
@@ -11,7 +10,6 @@ use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
-use App\Services\Documents\DocumentConverter;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -327,26 +325,6 @@ it('does not process the same message twice', function () {
 
     expect(sentTexts())->toHaveCount(1);
 });
-
-/**
- * LibreOffice stand-in: every document becomes the one-page test PDF, or fails.
- */
-function fakeConverter(?string $pdf, ?Closure $check = null): void
-{
-    app()->instance(DocumentConverter::class, new class($pdf, $check) extends DocumentConverter
-    {
-        public function __construct(private ?string $pdf, private ?Closure $check) {}
-
-        public function toPdf(string $contents, string $extension): string
-        {
-            if ($this->check !== null) {
-                ($this->check)($contents, $extension);
-            }
-
-            return $this->pdf ?? throw MediaRejected::notConverted(OrderFileKind::documentLabel($extension));
-        }
-    });
-}
 
 it('converts a Word file to PDF and keeps both', function () {
     $docx = "PK\x03\x04 word";

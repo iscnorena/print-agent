@@ -40,8 +40,12 @@
                 </div>
                 <dl class="ticket-rows" style="margin: 0;">
                     <div><dt>Archivo</dt><dd>{{ $submitted['file'] }}</dd></div>
+                    <div><dt>Páginas</dt><dd>{{ $submitted['pages'] === 1 ? '1 página' : $submitted['pages'].' páginas' }}</dd></div>
                     <div><dt>Impresión</dt><dd>{{ $submitted['options'] }}</dd></div>
                     <div><dt>Celular</dt><dd>{{ $submitted['phone'] }}</dd></div>
+                    @if ($submitted['total'])
+                        <div style="font-size: 16px;"><dt>Total</dt><dd>{{ $submitted['total'] }}</dd></div>
+                    @endif
                 </dl>
             </section>
 
@@ -53,6 +57,13 @@
                     <p>Tu archivo está listo. Se imprime cuando pases a la papelería y pagues. Toma captura de esta pantalla.</p>
                 @endif
             </div>
+
+            @if ($submitted['blurry'])
+                <div class="alert alert-warn">{{ $submitted['blurry'] === 1 ? 'Una foto tiene poca resolución y puede salir borrosa.' : $submitted['blurry'].' fotos tienen poca resolución y pueden salir borrosas.' }} Con más fotos por hoja se ven mejor.</div>
+            @endif
+            @if ($submitted['converted'])
+                <div class="alert alert-warn">Convertimos tu archivo a PDF y algo pudo moverse. En el mostrador puedes pedir que te lo muestren antes de imprimir.</div>
+            @endif
 
             <a href="{{ route('customer.uploads.create') }}" class="btn btn-outline btn-block">Enviar otro archivo</a>
         @elseif ($location === null)
@@ -67,7 +78,7 @@
             </div>
 
             <ol class="steps">
-                <li><b>1</b>Sube tu PDF</li>
+                <li><b>1</b>Sube tu archivo o fotos</li>
                 <li><b>2</b>Recibe tu folio</li>
                 <li><b>3</b>Recoge y paga</li>
             </ol>
@@ -77,9 +88,9 @@
 
                 <section class="card stack" style="gap: 18px;">
                     <div class="field">
-                        <span class="label" id="file-label">Archivo PDF</span>
+                        <span class="label" id="file-label">Archivo o fotos</span>
                         @include('partials.dropzone', ['inputId' => 'file'])
-                        @error('file') <div class="error">{{ $message }}</div> @enderror
+                        @foreach (array_unique([...$errors->get('files'), ...array_merge(...array_values($errors->get('files.*')))]) as $message) <div class="error">{{ $message }}</div> @endforeach
                     </div>
 
                     <div class="field">
@@ -133,7 +144,9 @@
                         </fieldset>
                     @endif
 
-                    <div class="field">
+                    @include('partials.images-per-sheet', ['inputId' => 'images_per_sheet'])
+
+                    <div class="field" data-documents-only>
                         <label for="page_range">Páginas</label>
                         <input id="page_range" class="input" type="text" name="page_range" value="{{ old('page_range') }}" placeholder="Todas · o escribe 1-3, 5" inputmode="numeric">
                         @error('page_range') <div class="error">{{ $message }}</div> @enderror

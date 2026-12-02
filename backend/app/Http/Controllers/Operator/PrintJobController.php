@@ -14,6 +14,8 @@ use App\Http\Requests\Operator\StorePrintJobRequest;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\PrintJob;
+use App\Services\Documents\UploadPreparer;
+use App\Services\Orders\OrderQuote;
 use App\Services\PrintJobService;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
 use BaconQrCode\Renderer\ImageRenderer;
@@ -22,6 +24,7 @@ use BaconQrCode\Writer;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
@@ -84,22 +87,22 @@ class PrintJobController extends Controller
         ];
     }
 
-    public function store(StorePrintJobRequest $request, PrintJobService $service): RedirectResponse
+    public function store(StorePrintJobRequest $request, UploadPreparer $preparer, PrintJobService $service): RedirectResponse
     {
         $printer = $request->printer();
-        $file = $request->file('file');
+        $upload = $request->preparedUpload($preparer);
 
-        $job = $service->queueDirect(
-            $printer,
-            $file->getContent(),
-            $file->getClientOriginalName(),
-            Channel::Web,
-            $request->printOptions(),
-        );
+        $job = $service->queueDirect($printer, $upload, Channel::Web, $request->printOptionsFor($upload));
+
+        $blurry = match ($upload->blurry) {
+            0 => '',
+            1 => ' Ojo: 1 foto tiene poca resolución y puede salir borrosa.',
+            default => " Ojo: {$upload->blurry} fotos tienen poca resolución y pueden salir borrosas.",
+        };
 
         return redirect()
             ->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$job->folio} enviado a {$printer->name}.");
+            ->with('status', "Folio #{$job->folio} enviado a {$printer->name}.".self::total($job).$blurry);
     }
 
     /**
@@ -114,12 +117,25 @@ class PrintJobController extends Controller
                 ->withErrors(['job' => "El folio #{$printJob->folio} ya no está esperando para imprimirse."], 'queue');
         }
 
-        $printJob->update($request->printOptions());
+        $request->checkPageRange($request->printOptions()['page_range'], $printJob->total_pages);
+        $printJob->fill($request->printOptions());
+        $printJob->price = $printJob->quote() ?? $printJob->price;
+        $printJob->save();
         $service->queue($printJob);
 
         return redirect()
             ->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$printJob->folio} enviado a {$printJob->printer->name}.");
+            ->with('status', "Folio #{$printJob->folio} enviado a {$printJob->printer->name}.".self::total($printJob));
+    }
+
+    /**
+     * " Total: $14." for jobs whose pages were measured.
+     */
+    private static function total(PrintJob $job): string
+    {
+        $total = $job->quote();
+
+        return $total === null ? '' : ' Total: '.OrderQuote::money($total).'.';
     }
 
     /**
@@ -146,17 +162,20 @@ class PrintJobController extends Controller
     }
 
     /**
-     * The job's PDF, to print it again by hand with other settings.
+     * The job's PDF, to check it or print it by hand with other settings; with
+     * ?original=1, the Word or Excel file it was converted from.
      */
-    public function download(PrintJob $printJob): StreamedResponse|RedirectResponse
+    public function download(Request $request, PrintJob $printJob): StreamedResponse|RedirectResponse
     {
         $disk = Storage::disk(config('printing.disk'));
-        if ($printJob->pdf_path === null || ! $disk->exists($printJob->pdf_path)) {
+        $original = $request->boolean('original');
+        $path = $original ? $printJob->original_path : $printJob->pdf_path;
+        if ($path === null || ! $disk->exists($path)) {
             return redirect()->route('operator.print-jobs.index')
                 ->withErrors(['job' => 'El archivo del folio #'.($printJob->folio ?? $printJob->id).' ya se borró.'], 'queue');
         }
 
-        return $disk->download($printJob->pdf_path, $printJob->original_name);
+        return $disk->download($path, $original ? $printJob->original_name : $printJob->pdfName());
     }
 
     /**
@@ -182,7 +201,7 @@ class PrintJobController extends Controller
             ->forBusiness($business)
             ->whereNull('order_id')
             ->where('status', PrintJobStatus::Ready)
-            ->with(['customer', 'location'])
+            ->with(['customer', 'location.business'])
             ->orderBy('ready_at')
             ->orderBy('id')
             ->get();

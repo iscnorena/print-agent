@@ -68,7 +68,7 @@ it('does not offer both sides on the customer page when the printer cannot', fun
 
 it('rejects a both-sides upload from a customer when the printer cannot', function () {
     $this->post(route('customer.uploads.store'), [
-        'file' => onePagePdf(), 'phone' => '744 123 4521', 'copies' => 1, 'duplex' => 'long',
+        'files' => [onePagePdf()], 'phone' => '744 123 4521', 'copies' => 1, 'duplex' => 'long',
     ])->assertSessionHasErrors(['duplex' => 'Por ahora solo imprimimos a una cara.']);
 
     expect(PrintJob::count())->toBe(0);
@@ -77,7 +77,7 @@ it('rejects a both-sides upload from a customer when the printer cannot', functi
 it('rejects a both-sides job at the counter on a one-sided printer', function () {
     $this->actingAs($this->operator)
         ->post(route('operator.print-jobs.store'), [
-            'file' => onePagePdf(), 'printer_id' => $this->epson->id, 'copies' => 1, 'duplex' => 'long',
+            'files' => [onePagePdf()], 'printer_id' => $this->epson->id, 'copies' => 1, 'duplex' => 'long',
         ])
         ->assertSessionHasErrors(['duplex' => 'Esta impresora solo imprime a una cara.']);
 
