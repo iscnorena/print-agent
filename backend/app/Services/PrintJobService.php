@@ -235,7 +235,7 @@ class PrintJobService
     }
 
     /**
-     * Store the PDF (and the Word or Excel it came from) and build an unsaved job
+     * Store the PDF (and the file it was converted from, if any) and build an unsaved job
      * with the given print options and its price.
      *
      * @param  array{copies?: int, color?: bool, duplex?: Duplex, page_range?: ?string}  $options
@@ -247,7 +247,7 @@ class PrintJobService
         $disk->put("{$path}.pdf", $upload->pdf);
         $originalPath = null;
         if ($upload->original !== null) {
-            $originalPath = "{$path}.{$upload->original['extension']}";
+            $originalPath = "{$path}-original.{$upload->original['extension']}";
             $disk->put($originalPath, $upload->original['contents']);
         }
 
@@ -258,6 +258,7 @@ class PrintJobService
             'pdf_path' => "{$path}.pdf",
             'total_pages' => $upload->pages(),
             'page_color_areas' => $upload->areas,
+            'resized_from' => $upload->resizedFrom,
             'page_range' => $options['page_range'] ?? null,
             'copies' => max(1, $options['copies'] ?? 1),
             'color' => $options['color'] ?? false,

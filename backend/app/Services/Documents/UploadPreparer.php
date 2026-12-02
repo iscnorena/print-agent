@@ -17,9 +17,9 @@ use Illuminate\Support\Str;
  */
 class UploadPreparer
 {
-    private const CONVERT_SECONDS = 40;
+    private const CONVERT_SECONDS = 30;
 
-    private const WAIT_SECONDS = 10;
+    private const WAIT_SECONDS = 8;
 
     public function __construct(private FilePreparer $files, private ImageSheetComposer $composer) {}
 
@@ -48,7 +48,8 @@ class UploadPreparer
                     self::cleanName($upload),
                     $file->pdf,
                     $file->areas ?? [],
-                    $file->kind === OrderFileKind::Document ? ['contents' => $file->contents, 'extension' => $file->extension] : null,
+                    $file->isConverted() ? ['contents' => $file->contents, 'extension' => $file->extension] : null,
+                    resizedFrom: $file->resizedFrom,
                 );
             }
 

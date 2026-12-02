@@ -3,10 +3,12 @@
 namespace App\Services\Documents;
 
 use App\Exceptions\MediaRejected;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Exception\RuntimeException as ProcessFailed;
 
 /**
  * Reads PDFs with poppler-utils: page count, how much of each page is in
@@ -32,6 +34,46 @@ class PdfTools
         }
 
         return (int) $match[1];
+    }
+
+    /**
+     * Width and height of each page as seen, in points.
+     *
+     * @return list<array{float, float}>
+     */
+    public function pageSizes(string $pdfPath, int $pages): array
+    {
+        $result = Process::timeout(30)->run([config('documents.pdfinfo'), '-f', '1', '-l', (string) $pages, $pdfPath]);
+        preg_match_all('/^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+) pts/m', $result->output(), $matches, PREG_SET_ORDER);
+
+        return array_map(fn (array $match): array => [(float) $match[1], (float) $match[2]], $matches);
+    }
+
+    /**
+     * The same document with every page whole and centered on a letter sheet
+     * (portrait or landscape, as each page is), still text and vectors. Null when it could not be done.
+     */
+    public function toLetter(string $pdfPath): ?string
+    {
+        return $this->withTempDir(function (string $dir) use ($pdfPath): ?string {
+            $target = "{$dir}/carta.pdf";
+
+            try {
+                $result = Process::timeout((int) config('documents.letter_timeout'))
+                    ->run([config('documents.pdftocairo'), '-pdf', '-paper', 'letter', '-expand', $pdfPath, $target]);
+                $error = $result->successful() ? null : $result->errorOutput();
+            } catch (ProcessTimedOutException|ProcessFailed $e) {
+                $error = $e->getMessage();
+            }
+
+            if ($error !== null || ! is_file($target) || filesize($target) === 0) {
+                logger()->warning('PDF could not be fitted to letter', ['error' => Str::limit((string) $error, 300)]);
+
+                return null;
+            }
+
+            return (string) file_get_contents($target);
+        });
     }
 
     /**

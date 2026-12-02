@@ -3,6 +3,7 @@
 namespace App\Services\Documents;
 
 use App\Enums\OrderFileKind;
+use App\Enums\PaperSize;
 use App\Exceptions\MediaRejected;
 
 /**
@@ -34,9 +35,33 @@ class FilePreparer
         }
 
         $pdf = $kind === OrderFileKind::Document ? $this->converter->toPdf($contents, $extension, $convertTimeout) : $contents;
+        [$pdf, $resizedFrom] = $this->fitToLetter($pdf);
         [$pages, $areas] = $this->measure($pdf);
 
-        return new PreparedFile($kind, $contents, $extension, $mime, $pdf, $pages, $areas);
+        return new PreparedFile($kind, $contents, $extension, $mime, $pdf, $pages, $areas, resizedFrom: $resizedFrom);
+    }
+
+    /**
+     * Letter documents stay exactly as they came; any other size is fitted whole
+     * to letter, so the price, the preview and the print are all of the real sheet.
+     *
+     * @return array{string, ?PaperSize}
+     *
+     * @throws MediaRejected when it is damaged or has a password
+     */
+    private function fitToLetter(string $pdf): array
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'print-pdf-');
+        file_put_contents($path, $pdf);
+
+        try {
+            $size = PaperSize::ofPages($this->pdfTools->pageSizes($path, $this->pdfTools->pageCount($path)));
+            $fitted = $size === null ? null : $this->pdfTools->toLetter($path);
+
+            return $fitted === null ? [$pdf, null] : [$fitted, $size];
+        } finally {
+            @unlink($path);
+        }
     }
 
     /**

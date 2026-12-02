@@ -6,6 +6,7 @@ use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
+use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
 use App\Services\Documents\ImageSheetComposer;
 use Carbon\CarbonInterface;
@@ -93,6 +94,7 @@ class Order extends Model
             $this->color ? 'Color' : 'B/N',
             $this->copies === 1 ? '1 copia' : "{$this->copies} copias",
             $this->hasImages() && $this->images_per_sheet !== null ? "{$this->images_per_sheet} fotos por hoja" : null,
+            $this->hasOficio() ? 'oficio reducido a carta' : null,
         ]));
     }
 
@@ -198,6 +200,14 @@ class Order extends Model
     public function hasDocuments(): bool
     {
         return $this->files->contains('kind', OrderFileKind::Document);
+    }
+
+    /**
+     * Whether some file was oficio size and prints smaller, on letter.
+     */
+    public function hasOficio(): bool
+    {
+        return $this->files->contains('resized_from', PaperSize::Oficio);
     }
 
     /**
