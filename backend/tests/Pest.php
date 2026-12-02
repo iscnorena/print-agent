@@ -2,6 +2,7 @@
 
 use App\Models\Business;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
@@ -131,4 +132,21 @@ function photoJpeg(int $red, int $green, int $blue, int $width = 400, int $heigh
     imagedestroy($image);
 
     return (string) ob_get_clean();
+}
+
+/**
+ * Stand-in for libheif's heif-convert: writes the given JPEG where it is told to.
+ * Returns the folder of the fake, to delete after the test.
+ */
+function fakeHeifConvert(string $jpeg): string
+{
+    $dir = storage_path('app/tmp/fake-heif-'.uniqid());
+    File::ensureDirectoryExists($dir);
+    file_put_contents("{$dir}/photo.jpg", $jpeg);
+    $script = "{$dir}/heif-convert";
+    file_put_contents($script, "#!/bin/sh\n# heif-convert -q 92 <in> <out>\ncp '{$dir}/photo.jpg' \"\$4\"\n");
+    chmod($script, 0755);
+    config(['documents.heif_convert' => $script]);
+
+    return $dir;
 }

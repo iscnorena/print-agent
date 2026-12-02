@@ -2,6 +2,7 @@
 
 namespace App\Services\Bot;
 
+use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
@@ -323,7 +324,26 @@ class OrderConversation
             ? "\n\nRevisa la vista previa: al pasar Word, Excel, PowerPoint o Publisher a PDF algo puede moverse. Si ves algo raro, mándalo en PDF."
             : '';
 
-        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted;
+        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.self::blurryWarning($order);
+    }
+
+    /**
+     * Photos too small for the chosen size: say it before they pay for a blurry print.
+     */
+    public static function blurryWarning(Order $order): string
+    {
+        $count = $order->lowResolutionImages();
+        if ($count === 0) {
+            return '';
+        }
+
+        $size = $order->images_per_sheet === 1 ? 'hoja completa' : "{$order->images_per_sheet} por hoja";
+        $which = $count === 1
+            ? ($order->files->where('kind', OrderFileKind::Image)->count() === 1 ? 'Tu foto tiene' : '1 foto tiene')
+            : "{$count} fotos tienen";
+
+        return "\n\n⚠️ {$which} poca resolución para {$size} y puede salir borrosa. Si quieres, en *Cambiar* elige más fotos por hoja."
+            .' Para la mejor calidad, la próxima vez manda tus fotos como documento (📎 → Documento) y WhatsApp no las comprime.';
     }
 
     /**

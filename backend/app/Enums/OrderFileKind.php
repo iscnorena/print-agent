@@ -31,6 +31,20 @@ enum OrderFileKind: string
         'rtf' => ['application/rtf', 'text/rtf'],
     ];
 
+    /**
+     * Photo formats by extension, with their MIME types. All but JPEG and PNG
+     * are turned into JPEG when they arrive (see ImageNormalizer).
+     */
+    public const IMAGE_TYPES = [
+        'jpg' => ['image/jpeg', 'image/jpg', 'image/pjpeg'],
+        'jpeg' => ['image/jpeg'],
+        'png' => ['image/png'],
+        'webp' => ['image/webp'],
+        'heic' => ['image/heic', 'image/heic-sequence'],
+        'heif' => ['image/heif', 'image/heif-sequence'],
+        'avif' => ['image/avif'],
+    ];
+
     /** MIME types that say nothing about the file; then the file name decides. */
     private const GENERIC_MIMES = ['application/octet-stream', 'application/zip', 'application/x-zip-compressed', 'binary/octet-stream'];
 
@@ -44,7 +58,7 @@ enum OrderFileKind: string
 
         return match (true) {
             $mime === 'application/pdf' => self::Pdf,
-            in_array($mime, ['image/jpeg', 'image/png'], true) => self::Image,
+            self::isImage($mime, $filename) => self::Image,
             self::documentExtension($mime, $filename) !== null => self::Document,
             default => null,
         };
@@ -72,6 +86,19 @@ enum OrderFileKind: string
         }
 
         return null;
+    }
+
+    /**
+     * A photo by its MIME type, or by its name when the phone sent a generic type
+     * (iPhone HEIC often arrives as application/octet-stream).
+     */
+    private static function isImage(string $mime, ?string $filename): bool
+    {
+        $imageMimes = array_merge(...array_values(self::IMAGE_TYPES));
+        $fromName = strtolower(pathinfo((string) $filename, PATHINFO_EXTENSION));
+
+        return in_array($mime, $imageMimes, true)
+            || (array_key_exists($fromName, self::IMAGE_TYPES) && in_array($mime, self::GENERIC_MIMES, true));
     }
 
     public function extension(string $mime, ?string $filename = null): string

@@ -23,6 +23,7 @@ rev "Programador en cron" "{ [ \"\$(id -u)\" -eq 0 ] && crontab -l -u $APP || cr
 rev "Herramientas de PDF (poppler-utils)" "command -v pdftoppm && command -v pdfinfo"
 rev "Extensión gd de PHP (vista previa y fotos)" "/usr/bin/php$PHP_VER -m | grep -qi '^gd$'"
 rev "LibreOffice (Word, Excel, PowerPoint y Publisher a PDF)" "command -v soffice"
+rev "libheif (fotos HEIC de iPhone)" "command -v heif-convert"
 
 echo "Plataforma ($URL)"
 rev "Salud de Laravel (/up)" "curl -fsS -o /dev/null $URL/up"

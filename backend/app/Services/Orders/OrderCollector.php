@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderFile;
 use App\Services\Documents\DocumentConverter;
+use App\Services\Documents\ImageNormalizer;
 use App\Services\Documents\PdfTools;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\Client\RequestException;
@@ -25,7 +26,12 @@ use Illuminate\Support\Str;
  */
 class OrderCollector
 {
-    public function __construct(private WhatsAppClient $whatsApp, private PdfTools $pdfTools, private DocumentConverter $converter) {}
+    public function __construct(
+        private WhatsAppClient $whatsApp,
+        private PdfTools $pdfTools,
+        private DocumentConverter $converter,
+        private ImageNormalizer $images,
+    ) {}
 
     /**
      * Download a file the customer sent by WhatsApp and add it to their order.
@@ -58,6 +64,15 @@ class OrderCollector
             throw MediaRejected::damaged();
         }
 
+        // Photos are kept as JPEG or PNG (iPhone HEIC, WEBP and AVIF converted), with their size.
+        $mime = $info['mime'];
+        $size = ['width' => null, 'height' => null];
+        if ($kind === OrderFileKind::Image) {
+            $photo = $this->images->normalize($contents);
+            [$contents, $extension, $mime] = [$photo['contents'], $photo['extension'], $photo['mime']];
+            $size = ['width' => $photo['width'], 'height' => $photo['height']];
+        }
+
         // Word and the like print from their PDF; the original stays for the counter.
         $pdf = match ($kind) {
             OrderFileKind::Pdf => $contents,
@@ -66,7 +81,7 @@ class OrderCollector
         };
         [$pages, $areas] = $pdf !== null ? $this->analyse($pdf) : [1, null];
 
-        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $extension, $info, $contents, $pdf, $filename, $mediaId, $pages, $areas): OrderFile {
+        $file = DB::transaction(function () use ($business, $customer, $location, $kind, $extension, $mime, $size, $contents, $pdf, $filename, $mediaId, $pages, $areas): OrderFile {
             $order = Order::openFor($customer) ?? Order::create([
                 'business_id' => $business->id,
                 'location_id' => $location->id,
@@ -96,13 +111,14 @@ class OrderCollector
             return $order->files()->create([
                 'kind' => $kind,
                 'original_name' => $filename !== null ? mb_substr(basename($filename), 0, 255) : null,
-                'mime' => mb_substr($info['mime'], 0, 100),
+                'mime' => mb_substr($mime, 0, 100),
                 'size_bytes' => strlen($contents),
                 'path' => $path,
                 'pdf_path' => $pdfPath,
                 'wa_media_id' => $mediaId,
                 'pages' => $pages,
                 'page_color_areas' => $areas,
+                ...$size,
             ]);
         });
 
@@ -139,7 +155,7 @@ class OrderCollector
     {
         return match ($kind) {
             OrderFileKind::Pdf => str_starts_with($contents, '%PDF-'),
-            OrderFileKind::Image => in_array(@getimagesizefromstring($contents)[2] ?? null, [IMAGETYPE_JPEG, IMAGETYPE_PNG], true),
+            OrderFileKind::Image => ImageNormalizer::detect($contents) !== null,
             OrderFileKind::Document => DocumentConverter::looksLike($extension, $contents),
         };
     }

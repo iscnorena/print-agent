@@ -12,7 +12,12 @@ class MediaRejected extends RuntimeException
 {
     public static function unsupported(): self
     {
-        return new self('Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG o PNG).');
+        return new self('Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).');
+    }
+
+    public static function photoNotConverted(): self
+    {
+        return new self('No pude abrir esa foto. ¿Me la mandas como foto (no como documento) o en JPG?');
     }
 
     public static function notConverted(string $label): self
