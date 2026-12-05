@@ -86,11 +86,14 @@ it('lets the counter download the agent and shows which computers need the updat
     $this->withToken('pa_epson')->postJson(route('agent.heartbeat'), ['agent_version' => 'viejo'])->assertOk();
     expect($this->printer->fresh()->agent_version)->toBe('viejo');
     $this->actingAs($operator)->get(route('operator.print-jobs.index'))
-        ->assertSee('Descargar agente')
+        ->assertSee('Descargar versión nueva')
         ->assertSee('hay una versión nueva');
 
     $this->withToken('pa_epson')->postJson(route('agent.heartbeat'), ['agent_version' => (new AgentPackage)->version()])->assertOk();
-    $this->actingAs($operator)->get(route('operator.print-jobs.index'))->assertSee('al día');
+    $this->actingAs($operator)->get(route('operator.print-jobs.index'))
+        ->assertSee('al día')
+        ->assertSee('Descargar agente')
+        ->assertDontSee('Descargar versión nueva');
 
     $this->actingAs($operator)->get(route('operator.print-jobs.agent'))->assertOk()->assertDownload('agente-impresion.zip');
 });

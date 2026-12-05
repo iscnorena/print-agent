@@ -27,6 +27,13 @@
         .printer-alert { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; border: 2px solid currentColor; }
         .dialog-total { margin-right: auto; align-self: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .dialog-total small { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+        .agent-card.needs-update { border-color: #F3C77E; background: #FFF8EB; }
+        .agent-cta { animation: agent-call 1.6s ease-out 3; }
+        @keyframes agent-call {
+            0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+            100% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--accent) 0%, transparent); }
+        }
+        @media (prefers-reduced-motion: reduce) { .agent-cta { animation: none; } }
         .agent-status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
         .agent-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
         .agent-status.is-current .agent-dot { background: #1F9D55; }
@@ -166,9 +173,12 @@
                 </section>
 
                 @if ($agentVersion !== null)
-                    <section class="card stack" style="gap: 10px;" aria-labelledby="agent-title">
+                    @php
+                        $agentOutdated = $printers->contains(fn ($printer) => $printer->agent_version !== $agentVersion);
+                    @endphp
+                    <section class="card stack agent-card {{ $agentOutdated ? 'needs-update' : '' }}" style="gap: 10px;" aria-labelledby="agent-title">
                         <div class="stack" style="gap: 2px;">
-                            <h2 id="agent-title" style="font-size: 15px;">Programa de la impresora</h2>
+                            <h2 id="agent-title" style="font-size: 15px;">{{ $agentOutdated ? 'Hay una versión nueva del programa' : 'Programa de la impresora' }}</h2>
                             <p class="hint">El agente que corre en la computadora de la impresora.</p>
                         </div>
                         @foreach ($printers as $printer)
@@ -180,7 +190,14 @@
                                 <span><b>{{ $printer->name }}:</b> {{ $current ? 'al día' : 'hay una versión nueva' }}</span>
                             </p>
                         @endforeach
-                        <a class="btn btn-outline" href="{{ route('operator.print-jobs.agent') }}" download>Descargar agente</a>
+                        @if ($agentOutdated)
+                            <a class="btn agent-cta" href="{{ route('operator.print-jobs.agent') }}" download>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+                                Descargar versión nueva
+                            </a>
+                        @else
+                            <a class="btn btn-outline" href="{{ route('operator.print-jobs.agent') }}" download>Descargar agente</a>
+                        @endif
                         <p class="hint">La primera vez: descomprímelo encima de la carpeta del agente y abre <b>instalar.cmd</b>. Después, para actualizar basta con abrir <b>actualizar.cmd</b> en esa computadora.</p>
                     </section>
                 @endif
