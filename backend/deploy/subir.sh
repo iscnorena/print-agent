@@ -49,8 +49,15 @@ TEMP_WIN="$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')"
 PAQUETE="$(wslpath -u "$TEMP_WIN")/$APP-codigo.tar.gz"
 
 echo -e "\033[1;32m==> Empaquetando $APP: $VERSION ($RAMA)\033[0m"
-git -C "$RAIZ" archive --format=tar.gz -o "$PAQUETE" HEAD:backend -- . \
+TAR="${PAQUETE%.gz}"
+git -C "$RAIZ" archive --format=tar -o "$TAR" HEAD:backend -- . \
     ':(exclude)tests' ':(exclude).claude' ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' ':(exclude)boost.json'
+# El agente de impresión va en agent-package/: el mostrador lo ofrece para descargar y los
+# agentes se actualizan desde ahí.
+git -C "$RAIZ" archive --format=tar --prefix=agent-package/ -o "$TAR.agente" HEAD:agent -- . ':(exclude)tests'
+tar -Af "$TAR" "$TAR.agente"
+rm -f "$TAR.agente"
+gzip -f "$TAR"
 echo "    Paquete: $(du -h "$PAQUETE" | cut -f1)"
 
 if [ "$SOLO_PAQUETE" -eq 1 ]; then
@@ -70,6 +77,7 @@ rm -f "$PAQUETE"
 # Se extrae sin tocar .env, la base de datos ni storage del servidor.
 REMOTO="set -e
 mkdir -p $DESTINO
+rm -rf $DESTINO/agent-package
 tar -xzf /tmp/$APP-codigo.tar.gz -C $DESTINO
 rm /tmp/$APP-codigo.tar.gz
 cd $DESTINO

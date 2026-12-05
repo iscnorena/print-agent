@@ -17,6 +17,7 @@ use App\Models\Business;
 use App\Models\Order;
 use App\Models\Printer;
 use App\Models\PrintJob;
+use App\Services\Agent\AgentPackage;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Documents\UploadPreparer;
 use App\Services\Orders\OrderQuote;
@@ -33,6 +34,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -41,11 +43,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PrintJobController extends Controller
 {
-    public function index(Business $business, TelegramClient $telegram): View
+    public function index(Business $business, TelegramClient $telegram, AgentPackage $agent): View
     {
         return view('operator.print-jobs.index', [
             'printers' => $this->activePrinters($business),
             'telegramLink' => $telegram->enabled() ? $telegram->startLink($business->telegramLinkCode()) : null,
+            'agentVersion' => $agent->available() ? $agent->version() : null,
             'reprintReasons' => ReprintReason::cases(),
             ...$this->lists($business),
         ]);
@@ -139,6 +142,16 @@ class PrintJobController extends Controller
         return redirect()
             ->route('operator.print-jobs.index')
             ->with('status', "Folio #{$printJob->folio} enviado a {$printJob->printer->name}.".self::total($printJob).self::paperReminder($printJob->paper));
+    }
+
+    /**
+     * The print agent, to install or update it on the printer's computer.
+     */
+    public function agent(AgentPackage $agent): BinaryFileResponse
+    {
+        abort_unless($agent->available(), 404);
+
+        return response()->download($agent->zip(), 'agente-impresion.zip', ['Content-Type' => 'application/zip']);
     }
 
     /**

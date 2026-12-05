@@ -6,6 +6,7 @@ Usage:
     python agent.py --run          # poll the backend and print queued jobs
     python agent.py --setup        # interactive setup on a new computer (writes config.yaml and .env)
     python agent.py --check        # check printer, SumatraPDF, server and token
+    python agent.py --update       # install the newest version from the server (exit 10: already up to date)
 """
 from __future__ import annotations
 
@@ -66,6 +67,7 @@ def main() -> int:
     parser.add_argument("--run", action="store_true", help="poll the backend and print queued jobs")
     parser.add_argument("--setup", action="store_true", help="interactive setup: server, token, printer, paper")
     parser.add_argument("--check", action="store_true", help="check printer, SumatraPDF, server and token")
+    parser.add_argument("--update", action="store_true", help="install the newest version from the server")
     parser.add_argument("--copies", type=int, default=1)
     parser.add_argument("--color", action="store_true", help="print in color (default: black & white)")
     parser.add_argument("--duplex", choices=["simplex", "long", "short"], default="simplex")
@@ -90,6 +92,9 @@ def main() -> int:
 
     if args.check:
         return run_check(BASE_DIR, cfg)
+
+    if args.update:
+        return run_update(cfg)
 
     setup_logging(BASE_DIR / cfg.get("log_dir", "logs"))
 
@@ -130,6 +135,32 @@ def main() -> int:
         return 0
 
     parser.print_help()
+    return 0
+
+
+UP_TO_DATE = 10
+
+
+def run_update(cfg: dict) -> int:
+    """0: updated (restart the agent), 10: already the newest, 1: could not update."""
+    from api_client import ApiError, AuthError
+    from updater import UpdateError, update
+
+    if not cfg.get("api_base_url") or not cfg["agent_token"]:
+        print("Faltan el servidor o el token. Corre instalar.cmd primero.")
+        return 1
+    try:
+        version = update(ApiClient(cfg["api_base_url"], cfg["agent_token"], timeout=120), BASE_DIR)
+    except AuthError:
+        print("El servidor no aceptó el token de esta impresora. Revisa la configuración con instalar.cmd.")
+        return 1
+    except (ApiError, UpdateError, OSError) as e:
+        print(f"No se pudo actualizar: {e}")
+        return 1
+    if version is None:
+        print("Ya tienes la versión más nueva del agente.")
+        return UP_TO_DATE
+    print(f"Agente actualizado (versión {version}).")
     return 0
 
 
