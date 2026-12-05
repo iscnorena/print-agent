@@ -16,6 +16,9 @@ use Symfony\Component\Process\Exception\RuntimeException as ProcessFailed;
  */
 class PdfTools
 {
+    /** A pixel lighter than this in every channel is bare paper. */
+    private const PAPER_WHITE = 235;
+
     /**
      * @throws MediaRejected when the PDF is damaged or asks for a password
      */
@@ -109,7 +112,12 @@ class PdfTools
     }
 
     /**
-     * Share of pixels of a binary PPM (P6) image whose channels differ enough to be color.
+     * How much of a page is in color, for pricing. Below documents.min_color_area of
+     * vivid color it is a black and white page, and the share of vivid pixels says so.
+     * A page with color counts every inked pixel, as a photo's whites, grays and
+     * shadows also take ink: a sheet of photos is charged as full.
+     *
+     * The image is a binary PPM (P6).
      */
     public static function colorShare(string $ppm): float
     {
@@ -126,6 +134,7 @@ class PdfTools
         $offset = strlen($header[0]);
         $end = min(strlen($ppm), $offset + $pixels * 3);
         $colored = 0;
+        $inked = 0;
 
         for ($i = $offset; $i + 2 < $end; $i += 3) {
             $r = ord($ppm[$i]);
@@ -135,9 +144,14 @@ class PdfTools
             if (max($r, $g, $b) - min($r, $g, $b) > $threshold) {
                 $colored++;
             }
+            if (min($r, $g, $b) < self::PAPER_WHITE) {
+                $inked++;
+            }
         }
 
-        return round($colored / $pixels, 4);
+        $share = $colored / $pixels < config('documents.min_color_area') ? $colored : max($colored, $inked);
+
+        return round($share / $pixels, 4);
     }
 
     /**

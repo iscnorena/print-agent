@@ -72,7 +72,8 @@
             data-color="{{ $job->color ? 1 : 0 }}"
             data-duplex="{{ $job->duplex->value }}"
             data-can-duplex="{{ ($job->printer ?? $job->location->defaultPrinter())?->supports_duplex ? 1 : 0 }}"
-            data-pages="{{ $job->page_range }}">
+            data-pages="{{ $job->page_range }}"
+            data-areas="{{ json_encode($job->page_color_areas) }}">
             @include('partials.printer-icon')
             Imprimir
         </button>

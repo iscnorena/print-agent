@@ -37,7 +37,7 @@ beforeEach(function () {
  *
  * @param  list<float>|null  $pdfColor  color share per page of one PDF, or none
  */
-function orderWithFiles(int $grayPhotos = 0, ?array $pdfColor = [1, 0.5, 0]): Order
+function orderWithFiles(int $grayPhotos = 0, ?array $pdfColor = [1, 0.3, 0]): Order
 {
     $order = Order::factory()->create([
         'business_id' => test()->business->id,
