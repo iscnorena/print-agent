@@ -131,18 +131,24 @@ class PrintJob extends Model
 
     /**
      * What it costs with its current options at the business's rates, or null
-     * when its pages were never measured.
+     * when its pages were never measured. An oficio file is priced on oficio paper
+     * until it prints, unless the paper is given; then on the paper it used.
      */
-    public function quote(): ?float
+    public function quote(?Paper $paper = null): ?float
     {
         if ($this->page_color_areas === null) {
             return null;
         }
 
+        $paper ??= $this->paper === Paper::Oficio || in_array($this->status, [null, PrintJobStatus::Received, PrintJobStatus::Processing, PrintJobStatus::Quoted, PrintJobStatus::Confirmed, PrintJobStatus::Ready], true)
+            ? Paper::Oficio
+            : Paper::Letter;
+        $oficio = $this->page_size === PaperSize::Oficio && $paper === Paper::Oficio;
+
         $business = $this->location->business;
         $perCopy = 0.0;
         foreach (self::pagesInRange($this->page_range, count($this->page_color_areas)) as $page) {
-            $perCopy += $business->pagePrice(PageClass::of((float) $this->page_color_areas[$page - 1], (bool) $this->color));
+            $perCopy += $business->pagePrice(PageClass::of((float) $this->page_color_areas[$page - 1], (bool) $this->color), $oficio);
         }
 
         return round($perCopy * max(1, (int) $this->copies), 2);

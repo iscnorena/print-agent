@@ -218,6 +218,18 @@ class Order extends Model
     }
 
     /**
+     * What printing it on letter instead of oficio paper takes off the total.
+     */
+    public function oficioSurcharge(): float
+    {
+        if (! $this->isAllOficio()) {
+            return 0.0;
+        }
+
+        return round($this->files->sum(fn (OrderFile $file): int => max(1, (int) $file->pages)) * max(1, (int) $this->copies) * (float) $this->business->price_oficio_extra, 2);
+    }
+
+    /**
      * Whether some of its jobs go (or went) on oficio paper.
      */
     public function printsOnOficio(): bool

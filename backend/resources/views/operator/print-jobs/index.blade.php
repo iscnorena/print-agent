@@ -331,6 +331,7 @@
             'gray' => $business->pagePrice(\App\Enums\PageClass::Gray),
             'half' => $business->pagePrice(\App\Enums\PageClass::ColorHalf),
             'full' => $business->pagePrice(\App\Enums\PageClass::ColorFull),
+            'oficioExtra' => (float) $business->price_oficio_extra,
             'minColor' => (float) config('documents.min_color_area'),
             'halfArea' => (float) config('documents.half_page_area'),
         ];
@@ -411,7 +412,8 @@
                 const color = queueForm.querySelector('input[name=color]:checked')?.value === '1';
                 const copies = Math.max(1, parseInt(document.getElementById('queue-copies').value, 10) || 1);
                 const pages = pagesInRange(document.getElementById('queue-pages').value, queueAreas.length);
-                const amount = Math.round(pages.reduce((sum, page) => sum + pagePrice(queueAreas[page - 1], color), 0) * copies * 100) / 100;
+                const extra = queueForm.querySelector('input[name=paper]:checked')?.value === 'oficio' ? PRICING.oficioExtra : 0;
+                const amount = Math.round(pages.reduce((sum, page) => sum + pagePrice(queueAreas[page - 1], color) + extra, 0) * copies * 100) / 100;
                 total.innerHTML = '<small>Total</small>' + (pages.length ? money(amount) : '—');
             };
 
@@ -461,8 +463,24 @@
                 const amount = document.getElementById('charge-amount');
                 amount.value = Number(data.total) % 1 === 0 ? String(Number(data.total)) : data.total;
                 setPaper(chargeForm, data.oficio);
+                chargeExtra = Number(data.oficioExtra || 0);
+                chargeOnOficio = chargePaperIsOficio();
                 chargeDialog.showModal();
                 amount.select();
+            });
+
+            // The order is priced on oficio paper: on letter it costs less.
+            let chargeExtra = 0;
+            let chargeOnOficio = false;
+            const chargePaperIsOficio = () => chargeForm.querySelector('input[name=paper]:checked')?.value === 'oficio';
+            chargeForm.addEventListener('change', (event) => {
+                if (event.target.name !== 'paper' || !chargeExtra) return;
+                const onOficio = chargePaperIsOficio();
+                if (onOficio === chargeOnOficio) return;
+                const amount = document.getElementById('charge-amount');
+                const value = Math.max(0, Math.round(((Number(amount.value) || 0) + (onOficio ? chargeExtra : -chargeExtra)) * 100) / 100);
+                amount.value = Number.isInteger(value) ? String(value) : value.toFixed(2);
+                chargeOnOficio = onOficio;
             });
 
             // "Reimprimir" on a printed WhatsApp order: ask why.

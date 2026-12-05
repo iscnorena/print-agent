@@ -132,7 +132,7 @@ class PrintJobController extends Controller
 
         $request->checkPageRange($request->printOptions()['page_range'], $printJob->total_pages);
         $printJob->fill([...$request->printOptions(), 'paper' => $request->paper()]);
-        $printJob->price = $printJob->quote() ?? $printJob->price;
+        $printJob->price = $printJob->quote($request->paper()) ?? $printJob->price;
         $printJob->save();
         $service->queue($printJob);
 

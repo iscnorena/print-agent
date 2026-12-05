@@ -29,7 +29,8 @@
                 data-options="{{ $order->optionsSummary() }}"
                 data-paper="{{ $order->paper_note }}"
                 data-oficio="{{ ! $order->hasOficio() ? '' : (! $order->isAllOficio() ? 'mixed' : ($order->location->defaultPrinter()?->supportsOficio() ? 'choose' : 'old-agent')) }}"
-                data-total="{{ number_format($order->amountToCharge(), 2, '.', '') }}">
+                data-total="{{ number_format($order->amountToCharge(), 2, '.', '') }}"
+                data-oficio-extra="{{ $order->oficioSurcharge() }}">
                 @include('partials.printer-icon')
                 Cobrar e imprimir
             </button>
