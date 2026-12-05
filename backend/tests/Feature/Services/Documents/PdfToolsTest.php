@@ -52,9 +52,22 @@ it('renders a page as JPEG, in gray when asked', function () {
         ->and($pixel($gray)['green'])->toBe($pixel($gray)['blue']);
 });
 
-it('counts colored pixels in a raw PPM image', function () {
-    // 2 pixels: pure red and mid gray.
-    $ppm = "P6\n2 1\n255\n".chr(255).chr(0).chr(0).chr(128).chr(128).chr(128);
+/**
+ * A raw PPM image, one pixel per [r, g, b].
+ *
+ * @param  list<array{int, int, int}>  $pixels
+ */
+function ppm(array $pixels): string
+{
+    return 'P6 '.count($pixels)." 1 255\n".implode('', array_map(fn (array $rgb): string => implode('', array_map(chr(...), $rgb)), $pixels));
+}
 
-    expect(PdfTools::colorShare($ppm))->toBe(0.5);
-});
+it('measures how much of a page takes ink, once it has color', function (array $pixels, float $share) {
+    expect(PdfTools::colorShare(ppm($pixels)))->toBe($share);
+})->with([
+    // A photo: its red, its gray and its shadow all take ink; only bare paper does not.
+    'photo' => [[[255, 0, 0], [128, 128, 128], [20, 20, 20], [255, 255, 255]], 0.75],
+    // Black text with no color is a black and white page, however much ink it has.
+    'black text' => [[[0, 0, 0], [0, 0, 0], [255, 255, 255], [255, 255, 255]], 0.0],
+    'light gray paper is paper' => [[[255, 0, 0], [240, 240, 240]], 0.5],
+]);

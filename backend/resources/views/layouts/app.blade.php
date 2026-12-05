@@ -91,7 +91,7 @@
         .segmented label { position: relative; cursor: pointer; }
         .segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
         .segmented span { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 8px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--ink-2); text-align: center; }
-        .segmented input:checked + span { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(20, 24, 33, .12); }
+        .segmented input:checked + span { background: var(--accent); color: #FFFFFF; font-weight: 700; box-shadow: 0 1px 3px rgba(20, 24, 33, .25); }
         .segmented input:focus-visible + span { outline: 3px solid var(--accent-line); }
         .segmented input:disabled + span { opacity: .45; cursor: not-allowed; }
 

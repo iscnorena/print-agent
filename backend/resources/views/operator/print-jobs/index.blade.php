@@ -24,6 +24,8 @@
         .search:focus-within { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .search input { flex-grow: 1; min-width: 0; border: 0; font: inherit; font-size: 15px; color: var(--ink); background: transparent; outline: none; }
         .count { font-size: 14px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }
+        .dialog-total { margin-right: auto; align-self: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .dialog-total small { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
         .qr-box { display: flex; justify-content: center; padding: 12px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 16px; }
         .qr-box img { width: 240px; height: 240px; }
         @media print {
@@ -201,6 +203,7 @@
                 </div>
             </div>
             <div class="dialog-foot">
+                <span class="dialog-total" id="queue-total" hidden></span>
                 <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
                 <button type="submit" class="btn">@include('partials.printer-icon') Imprimir</button>
             </div>
@@ -295,6 +298,15 @@
 @endsection
 
 @push('scripts')
+    @php
+        $pricing = [
+            'gray' => $business->pagePrice(\App\Enums\PageClass::Gray),
+            'half' => $business->pagePrice(\App\Enums\PageClass::ColorHalf),
+            'full' => $business->pagePrice(\App\Enums\PageClass::ColorFull),
+            'minColor' => (float) config('documents.min_color_area'),
+            'halfArea' => (float) config('documents.half_page_area'),
+        ];
+    @endphp
     @include('partials.form-scripts')
     <script>
         (() => {
@@ -348,6 +360,33 @@
                 radio.addEventListener('change', () => showOficioAlert(radio.form, radio.value === 'oficio'));
             });
 
+            // The total as the operator changes copies, ink or pages: same rules as the server
+            // (PageClass and PrintJob::pagesInRange).
+            const PRICING = @json($pricing);
+            const pagesInRange = (range, total) => {
+                if (!range.trim()) return [...Array(total).keys()].map((i) => i + 1);
+                const pages = new Set();
+                for (const part of range.replace(/\s+/g, '').split(',')) {
+                    const ends = part.split('-').map(Number);
+                    if (ends.some(Number.isNaN)) return [];
+                    for (let page = Math.max(1, Math.min(...ends)); page <= Math.min(total, Math.max(...ends)); page++) pages.add(page);
+                }
+                return [...pages];
+            };
+            const pagePrice = (area, color) => !color || area < PRICING.minColor ? PRICING.gray : (area <= PRICING.halfArea ? PRICING.half : PRICING.full);
+            const money = (amount) => '$' + (Number.isInteger(amount) ? amount : amount.toFixed(2));
+            let queueAreas = null;
+            const showQueueTotal = () => {
+                const total = document.getElementById('queue-total');
+                total.hidden = !queueAreas;
+                if (!queueAreas) return;
+                const color = queueForm.querySelector('input[name=color]:checked')?.value === '1';
+                const copies = Math.max(1, parseInt(document.getElementById('queue-copies').value, 10) || 1);
+                const pages = pagesInRange(document.getElementById('queue-pages').value, queueAreas.length);
+                const amount = Math.round(pages.reduce((sum, page) => sum + pagePrice(queueAreas[page - 1], color), 0) * copies * 100) / 100;
+                total.innerHTML = '<small>Total</small>' + (pages.length ? money(amount) : '—');
+            };
+
             // "Imprimir" on a customer's job: confirm or adjust their options first.
             const ready = document.getElementById('ready');
             const queueDialog = document.getElementById('queue-dialog');
@@ -369,8 +408,12 @@
                 queueForm.querySelector(`input[name=duplex][value=${duplex}]`).checked = true;
                 queueForm.querySelector(`input[name=color][value="${data.color}"]`).checked = true;
                 setPaper(queueForm, data.oficio);
+                queueAreas = data.areas && data.areas !== 'null' ? JSON.parse(data.areas) : null;
+                showQueueTotal();
                 queueDialog.showModal();
             });
+
+            ['input', 'change', 'click'].forEach((type) => queueForm.addEventListener(type, () => setTimeout(showQueueTotal)));
 
             // "Cobrar e imprimir" on a WhatsApp order: confirm or adjust the total.
             const chargeDialog = document.getElementById('charge-dialog');
