@@ -36,7 +36,7 @@ class OrderSubmission
                     $class = PageClass::of($area, (bool) $order->color);
                     $inColor = (int) $class->printsInColor();
                     $pages[$inColor][] = $index + 1;
-                    $amounts[$inColor] += $this->pricer->price($order, $class);
+                    $amounts[$inColor] += $this->pricer->price($order, $class, $printable);
                 }
 
                 foreach ([1, 0] as $inColor) {

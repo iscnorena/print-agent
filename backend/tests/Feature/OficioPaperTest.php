@@ -2,6 +2,7 @@
 
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
+use App\Enums\PageClass;
 use App\Enums\Paper;
 use App\Enums\PaperSize;
 use App\Enums\PrinterStatus;
@@ -15,6 +16,7 @@ use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
 use App\Services\Bot\OrderConversation;
+use App\Services\Orders\OrderPricer;
 use App\Services\Orders\OrderQuote;
 use App\Services\PrintJobService;
 use Illuminate\Support\Facades\Storage;
@@ -69,7 +71,7 @@ it('learns from the agent which papers it can switch to', function () {
 it('tells the customer they choose the paper when they pick it up', function () {
     $this->followingRedirects()
         ->post(route('customer.uploads.store'), ['files' => [uploadOf(pdfOfSizes([[215.9, 340]]), 'contrato.pdf')], 'phone' => '7441234521', 'copies' => 1, 'duplex' => 'simplex'])
-        ->assertSee('Tu archivo es tamaño oficio. Al recogerlo eliges')
+        ->assertSee('Tu archivo es tamaño oficio: el precio es en papel oficio')
         ->assertSee('archivo tamaño oficio');
     expect(PrintJob::sole())->page_size->toBe(PaperSize::Oficio)->paper->toBe(Paper::Letter);
 
@@ -157,4 +159,34 @@ it('asks for oficio paper again before reprinting', function () {
     Printer::factory()->create(['location_id' => $this->location->id]);
     $this->post(route('operator.print-jobs.reprint', $job), ['reason' => 'jam', 'paper_loaded' => '1']);
     expect(PrintJob::where('reprint_of_id', $job->id)->latest('id')->first()->paper)->toBe(Paper::Letter);
+});
+
+it('charges a side on oficio paper one peso more than on letter', function () {
+    $this->business->update(['price_bw' => 1, 'price_color_half' => 5, 'price_color_full' => 7, 'price_oficio_extra' => 1]);
+    $job = ($this->oficio)();
+    $job->update(['page_color_areas' => [0.0], 'copies' => 2]);
+
+    // Waiting at the counter it is priced on oficio paper: $2 a side.
+    expect($job->fresh()->quote())->toBe(4.0);
+
+    // Printed on letter it is a letter page again.
+    ($this->queueIt)($job, ['paper' => 'letter', 'copies' => 2]);
+    expect((float) $job->fresh()->price)->toBe(2.0)->and($job->fresh()->paper)->toBe(Paper::Letter);
+
+    // Color sides: $6 up to half a page, $8 above.
+    expect($this->business->pagePrice(PageClass::ColorHalf, true))->toBe(6.0)
+        ->and($this->business->pagePrice(PageClass::ColorFull, true))->toBe(8.0);
+});
+
+it('prices an all-oficio order on oficio paper, and a mixed one on letter', function () {
+    $this->business->update(['price_bw' => 1, 'price_oficio_extra' => 1]);
+    $pricer = app(OrderPricer::class);
+
+    $oficio = orderOfSizes([PaperSize::Oficio, PaperSize::Oficio]);
+    expect($pricer->quote($oficio)->total())->toBe(4.0)
+        ->and($oficio->oficioSurcharge())->toBe(2.0);
+
+    $mixed = orderOfSizes([PaperSize::Oficio, null]);
+    expect($pricer->quote($mixed)->total())->toBe(2.0)
+        ->and($mixed->oficioSurcharge())->toBe(0.0);
 });

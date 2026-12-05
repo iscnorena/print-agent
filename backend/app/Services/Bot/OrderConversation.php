@@ -325,7 +325,7 @@ class OrderConversation
             : '';
 
         $oficio = $order->hasOficio()
-            ? "\n\nMandaste un archivo tamaño oficio. Al recogerlo eliges: en papel oficio o, más chico, en hoja carta."
+            ? "\n\nMandaste un archivo tamaño oficio: el precio es en papel oficio. Al recogerlo eliges: en papel oficio o, más chico y más barato, en hoja carta."
             : '';
 
         return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.$oficio.self::blurryWarning($order);

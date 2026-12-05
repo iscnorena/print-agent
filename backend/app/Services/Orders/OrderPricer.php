@@ -4,6 +4,7 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderFileKind;
 use App\Enums\PageClass;
+use App\Enums\PaperSize;
 use App\Models\Order;
 use App\Models\OrderFile;
 use App\Services\Documents\ImageSheetComposer;
@@ -73,11 +74,12 @@ class OrderPricer
     }
 
     /**
-     * The business's price for one printed side of a class.
+     * The business's price for one printed side of a class. An oficio file goes on
+     * oficio paper when the whole order is oficio; mixed with others, on letter.
      */
-    public function price(Order $order, PageClass $class): float
+    public function price(Order $order, PageClass $class, ?Printable $printable = null): float
     {
-        return $order->business->pagePrice($class);
+        return $order->business->pagePrice($class, $printable?->pageSize === PaperSize::Oficio && $order->isAllOficio());
     }
 
     /**
@@ -91,7 +93,7 @@ class OrderPricer
         $sides = 0;
         foreach ($this->printables($order) as $printable) {
             $counts = array_count_values(array_map(fn (float $area): string => PageClass::of($area, $color)->value, $printable->areas));
-            $amount = array_sum(array_map(fn (string $class, int $count): float => $this->price($order, PageClass::from($class)) * $count, array_keys($counts), $counts));
+            $amount = array_sum(array_map(fn (string $class, int $count): float => $this->price($order, PageClass::from($class), $printable) * $count, array_keys($counts), $counts));
 
             $lines[] = new QuoteLine($printable->name, $printable->pages(), $counts, $amount);
             $sides += $printable->pages();

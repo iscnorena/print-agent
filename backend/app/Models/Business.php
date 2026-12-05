@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'alert_hours'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'alert_hours'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -104,15 +104,17 @@ class Business extends Model
     }
 
     /**
-     * The price for one printed side of a class.
+     * The price for one printed side of a class, on letter or on oficio paper.
      */
-    public function pagePrice(PageClass $class): float
+    public function pagePrice(PageClass $class, bool $oficio = false): float
     {
-        return (float) match ($class) {
+        $price = (float) match ($class) {
             PageClass::Gray => $this->price_bw,
             PageClass::ColorHalf => $this->price_color_half,
             PageClass::ColorFull => $this->price_color_full,
         };
+
+        return $oficio ? $price + (float) $this->price_oficio_extra : $price;
     }
 
     /**
@@ -282,6 +284,7 @@ class Business extends Model
             'price_bw' => 'decimal:2',
             'price_color_half' => 'decimal:2',
             'price_color_full' => 'decimal:2',
+            'price_oficio_extra' => 'decimal:2',
             'file_retention_days' => 'integer',
             'telegram_chat_ids' => 'array',
         ];
