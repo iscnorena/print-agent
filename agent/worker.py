@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from api_client import ApiClient, ApiError, AuthError, ConflictError, NotFoundError
+from printer_status import printer_status
 from printing import PrintError, PrintOptions, print_pdf
 from state import JobState
 
@@ -20,7 +21,8 @@ class Worker:
                  sumatra_path: str | None = None, paper: str = "letter",
                  poll_interval: float = 5, heartbeat_interval: float = 60,
                  print_fn: Callable = print_pdf, sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic,
+                 status_fn: Callable[[str], dict] = printer_status):
         self.client = client
         self.state = state
         self.printer_name = printer_name
@@ -32,6 +34,7 @@ class Worker:
         self.print_fn = print_fn
         self.sleep = sleep
         self.clock = clock
+        self.status_fn = status_fn
         self._last_heartbeat: float | None = None
 
     def run_forever(self) -> None:
@@ -128,7 +131,7 @@ class Worker:
     def _heartbeat_if_due(self) -> None:
         now = self.clock()
         if self._last_heartbeat is None or now - self._last_heartbeat >= self.heartbeat_interval:
-            self.client.heartbeat()
+            self.client.heartbeat(self.status_fn(self.printer_name))
             self._last_heartbeat = now
 
     def _fail_without_printing(self, job_id: int, key: str, reason: str) -> None:

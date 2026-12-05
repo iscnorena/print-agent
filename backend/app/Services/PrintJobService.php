@@ -12,6 +12,7 @@ use App\Enums\PrintMode;
 use App\Enums\ReprintReason;
 use App\Exceptions\InvalidStatusTransition;
 use App\Jobs\NotifyOrderPrinted;
+use App\Jobs\NotifyPrintFailed;
 use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Order;
@@ -67,6 +68,9 @@ class PrintJobService
             // The customer hears "it's ready" once the order's last job is printed.
             if ($to === PrintJobStatus::Printed && $locked->order_id !== null) {
                 NotifyOrderPrinted::dispatch($locked->order_id)->afterCommit();
+            }
+            if ($to === PrintJobStatus::Failed) {
+                NotifyPrintFailed::dispatch($locked->id)->afterCommit();
             }
 
             return $job->setRawAttributes($locked->getAttributes(), true);

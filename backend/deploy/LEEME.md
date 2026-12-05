@@ -110,6 +110,20 @@ Por cada papelería:
 
 Mientras un negocio no tenga ese identificador, el bot ignora los mensajes de ese número.
 
+## Avisos de impresoras por Telegram
+
+Un solo bot para todas las papelerías. Una vez:
+
+1. En Telegram, abre **@BotFather**, escribe `/newbot` y elige un nombre y un usuario que
+   termine en `bot` (por ejemplo `AvisosImpresionesBot`). Te da un token.
+2. En el servidor (`sudo -iu impresiones`), edita `/var/www/impresiones/.env` y pon:
+   `TELEGRAM_BOT_TOKEN=<token>` y `TELEGRAM_BOT_USERNAME=<usuario sin @>`.
+3. `cd /var/www/impresiones && php artisan config:cache`.
+
+Después, en el mostrador de cada papelería, "Conectar mi Telegram" lo abre en el celular:
+se toca **Iniciar** y en un minuto queda conectado. Se avisa solo de 9:00 a 18:00
+(columna `alert_hours` del negocio).
+
 ## Actualizaciones
 
 Cada vez que cambiemos algo y esté en `main`, desde WSL:

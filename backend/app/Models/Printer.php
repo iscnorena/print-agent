@@ -97,6 +97,7 @@ class Printer extends Model
             'papers' => 'array',
             'status' => PrinterStatus::class,
             'last_seen_at' => 'datetime',
+            'problem_since' => 'datetime',
         ];
     }
 }
