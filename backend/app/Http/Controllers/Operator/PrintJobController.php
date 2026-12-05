@@ -15,7 +15,9 @@ use App\Http\Requests\Operator\ReprintOrderRequest;
 use App\Http\Requests\Operator\StorePrintJobRequest;
 use App\Models\Business;
 use App\Models\Order;
+use App\Models\Printer;
 use App\Models\PrintJob;
+use App\Services\Alerts\TelegramClient;
 use App\Services\Documents\UploadPreparer;
 use App\Services\Orders\OrderQuote;
 use App\Services\PrintJobService;
@@ -39,10 +41,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PrintJobController extends Controller
 {
-    public function index(Business $business): View
+    public function index(Business $business, TelegramClient $telegram): View
     {
         return view('operator.print-jobs.index', [
-            'printers' => $business->printers()->where('printers.status', PrinterStatus::Active)->orderBy('printers.name')->get(),
+            'printers' => $this->activePrinters($business),
+            'telegramLink' => $telegram->enabled() ? $telegram->startLink($business->telegramLinkCode()) : null,
             'reprintReasons' => ReprintReason::cases(),
             ...$this->lists($business),
         ]);
@@ -56,6 +59,7 @@ class PrintJobController extends Controller
         $lists = $this->lists($business);
 
         return response()->json([
+            'alerts' => view('operator.print-jobs._alerts', ['printers' => $this->activePrinters($business)])->render(),
             'ready' => view('operator.print-jobs._ready', $lists)->render(),
             'recent' => view('operator.print-jobs._recent', $lists)->render(),
         ]);
@@ -193,6 +197,24 @@ class PrintJobController extends Controller
         }
 
         return $disk->download($path, $original ? $printJob->original_name : $printJob->pdfName());
+    }
+
+    /**
+     * Stop every phone of this business from getting printer alerts.
+     */
+    public function telegramOff(Business $business): RedirectResponse
+    {
+        $business->update(['telegram_chat_ids' => null, 'telegram_link_code' => null]);
+
+        return redirect()->route('operator.print-jobs.index')->with('status', 'Ya no se mandan avisos por Telegram. El enlace anterior dejó de servir.');
+    }
+
+    /**
+     * @return Collection<int, Printer>
+     */
+    private function activePrinters(Business $business): Collection
+    {
+        return $business->printers()->where('printers.status', PrinterStatus::Active)->orderBy('printers.name')->get();
     }
 
     /**

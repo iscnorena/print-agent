@@ -28,8 +28,9 @@ class FakeClient:
         self.conflict_on = set()  # statuses answered with 409
         self.missing_file = False
 
-    def heartbeat(self):
+    def heartbeat(self, printer=None):
         self.heartbeats += 1
+        self.printer_states = getattr(self, "printer_states", []) + [printer]
 
     def next_job(self):
         return self.jobs.pop(0) if self.jobs else None
@@ -68,7 +69,7 @@ def make_worker(tmp_path):
     def _make(client, printer=None, clock=lambda: 0.0):
         return Worker(client=client, state=JobState(tmp_path / "state.json"), printer_name="Brother",
                       download_dir=tmp_path / "downloads", print_fn=printer or FakePrinter(),
-                      sleep=lambda s: None, clock=clock)
+                      sleep=lambda s: None, clock=clock, status_fn=lambda name: {"state": "ok", "detail": None})
     return _make
 
 
@@ -216,3 +217,11 @@ def test_oficio_jobs_switch_paper_and_the_rest_use_the_configured_one(make_worke
     for _ in range(3):
         worker.tick()
     assert [opts.paper for _, opts in printer.calls] == ["oficio", "letter", "letter"]
+
+
+def test_heartbeat_carries_the_printer_state(tmp_path):
+    client = FakeClient()
+    worker = Worker(client=client, state=JobState(tmp_path / "s.json"), printer_name="Epson", download_dir=tmp_path,
+                    sleep=lambda s: None, clock=lambda: 0.0, status_fn=lambda name: {"state": "no_paper", "detail": f"{name} sin papel"})
+    worker.tick()
+    assert client.printer_states == [{"state": "no_paper", "detail": "Epson sin papel"}]

@@ -53,9 +53,13 @@ class ApiClient:
             raise ApiError(f"{method} {path}: HTTP {resp.status_code}")
         return resp
 
-    def heartbeat(self) -> None:
-        # Tells the backend this agent can switch paper per job, so the counter offers oficio.
-        self._request("POST", "heartbeat", json={"papers": ["letter", "oficio"]})
+    def heartbeat(self, printer: dict | None = None) -> None:
+        # The papers tell the backend this agent can switch paper per job, so the counter
+        # offers oficio; the printer's state lets it warn the shop.
+        body = {"papers": ["letter", "oficio"]}
+        if printer:
+            body.update(printer_state=printer.get("state"), printer_detail=printer.get("detail"))
+        self._request("POST", "heartbeat", json=body)
 
     def next_job(self) -> dict | None:
         resp = self._request("GET", "jobs/next")

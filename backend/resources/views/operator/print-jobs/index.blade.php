@@ -24,6 +24,7 @@
         .search:focus-within { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .search input { flex-grow: 1; min-width: 0; border: 0; font: inherit; font-size: 15px; color: var(--ink); background: transparent; outline: none; }
         .count { font-size: 14px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }
+        .printer-alert { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; border: 2px solid currentColor; }
         .dialog-total { margin-right: auto; align-self: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .dialog-total small { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
         .qr-box { display: flex; justify-content: center; padding: 12px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 16px; }
@@ -49,6 +50,10 @@
         @if ($errors->default->any())
             <div class="alert alert-error" role="alert">Revisa el formulario de "Imprimir ahora".</div>
         @endif
+
+        <div id="printer-alerts" class="stack" style="gap: 10px;" aria-live="assertive">
+            @include('operator.print-jobs._alerts')
+        </div>
 
         <div class="split">
             <section class="split-main stack" style="gap: 14px;" aria-labelledby="ready-title">
@@ -130,6 +135,29 @@
 
                             <button type="submit" class="btn btn-dark">Imprimir</button>
                         </form>
+                    @endif
+                </section>
+
+                <section class="card stack" style="gap: 10px;" aria-labelledby="phone-alerts-title">
+                    <div class="stack" style="gap: 2px;">
+                        <h2 id="phone-alerts-title" style="font-size: 15px;">Avisos en tu celular</h2>
+                        <p class="hint">Por Telegram, si una impresora deja de funcionar y cuando vuelve ({{ $business->alertHoursText() }}).</p>
+                    </div>
+                    @if ($telegramLink === null)
+                        <p class="hint">Falta configurar el bot de Telegram en el servidor.</p>
+                    @else
+                        @php
+                            $chats = count($business->telegram_chat_ids ?? []);
+                        @endphp
+                        <p style="font-size: 14px; font-weight: 600;">{{ $chats === 0 ? 'Nadie recibe avisos todavía.' : ($chats === 1 ? '1 celular recibe los avisos.' : "{$chats} celulares reciben los avisos.") }}</p>
+                        <a class="btn btn-outline" href="{{ $telegramLink }}" target="_blank" rel="noopener">Conectar mi Telegram</a>
+                        <p class="hint">Ábrelo en el celular y toca <b>Iniciar</b>. Queda listo en un minuto. Cada persona que lo abra recibe los avisos.</p>
+                        @if ($chats > 0)
+                            <form method="POST" action="{{ route('operator.print-jobs.telegram-off') }}" onsubmit="return confirm('¿Dejar de mandar avisos a todos los celulares?')">
+                                @csrf
+                                <button type="submit" class="link-btn" style="padding: 0;">Quitar los avisos de todos</button>
+                            </form>
+                        @endif
                     @endif
                 </section>
 
@@ -476,6 +504,33 @@
             };
             search.addEventListener('input', applySearch);
 
+            // A printer that stops working shows a red banner and beeps once.
+            const alerts = document.getElementById('printer-alerts');
+            const alertKeys = () => new Set([...alerts.querySelectorAll('[data-alert-key]')].map((el) => el.dataset.alertKey));
+            let shownAlerts = alertKeys();
+            const beep = () => {
+                try {
+                    const audio = new (window.AudioContext || window.webkitAudioContext)();
+                    [0, 0.35, 0.7].forEach((start) => {
+                        const tone = audio.createOscillator();
+                        const gain = audio.createGain();
+                        tone.frequency.value = 880;
+                        gain.gain.value = 0.2;
+                        tone.connect(gain).connect(audio.destination);
+                        tone.start(audio.currentTime + start);
+                        tone.stop(audio.currentTime + start + 0.2);
+                    });
+                } catch (_) {
+                    // No sound before the first click on the page: the banner is still there.
+                }
+            };
+            const showAlerts = (html) => {
+                alerts.innerHTML = html;
+                const keys = alertKeys();
+                if ([...keys].some((key) => !shownAlerts.has(key))) beep();
+                shownAlerts = keys;
+            };
+
             // Refresh both lists so new customer jobs and status changes show up live.
             const recent = document.getElementById('recent');
             setInterval(async () => {
@@ -486,6 +541,7 @@
                     if (response.redirected || response.status === 401) return location.reload();
                     if (!response.ok) return;
                     const html = await response.json();
+                    showAlerts(html.alerts);
                     ready.innerHTML = html.ready;
                     recent.innerHTML = html.recent;
                     applySearch();

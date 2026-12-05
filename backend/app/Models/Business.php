@@ -3,19 +3,21 @@
 namespace App\Models;
 
 use App\Enums\PageClass;
+use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'watermark_text', 'file_retention_days'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'alert_hours'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -66,6 +68,39 @@ class Business extends Model
     public function watermarkText(): string
     {
         return filled($this->watermark_text) ? $this->watermark_text : $this->name;
+    }
+
+    /**
+     * Whether phones may be told about printers now: within alert_hours ("09:00-18:00", the shop's hours),
+     * in the business's timezone.
+     */
+    public function alertsOpen(?CarbonInterface $at = null): bool
+    {
+        [$from, $to] = array_pad(explode('-', (string) $this->alert_hours), 2, '');
+        $time = ($at ?? now())->copy()->timezone(config('printing.display_timezone'))->format('H:i');
+
+        return preg_match('/^\d{2}:\d{2}$/', $from) !== 1 || preg_match('/^\d{2}:\d{2}$/', $to) !== 1
+            || ($from <= $to ? $time >= $from && $time < $to : $time >= $from || $time < $to);
+    }
+
+    /**
+     * "9:00 a 18:00", for messages.
+     */
+    public function alertHoursText(): string
+    {
+        return implode(' a ', array_map(fn (string $time): string => preg_replace('/^0(\d)/', '$1', $time), explode('-', (string) $this->alert_hours)));
+    }
+
+    /**
+     * The code in the counter's "Conectar mi Telegram" link, made on first use.
+     */
+    public function telegramLinkCode(): string
+    {
+        if ($this->telegram_link_code === null) {
+            $this->update(['telegram_link_code' => Str::random(24)]);
+        }
+
+        return $this->telegram_link_code;
     }
 
     /**
@@ -248,6 +283,7 @@ class Business extends Model
             'price_color_half' => 'decimal:2',
             'price_color_full' => 'decimal:2',
             'file_retention_days' => 'integer',
+            'telegram_chat_ids' => 'array',
         ];
     }
 }
