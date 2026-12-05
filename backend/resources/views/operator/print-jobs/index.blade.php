@@ -27,6 +27,10 @@
         .printer-alert { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; border: 2px solid currentColor; }
         .dialog-total { margin-right: auto; align-self: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .dialog-total small { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+        .agent-status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .agent-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+        .agent-status.is-current .agent-dot { background: #1F9D55; }
+        .agent-status.is-old .agent-dot { background: #D97706; }
         .qr-box { display: flex; justify-content: center; padding: 12px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 16px; }
         .qr-box img { width: 240px; height: 240px; }
         @media print {
@@ -160,6 +164,26 @@
                         @endif
                     @endif
                 </section>
+
+                @if ($agentVersion !== null)
+                    <section class="card stack" style="gap: 10px;" aria-labelledby="agent-title">
+                        <div class="stack" style="gap: 2px;">
+                            <h2 id="agent-title" style="font-size: 15px;">Programa de la impresora</h2>
+                            <p class="hint">El agente que corre en la computadora de la impresora.</p>
+                        </div>
+                        @foreach ($printers as $printer)
+                            @php
+                                $current = $printer->agent_version === $agentVersion;
+                            @endphp
+                            <p class="agent-status {{ $current ? 'is-current' : 'is-old' }}">
+                                <span class="agent-dot" aria-hidden="true"></span>
+                                <span><b>{{ $printer->name }}:</b> {{ $current ? 'al día' : 'hay una versión nueva' }}</span>
+                            </p>
+                        @endforeach
+                        <a class="btn btn-outline" href="{{ route('operator.print-jobs.agent') }}" download>Descargar agente</a>
+                        <p class="hint">La primera vez: descomprímelo encima de la carpeta del agente y abre <b>instalar.cmd</b>. Después, para actualizar basta con abrir <b>actualizar.cmd</b> en esa computadora.</p>
+                    </section>
+                @endif
 
                 <section class="card row" style="flex-wrap: nowrap; gap: 14px;">
                     <span style="width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">

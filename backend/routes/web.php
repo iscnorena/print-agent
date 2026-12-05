@@ -34,6 +34,7 @@ Route::middleware('business')->group(function (): void {
         Route::get('jobs/{printJob}/download', [PrintJobController::class, 'download'])->whereNumber('printJob')->name('download');
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
+        Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
     });
 
     // WhatsApp orders at the counter.

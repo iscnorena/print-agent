@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Agent\HeartbeatController;
 use App\Http\Controllers\Agent\JobController;
+use App\Http\Controllers\Agent\UpdateController;
 use App\Http\Controllers\WhatsApp\WebhookController;
 use App\Http\Middleware\AuthenticatePrinter;
 use App\Http\Middleware\VerifyWhatsAppSignature;
@@ -21,4 +22,6 @@ Route::prefix('agent')
         Route::get('jobs/{job}/file', [JobController::class, 'file'])->whereNumber('job')->name('jobs.file');
         Route::post('jobs/{job}/status', [JobController::class, 'updateStatus'])->whereNumber('job')->name('jobs.status');
         Route::post('heartbeat', HeartbeatController::class)->name('heartbeat');
+        Route::get('update', [UpdateController::class, 'show'])->name('update');
+        Route::get('update/package', [UpdateController::class, 'package'])->name('update.package');
     });

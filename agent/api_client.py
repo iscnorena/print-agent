@@ -6,6 +6,8 @@ from pathlib import Path
 
 import requests
 
+from version import agent_version
+
 log = logging.getLogger("agent.api")
 
 
@@ -56,7 +58,7 @@ class ApiClient:
     def heartbeat(self, printer: dict | None = None) -> None:
         # The papers tell the backend this agent can switch paper per job, so the counter
         # offers oficio; the printer's state lets it warn the shop.
-        body = {"papers": ["letter", "oficio"]}
+        body = {"papers": ["letter", "oficio"], "agent_version": agent_version()}
         if printer:
             body.update(printer_state=printer.get("state"), printer_detail=printer.get("detail"))
         self._request("POST", "heartbeat", json=body)
@@ -68,18 +70,29 @@ class ApiClient:
         return resp.json()["data"]
 
     def download(self, job_id: int, dest: Path) -> Path:
-        """Stream the job PDF to dest (written to a .part file first, so a cut download never looks complete)."""
+        """Stream the job PDF to dest."""
+        return self._save(f"jobs/{job_id}/file", dest, f"job {job_id}")
+
+    def update_info(self) -> dict:
+        """The newest agent version on the server: {"version", "sha256", "size"}."""
+        return self._request("GET", "update").json()
+
+    def download_update(self, dest: Path) -> Path:
+        return self._save("update/package", dest, "agent package")
+
+    def _save(self, path: str, dest: Path, what: str) -> Path:
+        """Stream to dest (written to a .part file first, so a cut download never looks complete)."""
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_suffix(dest.suffix + ".part")
-        resp = self._request("GET", f"jobs/{job_id}/file", stream=True)
+        resp = self._request("GET", path, stream=True)
         try:
             with part.open("wb") as f:
                 for chunk in resp.iter_content(chunk_size=64 * 1024):
                     f.write(chunk)
         except requests.RequestException as e:
             part.unlink(missing_ok=True)
-            raise ApiError(f"download of job {job_id} interrupted: {e}") from e
+            raise ApiError(f"download of {what} interrupted: {e}") from e
         part.replace(dest)
         return dest
 
