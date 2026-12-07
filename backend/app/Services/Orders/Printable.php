@@ -19,7 +19,17 @@ final readonly class Printable
         public string $path,
         public array $areas,
         public ?PaperSize $pageSize = null,
+        public ?int $copies = null,
     ) {}
+
+    /**
+     * Copies the printer makes of it: its own when the copies are already on
+     * its pages (photo sheets), else the order's.
+     */
+    public function copiesFor(int $orderCopies): int
+    {
+        return $this->copies ?? max(1, $orderCopies);
+    }
 
     public function pages(): int
     {

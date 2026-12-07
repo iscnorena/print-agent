@@ -123,13 +123,14 @@ it('goes from the files to a confirmed order with a folio', function () {
     $order = reply($order, 'copies:2');
     $review = lastBotMessage()['interactive'];
 
-    // tarea.pdf: full color $7 + half color $5 + black text $1; 3 gray photos on one sheet $1. Two copies.
+    // tarea.pdf: full color $7 + half color $5 + black text $1, two copies. The photos twice
+    // each (6, plus 2 to fill the sheet) on 2 gray sheets at $1, printed once.
     expect($order->step)->toBe(OrderStep::Review)
         ->and((float) $order->total)->toBe(28.0)
         ->and($review['header'])->toBe(['type' => 'image', 'image' => ['id' => 'media-preview']])
         ->and($review['body']['text'])->toBe(
-            "• tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 B/N) — \$13\n".
-            "• 3 fotos, 4 por hoja · 1 pág. — \$1\n".
+            "• tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 B/N) — \$26\n".
+            "• 3 fotos × 2, 4 por hoja · 2 págs. — \$2\n".
             "Color · 2 copias\n\n*Total: \$28*"
         )
         ->and(collect($review['action']['buttons'])->pluck('reply.id')->all())->toBe(['review:confirm', 'review:change', 'review:cancel']);
@@ -149,7 +150,7 @@ it('goes from the files to a confirmed order with a folio', function () {
         ->toBe([
             ['tarea.pdf', '1-2', true, 24.0, 2, PrintJobStatus::Ready],
             ['tarea.pdf', '3', false, 2.0, 2, PrintJobStatus::Ready],
-            ['3 fotos, 4 por hoja', null, false, 2.0, 2, PrintJobStatus::Ready],
+            ['3 fotos × 2, 4 por hoja', null, false, 2.0, 1, PrintJobStatus::Ready],
         ])
         ->and($jobs->pluck('folio')->filter()->all())->toBe([]);
     $jobs->each(fn (PrintJob $job) => Storage::disk(config('printing.disk'))->assertExists($job->pdf_path));
@@ -194,6 +195,24 @@ it('lets the customer pick any number of photos per sheet', function () {
 
     $order = reply($order, '16');
     expect($order->images_per_sheet)->toBe(16)->and($order->step)->toBe(OrderStep::Color);
+});
+
+it('asks how many of each photo for invitations, and puts them on the sheets', function () {
+    $order = orderWithFiles(grayPhotos: 1, pdfColor: null);
+    SummarizeOrder::dispatchSync($order->id);
+
+    $order = reply($order, 'sheet:4');
+    $order = reply($order, 'color:0');
+    expect(lastBotMessage()['interactive']['body']['text'])->toBe('¿Cuántas quieres de cada foto? Por ejemplo, 10 invitaciones.');
+
+    $order = reply($order, 'copies:other');
+    expect(lastBotMessage()['text']['body'])->toBe('Escribe cuántas quieres de cada foto, del 1 al 100.');
+
+    $order = reply($order, '10');
+
+    // 10 at 4 per sheet: 3 gray sheets at $1, printed once.
+    expect((float) $order->total)->toBe(3.0)
+        ->and(lastBotMessage()['interactive']['body']['text'])->toStartWith("• 1 foto × 10, 4 por hoja · 3 págs. — \$3\n");
 });
 
 it('does not ask about color when the business cannot print it', function () {

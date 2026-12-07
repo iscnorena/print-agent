@@ -128,6 +128,59 @@ class ImageSheetComposer
     }
 
     /**
+     * The photos as they go on the sheets. With several per sheet, the copies are
+     * more photos (10 copies of an invitation at 4 per sheet = 10 invitations on
+     * 3 sheets), and the last sheet is filled repeating the photos in order, so
+     * no space is wasted. One per sheet stays as is: the printer makes the copies.
+     *
+     * @template T
+     *
+     * @param  list<T>  $photos
+     * @return list<T>
+     */
+    public static function layout(array $photos, int $perSheet, int $copies): array
+    {
+        if ($perSheet <= 1 || $photos === []) {
+            return $photos;
+        }
+
+        $placed = [];
+        foreach ($photos as $photo) {
+            array_push($placed, ...array_fill(0, max(1, $copies), $photo));
+        }
+
+        $free = (self::sheets(count($placed), $perSheet) * $perSheet) - count($placed);
+        for ($i = 0; $i < $free; $i++) {
+            $placed[] = $photos[$i % count($photos)];
+        }
+
+        return $placed;
+    }
+
+    /**
+     * Whether the copies are already on the sheets (several photos per sheet), so
+     * the printer makes one of each.
+     */
+    public static function copiesOnSheets(int $perSheet): bool
+    {
+        return $perSheet > 1;
+    }
+
+    /**
+     * How the photo sheets are named on quotes and at the counter: "1 foto",
+     * "invitacion.jpg × 10, 4 por hoja", "3 fotos × 2, 4 por hoja".
+     */
+    public static function label(string $single, int $photos, int $perSheet, int $copies): string
+    {
+        $what = $photos === 1 ? $single : "{$photos} fotos";
+        if (! self::copiesOnSheets($perSheet)) {
+            return $photos === 1 ? $what : "{$what}, hoja completa";
+        }
+
+        return $what.($copies > 1 ? " × {$copies}" : '').", {$perSheet} por hoja";
+    }
+
+    /**
      * Sheets needed for a number of photos.
      */
     public static function sheets(int $images, int $perSheet): int

@@ -65,8 +65,23 @@ it('puts several photos on sheets as one job', function () {
         ->page_range->toBeNull()
         ->original_path->toBeNull()
         ->and(app(PdfTools::class)->pageCount(Storage::disk('local')->path($job->pdf_path)))->toBe(2)
-        // First sheet full of color, second one photo on half of it.
-        ->and((float) $job->price)->toBe(12.0);
+        // Both sheets full of color: the free space on the second one repeats the first photo.
+        ->and((float) $job->price)->toBe(14.0);
+});
+
+it('puts the copies of a photo on the sheets: 10 invitations at 4 per sheet are 3 sheets', function () {
+    ($this->send)(
+        [uploadOf(photoJpeg(200, 10, 10, 1600, 1200), 'invitacion.jpg')],
+        ['images_per_sheet' => 4, 'copies' => 10, 'color' => '1'],
+    )->assertSessionHasNoErrors();
+
+    $job = PrintJob::sole();
+    expect($job)
+        ->original_name->toBe('invitacion.jpg × 10, 4 por hoja')
+        ->total_pages->toBe(3)
+        ->copies->toBe(1)
+        ->and(app(PdfTools::class)->pageCount(Storage::disk('local')->path($job->pdf_path)))->toBe(3)
+        ->and((float) $job->price)->toBe(21.0);
 });
 
 it('takes iPhone photos and warns when one would print blurry', function () {

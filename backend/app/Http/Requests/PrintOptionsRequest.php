@@ -6,6 +6,7 @@ use App\Enums\Duplex;
 use App\Exceptions\MediaRejected;
 use App\Models\PrintJob;
 use App\Services\Bot\OrderConversation;
+use App\Services\Documents\ImageSheetComposer;
 use App\Services\Documents\PreparedUpload;
 use App\Services\Documents\UploadPreparer;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -153,7 +154,7 @@ abstract class PrintOptionsRequest extends FormRequest
     public function preparedUpload(UploadPreparer $preparer): PreparedUpload
     {
         try {
-            $upload = $preparer->prepare(array_values($this->file('files')), $this->integer('images_per_sheet') ?: 1);
+            $upload = $preparer->prepare(array_values($this->file('files')), $this->integer('images_per_sheet') ?: 1, max(1, $this->integer('copies')));
         } catch (MediaRejected $e) {
             throw ValidationException::withMessages(['files' => $e->getMessage()]);
         }
@@ -164,13 +165,20 @@ abstract class PrintOptionsRequest extends FormRequest
     }
 
     /**
-     * Print options for a prepared upload: photo sheets always print whole.
+     * Print options for a prepared upload: photo sheets always print whole, and
+     * with several per sheet the copies are already on them.
      *
      * @return array{copies: int, color: bool, duplex: Duplex, page_range: ?string}
      */
     public function printOptionsFor(PreparedUpload $upload): array
     {
-        return $upload->photos > 0 ? [...$this->printOptions(), 'page_range' => null] : $this->printOptions();
+        if ($upload->photos === 0) {
+            return $this->printOptions();
+        }
+
+        $options = [...$this->printOptions(), 'page_range' => null];
+
+        return ImageSheetComposer::copiesOnSheets($this->integer('images_per_sheet') ?: 1) ? [...$options, 'copies' => 1] : $options;
     }
 
     /**

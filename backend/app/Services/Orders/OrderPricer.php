@@ -38,7 +38,7 @@ class OrderPricer
         }
 
         $pdf = $this->composer->compose(
-            $images->map(fn (OrderFile $file): string => $disk->path($file->path))->all(),
+            ImageSheetComposer::layout($images->map(fn (OrderFile $file): string => $disk->path($file->path))->all(), $order->images_per_sheet, max(1, (int) $order->copies)),
             $order->images_per_sheet,
         );
 
@@ -66,8 +66,9 @@ class OrderPricer
 
         if ($order->images_pdf_path !== null) {
             $photos = $order->files->where('kind', OrderFileKind::Image)->count();
-            $name = $photos === 1 ? '1 foto' : "{$photos} fotos, {$order->images_per_sheet} por hoja";
-            $printables[] = new Printable($name, $order->images_pdf_path, $order->images_pdf_areas ?? []);
+            $name = ImageSheetComposer::label('1 foto', $photos, $order->images_per_sheet, max(1, (int) $order->copies));
+            $copies = ImageSheetComposer::copiesOnSheets($order->images_per_sheet) ? 1 : null;
+            $printables[] = new Printable($name, $order->images_pdf_path, $order->images_pdf_areas ?? [], copies: $copies);
         }
 
         return $printables;
@@ -95,7 +96,7 @@ class OrderPricer
             $counts = array_count_values(array_map(fn (float $area): string => PageClass::of($area, $color)->value, $printable->areas));
             $amount = array_sum(array_map(fn (string $class, int $count): float => $this->price($order, PageClass::from($class), $printable) * $count, array_keys($counts), $counts));
 
-            $lines[] = new QuoteLine($printable->name, $printable->pages(), $counts, $amount);
+            $lines[] = new QuoteLine($printable->name, $printable->pages(), $counts, $amount, $printable->copiesFor((int) $order->copies));
             $sides += $printable->pages();
         }
 

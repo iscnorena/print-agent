@@ -5,7 +5,7 @@ namespace App\Services\Orders;
 use App\Enums\PageClass;
 
 /**
- * Price of one printable for one copy.
+ * Price of one printable: for one copy ($amount) and as many as print ($copies).
  */
 final readonly class QuoteLine
 {
@@ -17,7 +17,13 @@ final readonly class QuoteLine
         public int $pages,
         public array $counts,
         public float $amount,
+        public int $copies = 1,
     ) {}
+
+    public function total(): float
+    {
+        return round($this->amount * $this->copies, 2);
+    }
 
     /**
      * E.g. "tarea.pdf · 3 págs. (1 color, 2 media hoja color)".
