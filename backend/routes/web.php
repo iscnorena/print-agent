@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\Route;
 // A business's host opens its customer page; the bare domain opens the platform admin.
 Route::get('/', fn () => redirect(app()->bound(Business::class) ? '/subir' : '/admin'));
 
+// Public legal pages on every host (Meta links to them from the WhatsApp app).
+Route::view('privacidad', 'legal.privacy')->name('legal.privacy');
+Route::view('eliminar-datos', 'legal.data-deletion')->name('legal.data-deletion');
+
 Route::middleware('guest')->group(function (): void {
     Route::get('login', [LoginController::class, 'create'])->name('login');
     Route::post('login', [LoginController::class, 'store'])->middleware('throttle:5,1');
