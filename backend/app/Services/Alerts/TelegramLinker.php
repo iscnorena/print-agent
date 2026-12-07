@@ -26,7 +26,7 @@ class TelegramLinker
         try {
             $updates = $this->telegram->updates((int) Cache::get(self::OFFSET_KEY, 0));
         } catch (ConnectionException|RequestException $e) {
-            logger()->warning('Telegram updates not read', ['error' => $e->getMessage()]);
+            logger()->warning('Telegram updates not read', ['error' => $this->telegram->safeError($e)]);
 
             return 0;
         }

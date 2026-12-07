@@ -9,10 +9,14 @@ use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
 use App\Services\Alerts\PrinterWatch;
+use App\Services\Alerts\TelegramClient;
+use App\Services\Alerts\TelegramLinker;
 use App\Services\PrintJobService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
@@ -165,4 +169,16 @@ it('stays quiet without a bot or for a printer never installed', function () {
     ($this->watch)();
 
     expect(PrinterWatch::problem($this->printer->fresh()))->toBeNull()->and(Http::recorded())->toHaveCount(0);
+});
+
+it('keeps the bot token out of the log when Telegram cannot be reached', function () {
+    Http::fake(['api.telegram.org/*' => fn () => throw new ConnectionException('cURL error 28: Connection timed out for https://api.telegram.org/botTOKEN/getUpdates')]);
+    Log::spy();
+
+    app(TelegramLinker::class)->poll();
+    app(TelegramClient::class)->send('111', 'hola');
+
+    Log::shouldHaveReceived('warning')->twice()->withArgs(
+        fn (string $message, array $context): bool => ! str_contains($context['error'], 'TOKEN') && str_contains($context['error'], 'bot[token]/')
+    );
 });

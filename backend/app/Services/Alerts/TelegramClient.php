@@ -5,6 +5,7 @@ namespace App\Services\Alerts;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 /**
  * The platform's Telegram bot: one bot for every shop, each shop's people link
@@ -39,7 +40,7 @@ class TelegramClient
 
             return true;
         } catch (ConnectionException|RequestException $e) {
-            logger()->warning('Telegram message not sent', ['chat_id' => $chatId, 'error' => $e->getMessage()]);
+            logger()->warning('Telegram message not sent', ['chat_id' => $chatId, 'error' => $this->safeError($e)]);
 
             return false;
         }
@@ -53,6 +54,17 @@ class TelegramClient
     public function updates(int $offset): array
     {
         return $this->call('getUpdates', ['offset' => $offset, 'timeout' => 0, 'allowed_updates' => ['message']])['result'] ?? [];
+    }
+
+    /**
+     * An error's text for the log, without the bot token: Telegram puts it in
+     * the request URL, and connection errors quote that URL.
+     */
+    public function safeError(Throwable $e): string
+    {
+        $token = (string) config('services.telegram.token');
+
+        return $token === '' ? $e->getMessage() : str_replace($token, '[token]', $e->getMessage());
     }
 
     /**

@@ -189,6 +189,16 @@ it('explains what it cannot receive', function (array $message, array $media, st
         [],
         'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
     ],
+    'message Meta could not hand over' => [
+        ['type' => 'unsupported', 'unsupported' => ['type' => 'unknown'], 'errors' => [['code' => 131060, 'title' => 'This message is unavailable.']]],
+        [],
+        'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos en PDF o tus fotos.',
+    ],
+    'message type WhatsApp does not support' => [
+        ['type' => 'unsupported', 'unsupported' => ['type' => 'poll'], 'errors' => [['code' => 131051, 'title' => 'Message type unknown']]],
+        [],
+        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
+    ],
     'Word file that is not really one' => [
         ['type' => 'document', 'document' => ['id' => 'media-doc', 'filename' => 'tarea.docx']],
         ['media-doc' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'body' => 'MZ executable']],
