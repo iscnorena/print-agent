@@ -10,7 +10,8 @@
                 @if ($order->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $order->customer->formattedPhone() }}</span> @endif
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ implode(' · ', $order->filesSummary()) }}</span>
-            <span class="hint">{{ $order->optionsSummary() }} · {{ $order->confirmed_at?->diffForHumans() }}</span>
+            <span class="hint">{{ $order->optionsSummary() }}</span>
+            @include('operator.print-jobs._created', ['at' => $order->created_at])
             @if ($order->paper_note)
                 <span class="paper-note">Papel {{ $order->paper_note }}: cobrar aparte</span>
             @endif
@@ -50,7 +51,8 @@
                 @if ($job->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $job->customer->formattedPhone() }}</span> @endif
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ $job->original_name }}</span>
-            <span class="hint">{{ $job->optionsSummary() }}{{ $job->total_pages ? ' · '.($job->total_pages === 1 ? '1 página' : $job->total_pages.' páginas') : '' }} · {{ $job->ready_at?->diffForHumans() }}</span>
+            <span class="hint">{{ $job->optionsSummary() }}{{ $job->total_pages ? ' · '.($job->total_pages === 1 ? '1 página' : $job->total_pages.' páginas') : '' }}</span>
+            @include('operator.print-jobs._created', ['at' => $job->created_at])
         </div>
         @if (($total = $job->quote()) !== null)
             <div class="ready-total">

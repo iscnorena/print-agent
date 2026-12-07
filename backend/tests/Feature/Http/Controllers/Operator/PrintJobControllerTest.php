@@ -112,6 +112,16 @@ describe('list', function () {
         expect($response->json('ready'))->toContain('tarea.pdf')->not->toContain('examen.pdf')
             ->and($response->json('recent'))->toContain('examen.pdf')->not->toContain('tarea.pdf');
     });
+
+    it('shows when each waiting job came in, in the shop\'s time', function () {
+        config(['printing.display_timezone' => 'America/Mexico_City']);
+        $this->travelTo('2026-12-07 19:38:00');
+        PrintJob::factory()->status(PrintJobStatus::Ready)->create(['location_id' => $this->location->id, 'created_at' => '2026-12-03 19:38:00']);
+
+        $ready = $this->actingAs($this->operator)->getJson(route('operator.print-jobs.list'))->json('ready');
+
+        expect($ready)->toContain('Creado el 3 de diciembre, 1:38 p. m. (hace 4 días)');
+    });
 });
 
 describe('qr', function () {
