@@ -110,6 +110,24 @@ it('saves the preview watermark text, or clears it back to the business name', f
     expect($business->fresh())->watermark_text->toBeNull()->and($business->fresh()->watermarkText())->toBe('Gabbana');
 });
 
+it('saves the WhatsApp of a person at the shop as 10 digits, however it is written', function () {
+    $business = Business::factory()->create(['name' => 'Gabbana', 'subdomain' => 'gabbana']);
+    $save = fn (string $phone) => $this->actingAs($this->superadmin)
+        ->put(route('admin.businesses.update', $business), [
+            'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'human_whatsapp' => $phone,
+        ]);
+
+    $save('+52 1 741 137 0495')->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->human_whatsapp)->toBe('7411370495')
+        ->and($business->fresh()->humanChatLink())->toBe('https://wa.me/527411370495');
+
+    $save('12345')->assertSessionHasErrors(['human_whatsapp' => 'Escribe el WhatsApp a 10 dígitos, por ejemplo 741 137 0495.']);
+    expect($business->fresh()->human_whatsapp)->toBe('7411370495');
+
+    $save('')->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->humanChatLink())->toBeNull();
+});
+
 it('keeps customers\' files 7 days unless the business sets otherwise', function () {
     $business = Business::factory()->create(['subdomain' => 'gabbana']);
     expect($business->fresh()->file_retention_days)->toBe(7);
