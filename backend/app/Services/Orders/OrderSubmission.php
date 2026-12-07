@@ -25,10 +25,9 @@ class OrderSubmission
     {
         $order->loadMissing(['files', 'business', 'location', 'customer']);
         $quote = $this->pricer->quote($order);
-        $copies = max(1, (int) $order->copies);
-
-        DB::transaction(function () use ($order, $quote, $copies): void {
+        DB::transaction(function () use ($order, $quote): void {
             foreach ($this->pricer->printables($order) as $printable) {
+                $copies = $printable->copiesFor((int) $order->copies);
                 $pages = [1 => [], 0 => []];
                 $amounts = [1 => 0.0, 0 => 0.0];
 
@@ -53,6 +52,7 @@ class OrderSubmission
                         (bool) $inColor,
                         round($amounts[$inColor] * $copies, 2),
                         $printable->pageSize,
+                        $copies,
                     );
                 }
             }

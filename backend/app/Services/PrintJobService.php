@@ -170,7 +170,7 @@ class PrintJobService
      * One job of a WhatsApp order: some pages of one of its PDFs, all in color or
      * all in grayscale. The order carries the folio, so the job gets none.
      */
-    public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price, ?PaperSize $pageSize = null): PrintJob
+    public function submitForOrder(Order $order, string $sourcePath, string $name, int $totalPages, ?string $pageRange, bool $color, float $price, ?PaperSize $pageSize = null, ?int $copies = null): PrintJob
     {
         $disk = Storage::disk(config('printing.disk'));
         $pdfPath = 'print-jobs/'.Order::month(now()).'/'.Str::uuid().'.pdf';
@@ -182,7 +182,7 @@ class PrintJobService
             'pdf_path' => $pdfPath,
             'total_pages' => $totalPages,
             'page_range' => $pageRange,
-            'copies' => max(1, (int) $order->copies),
+            'copies' => $copies ?? max(1, (int) $order->copies),
             'color' => $color,
             'duplex' => Duplex::Simplex,
             'page_size' => $pageSize,

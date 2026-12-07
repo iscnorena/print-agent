@@ -28,7 +28,7 @@ class UploadPreparer
      *
      * @throws MediaRejected when something cannot be printed
      */
-    public function prepare(array $uploads, int $imagesPerSheet): PreparedUpload
+    public function prepare(array $uploads, int $imagesPerSheet, int $copies = 1): PreparedUpload
     {
         set_time_limit(60);
 
@@ -56,9 +56,9 @@ class UploadPreparer
             $photos[] = $file;
         }
 
-        $name = count($photos) === 1 ? self::cleanName($uploads[0]) : count($photos)." fotos, {$imagesPerSheet} por hoja";
+        $name = ImageSheetComposer::label(self::cleanName($uploads[0]), count($photos), $imagesPerSheet, max(1, $copies));
 
-        return $this->sheets($name, $photos, $imagesPerSheet);
+        return $this->sheets($name, $photos, $imagesPerSheet, max(1, $copies));
     }
 
     private function prepareOne(string $contents, string $mime, string $name): PreparedFile
@@ -78,7 +78,7 @@ class UploadPreparer
     /**
      * @param  non-empty-list<PreparedFile>  $photos
      */
-    private function sheets(string $name, array $photos, int $perSheet): PreparedUpload
+    private function sheets(string $name, array $photos, int $perSheet, int $copies): PreparedUpload
     {
         $dir = storage_path('app/tmp/upload-'.Str::uuid());
         File::ensureDirectoryExists($dir);
@@ -90,7 +90,7 @@ class UploadPreparer
                 File::put($path, $photo->contents);
             }
 
-            $pdf = $this->composer->compose($paths, $perSheet);
+            $pdf = $this->composer->compose(ImageSheetComposer::layout($paths, $perSheet, $copies), $perSheet);
         } finally {
             File::deleteDirectory($dir);
         }

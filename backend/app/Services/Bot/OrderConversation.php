@@ -7,6 +7,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
 use App\Models\Order;
+use App\Services\Documents\ImageSheetComposer;
 use App\Services\Orders\OrderPreview;
 use App\Services\Orders\OrderPricer;
 use App\Services\Orders\OrderQuote;
@@ -108,6 +109,17 @@ class OrderConversation
             OrderStep::Paper => $this->answerPaper($order, $id),
             null => $this->askNext($order),
         };
+    }
+
+    /**
+     * Only photos, several per sheet: the copies are how many of each photo
+     * (invitations), not how many times the sheets print.
+     */
+    private static function copiesOfEachPhoto(Order $order): bool
+    {
+        return $order->files->every(fn ($file): bool => $file->kind === OrderFileKind::Image)
+            && $order->images_per_sheet !== null
+            && ImageSheetComposer::copiesOnSheets($order->images_per_sheet);
     }
 
     public static function wantsToCancel(string $input): bool
@@ -268,8 +280,12 @@ class OrderConversation
             ]),
             OrderStep::ImagesPerSheetOther => $this->say($order, 'Escribe cuántas fotos quieres por hoja, del 1 al '.self::MAX_IMAGES_PER_SHEET.'.'),
             OrderStep::Color => $this->whatsApp->sendButtons($business, $customer, '¿En blanco y negro o a color?', ['color:0' => 'Blanco y negro', 'color:1' => 'Color']),
-            OrderStep::Copies => $this->whatsApp->sendButtons($business, $customer, '¿Cuántas copias quieres?', ['copies:1' => '1 copia', 'copies:2' => '2 copias', 'copies:other' => 'Otra cantidad']),
-            OrderStep::CopiesOther => $this->say($order, 'Escribe cuántas copias quieres, del 1 al '.self::MAX_COPIES.'.'),
+            OrderStep::Copies => self::copiesOfEachPhoto($order)
+                ? $this->whatsApp->sendButtons($business, $customer, '¿Cuántas quieres de cada foto? Por ejemplo, 10 invitaciones.', ['copies:1' => '1 de cada una', 'copies:2' => '2 de cada una', 'copies:other' => 'Otra cantidad'])
+                : $this->whatsApp->sendButtons($business, $customer, '¿Cuántas copias quieres?', ['copies:1' => '1 copia', 'copies:2' => '2 copias', 'copies:other' => 'Otra cantidad']),
+            OrderStep::CopiesOther => $this->say($order, self::copiesOfEachPhoto($order)
+                ? 'Escribe cuántas quieres de cada foto, del 1 al '.self::MAX_COPIES.'.'
+                : 'Escribe cuántas copias quieres, del 1 al '.self::MAX_COPIES.'.'),
             OrderStep::Review => $this->review($order),
             OrderStep::Change => $this->whatsApp->sendList($business, $customer, '¿Qué quieres cambiar?', 'Elegir', array_filter([
                 'change:sheet' => $order->hasImages() ? 'Fotos por hoja' : null,
@@ -315,7 +331,7 @@ class OrderConversation
     public static function quoteText(Order $order, OrderQuote $quote): string
     {
         $lines = collect($quote->lines)
-            ->map(fn (QuoteLine $line): string => '• '.$line->describe().' — '.OrderQuote::money($line->amount))
+            ->map(fn (QuoteLine $line): string => '• '.$line->describe().' — '.OrderQuote::money($line->total()))
             ->implode("\n");
 
         $options = ($order->color ? 'Color' : 'Blanco y negro').' · '.($quote->copies === 1 ? '1 copia' : "{$quote->copies} copias");

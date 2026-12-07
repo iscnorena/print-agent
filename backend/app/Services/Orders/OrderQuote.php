@@ -16,14 +16,9 @@ final readonly class OrderQuote
         public int $sides,
     ) {}
 
-    public function perCopy(): float
-    {
-        return round(array_sum(array_map(fn (QuoteLine $line): float => $line->amount, $this->lines)), 2);
-    }
-
     public function total(): float
     {
-        return round($this->perCopy() * $this->copies, 2);
+        return round(array_sum(array_map(fn (QuoteLine $line): float => $line->total(), $this->lines)), 2);
     }
 
     /**
