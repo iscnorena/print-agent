@@ -148,13 +148,25 @@
         .dialog-foot { padding: 16px 24px 22px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); background: #FAFAFB; }
         .icon-btn { width: 44px; height: 44px; border: 0; border-radius: var(--radius); background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink-2); flex-shrink: 0; }
         .icon-btn:hover { background: var(--track); }
+        /* Public pages: developer credit pinned under the content */
+        body.has-credit { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+        body.has-credit > main { flex: 1 0 auto; width: 100%; }
+        .credit { padding: 8px 20px 28px; text-align: center; font-size: 13px; font-weight: 500; color: var(--muted); }
+        .credit a { color: var(--ink-2); font-weight: 700; text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: 3px; border-radius: 4px; }
+        .credit a:hover { color: var(--ink); text-decoration-color: currentColor; }
+        .credit a:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 3px; }
         .eyebrow { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
     </style>
     @stack('styles')
 </head>
-<body>
+<body @hasSection('public') class="has-credit" @endif>
     @yield('header')
     @yield('content')
+    @hasSection('public')
+        <footer class="credit">
+            Desarrollado por <a href="https://allsytems.tech/?utm_source=impresiones&amp;utm_medium=credito" target="_blank" rel="noopener">All Systems</a>
+        </footer>
+    @endif
     @stack('scripts')
 </body>
 </html>

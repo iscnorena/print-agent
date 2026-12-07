@@ -1,9 +1,10 @@
 @extends('layouts.app')
 
 @section('title', 'Entrar')
+@section('public', true)
 
 @section('content')
-    <main style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 48px 16px;">
+    <main style="display: flex; align-items: center; justify-content: center; padding: 48px 16px;">
         <div class="stack" style="width: 100%; max-width: 420px; gap: 24px;">
             <div class="stack" style="align-items: center; gap: 14px; text-align: center;">
                 <span class="brand-mark" style="width: 56px; height: 56px; border-radius: 14px;">@include('partials.printer-icon')</span>

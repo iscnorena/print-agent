@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Envía tu archivo')
+@section('public', true)
 
 @section('header')
     @include('partials.customer-header')
