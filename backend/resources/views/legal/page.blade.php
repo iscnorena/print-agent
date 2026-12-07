@@ -1,6 +1,8 @@
 {{-- Shared frame for the public legal pages: plain reading column, works on any host. --}}
 @extends('layouts.app')
 
+@section('public', true)
+
 @section('header')
     <header class="topbar topbar-narrow">
         <div class="topbar-inner">
