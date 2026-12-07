@@ -59,7 +59,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
                 'text', 'interactive', 'button' => $this->answer($conversation, $business, $customer, self::input($message)),
-                default => MediaRejected::unsupported()->getMessage(),
+                default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
 
             if ($reply !== null) {
@@ -124,6 +124,20 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
         // Files are still arriving: the bot answers once they stop.
         return null;
+    }
+
+    public const UNAVAILABLE_REPLY = 'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos en PDF o tus fotos.';
+
+    /**
+     * Meta could not hand over the message's content ("This message is
+     * unavailable", 131060), as happens with the first message of a new chat.
+     * It is not something the customer chose to send, so ask for it again.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    public static function unavailable(array $message): bool
+    {
+        return collect($message['errors'] ?? [])->contains(fn ($error): bool => (int) ($error['code'] ?? 0) === 131060);
     }
 
     public static function greeting(Business $business): string
