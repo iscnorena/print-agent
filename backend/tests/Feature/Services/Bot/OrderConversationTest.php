@@ -123,8 +123,8 @@ it('goes from the files to a confirmed order with a folio', function () {
     $order = reply($order, 'copies:2');
     $review = lastBotMessage()['interactive'];
 
-    // tarea.pdf: full color $7 + half color $5 + black text $1, two copies. The photos twice
-    // each (6, plus 2 to fill the sheet) on 2 gray sheets at $1, printed once.
+    // tarea.pdf: full color $7 + half color $5 + black text $1, two copies. The 3 photos twice
+    // each (6, different photos so no filling) on 2 gray sheets at $1, printed once.
     expect($order->step)->toBe(OrderStep::Review)
         ->and((float) $order->total)->toBe(28.0)
         ->and($review['header'])->toBe(['type' => 'image', 'image' => ['id' => 'media-preview']])

@@ -130,8 +130,10 @@ class ImageSheetComposer
     /**
      * The photos as they go on the sheets. With several per sheet, the copies are
      * more photos (10 copies of an invitation at 4 per sheet = 10 invitations on
-     * 3 sheets), and the last sheet is filled repeating the photos in order, so
-     * no space is wasted. One per sheet stays as is: the printer makes the copies.
+     * 3 sheets). A single photo fills the last sheet with more of itself (those 10
+     * come out as 12); different photos keep the empty spaces, since repeating one
+     * of them would be a print nobody asked for. One per sheet stays as is: the
+     * printer makes the copies.
      *
      * @template T
      *
@@ -149,9 +151,8 @@ class ImageSheetComposer
             array_push($placed, ...array_fill(0, max(1, $copies), $photo));
         }
 
-        $free = (self::sheets(count($placed), $perSheet) * $perSheet) - count($placed);
-        for ($i = 0; $i < $free; $i++) {
-            $placed[] = $photos[$i % count($photos)];
+        if (count($photos) === 1) {
+            $placed = array_fill(0, self::sheets(count($placed), $perSheet) * $perSheet, $photos[0]);
         }
 
         return $placed;
