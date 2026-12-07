@@ -15,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -58,7 +59,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $business, $customer, self::input($message)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $business, $customer, self::input($message)),
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
 
@@ -95,14 +96,31 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     }
 
     /**
-     * A reply to the bot's questions goes to the conversation; with no order, a greeting.
+     * Id of the greeting's "talk to a person" button.
      */
-    private function answer(OrderConversation $conversation, Business $business, Customer $customer, string $input): ?string
+    public const HUMAN_BUTTON = 'human';
+
+    /**
+     * A reply to the bot's questions goes to the conversation; with no order, a greeting.
+     * Wanting something other than printing (merchandise, a special job) gets the
+     * shop's person, when it has one.
+     */
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, Business $business, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
 
+        if ($business->humanChatLink() !== null && ($input === self::HUMAN_BUTTON || ($order === null && self::wantsAPerson($input)))) {
+            return self::handoff($business);
+        }
+
         if ($order === null) {
-            return self::greeting($business);
+            if ($business->humanChatLink() === null) {
+                return self::greeting($business);
+            }
+
+            $whatsApp->sendButtons($business, $customer, self::greeting($business).' Si buscas otra cosa, como comprar algo de la papelería, toca el botón.', [self::HUMAN_BUTTON => 'Hablar con alguien']);
+
+            return null;
         }
 
         // Every message reopens WhatsApp's 24-hour window: the follow-up counts from here.
@@ -143,6 +161,22 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     public static function greeting(Business $business): string
     {
         return "Hola, soy el asistente de {$business->name}. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.";
+    }
+
+    /**
+     * Words of someone after something the bot does not do: buying merchandise,
+     * asking what the shop sells, or asking for a person.
+     */
+    public static function wantsAPerson(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()->squish()->toString();
+
+        return preg_match('/\b(venden|vendes|venta|ventas|tienen|tienes|comprar|compro|mercancia|productos?|articulos?|asesor|asesora|persona|humano|encargad[oa]|hablar con|atiendan|atender|informes|pedido especial)\b/', $text) === 1;
+    }
+
+    public static function handoff(Business $business): string
+    {
+        return "Para eso te atiende una persona de {$business->name}. Escríbele aquí: {$business->humanChatLink()}\n\nSi también quieres imprimir, mándame tus archivos por aquí.";
     }
 
     /**

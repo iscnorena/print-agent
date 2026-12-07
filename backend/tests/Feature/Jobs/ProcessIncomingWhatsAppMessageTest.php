@@ -161,6 +161,42 @@ it('greets a customer without an open order', function () {
     Http::assertSent(fn (Request $request) => ($request['to'] ?? null) === '527441234567');
 });
 
+describe('a person at the shop', function () {
+    beforeEach(function () {
+        $this->business->update(['human_whatsapp' => '7411370495']);
+        fakeMeta();
+    });
+
+    it('offers a button to talk to someone in the greeting', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+        Http::assertSent(fn (Request $request): bool => ($request['type'] ?? null) === 'interactive'
+            && str_starts_with($request['interactive']['body']['text'], 'Hola, soy el asistente de Papelería Gabbana.')
+            && $request['interactive']['action']['buttons'][0]['reply'] === ['id' => 'human', 'title' => 'Hablar con alguien']);
+        expect(sentTexts())->toBe([]);
+    });
+
+    it('sends the customer to that person from the button or when asking for merchandise', function (array $message) {
+        receive($this->business, $message);
+
+        expect(sentTexts())->toBe(["Para eso te atiende una persona de Papelería Gabbana. Escríbele aquí: https://wa.me/527411370495\n\nSi también quieres imprimir, mándame tus archivos por aquí."]);
+    })->with([
+        'button' => [['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'human', 'title' => 'Hablar con alguien']]]],
+        'merchandise' => [['type' => 'text', 'text' => ['body' => '¿Venden cartulinas?']]],
+        'a person' => [['type' => 'text', 'text' => ['body' => 'quiero hablar con una persona']]],
+    ]);
+
+    it('does not take the words as a request while an order is open', function () {
+        fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+        $this->business->update(['human_whatsapp' => '7411370495']);
+
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf']]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '¿tienen color?']]);
+
+        expect(sentTexts())->toBe([]);
+    });
+});
+
 it('stays quiet on text while files are still arriving', function () {
     fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
 

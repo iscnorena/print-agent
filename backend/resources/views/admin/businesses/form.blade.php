@@ -100,6 +100,13 @@
                 </div>
 
                 <div class="field" style="max-width: 520px;">
+                    <label for="human_whatsapp">WhatsApp para atención personal <span class="hint">(opcional)</span></label>
+                    <input id="human_whatsapp" class="input" type="tel" name="human_whatsapp" value="{{ old('human_whatsapp', $editing->human_whatsapp) }}" inputmode="tel" autocomplete="off" placeholder="741 137 0495">
+                    <span class="hint">Cuando un cliente quiere algo que no es imprimir (comprar mercancía, un trabajo especial), el bot le manda la liga para escribirle a este número. Si lo dejas vacío, el bot no ofrece hablar con una persona.</span>
+                    @error('human_whatsapp') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="field" style="max-width: 520px;">
                     <label for="watermark_text">Marca de agua de la vista previa <span class="hint">(opcional)</span></label>
                     <input id="watermark_text" class="input" type="text" name="watermark_text" value="{{ old('watermark_text', $editing->watermark_text) }}" maxlength="40" autocomplete="off" placeholder="{{ $editing->name ?: 'Papelería Gabbana' }}">
                     <span class="hint">Sale debajo de "VISTA PREVIA" en la imagen que el bot manda antes de confirmar. Si lo dejas vacío, usa el nombre del negocio.</span>
