@@ -101,6 +101,11 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     public const HUMAN_BUTTON = 'human';
 
     /**
+     * Id of the greeting's "I want to print" button.
+     */
+    public const PRINT_BUTTON = 'print';
+
+    /**
      * A reply to the bot's questions goes to the conversation; with no order, a greeting.
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
@@ -109,16 +114,23 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     {
         $order = Order::openFor($customer);
 
+        if ($order === null && ($input === self::PRINT_BUTTON || self::wantsToPrint($input))) {
+            return self::PRINT_REPLY;
+        }
+
         if ($business->humanChatLink() !== null && ($input === self::HUMAN_BUTTON || ($order === null && self::wantsAPerson($input)))) {
             return self::handoff($business);
         }
 
         if ($order === null) {
-            if ($business->humanChatLink() === null) {
-                return self::greeting($business);
+            $buttons = [self::PRINT_BUTTON => 'Quiero imprimir'];
+            $text = self::greeting($business);
+            if ($business->humanChatLink() !== null) {
+                $buttons[self::HUMAN_BUTTON] = 'Hablar con alguien';
+                $text .= ' Si buscas otra cosa, como comprar algo de la papelería, toca Hablar con alguien.';
             }
 
-            $whatsApp->sendButtons($business, $customer, self::greeting($business).' Si buscas otra cosa, como comprar algo de la papelería, toca el botón.', [self::HUMAN_BUTTON => 'Hablar con alguien']);
+            $whatsApp->sendButtons($business, $customer, $text, $buttons);
 
             return null;
         }
@@ -161,6 +173,18 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     public static function greeting(Business $business): string
     {
         return "Hola, soy el asistente de {$business->name}. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.";
+    }
+
+    public const PRINT_REPLY = 'Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.';
+
+    /**
+     * Words of someone who wants to print: the bot's job, so it asks for the files.
+     */
+    public static function wantsToPrint(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()->squish()->toString();
+
+        return preg_match('/\b(imprimir|imprimen|imprimes|imprime|impresion|impresiones|copias?)\b/', $text) === 1;
     }
 
     /**
