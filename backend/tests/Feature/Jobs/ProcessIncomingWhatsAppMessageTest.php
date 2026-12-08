@@ -152,14 +152,30 @@ it('recognises a customer who already used the web page', function () {
         ->profile_name->toBe('Ana López');
 });
 
-it('greets a customer without an open order', function () {
+it('greets a customer without an open order with a button to print', function () {
     fakeMeta();
 
-    receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola, ¿imprimen?']]);
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
-    expect(sentTexts())->toBe(['Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.']);
-    Http::assertSent(fn (Request $request) => ($request['to'] ?? null) === '527441234567');
+    Http::assertSent(fn (Request $request): bool => ($request['to'] ?? null) === '527441234567'
+        && ($request['type'] ?? null) === 'interactive'
+        && $request['interactive']['body']['text'] === 'Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.'
+        && $request['interactive']['action']['buttons'] === [['type' => 'reply', 'reply' => ['id' => 'print', 'title' => 'Quiero imprimir']]]);
+    expect(sentTexts())->toBe([]);
 });
+
+it('asks for the files when the customer wants to print', function (array $message) {
+    fakeMeta();
+    $this->business->update(['human_whatsapp' => '7411370495']);
+
+    receive($this->business, $message);
+
+    expect(sentTexts())->toBe(['Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
+})->with([
+    'button' => [['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'print', 'title' => 'Quiero imprimir']]]],
+    'typed' => [['type' => 'text', 'text' => ['body' => 'Quiero imprimir']]],
+    'question' => [['type' => 'text', 'text' => ['body' => '¿Tienen impresión a color?']]],
+]);
 
 describe('a person at the shop', function () {
     beforeEach(function () {
@@ -172,7 +188,8 @@ describe('a person at the shop', function () {
 
         Http::assertSent(fn (Request $request): bool => ($request['type'] ?? null) === 'interactive'
             && str_starts_with($request['interactive']['body']['text'], 'Hola, soy el asistente de Papelería Gabbana.')
-            && $request['interactive']['action']['buttons'][0]['reply'] === ['id' => 'human', 'title' => 'Hablar con alguien']);
+            && str_ends_with($request['interactive']['body']['text'], 'toca Hablar con alguien.')
+            && array_column($request['interactive']['action']['buttons'], 'reply') === [['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'human', 'title' => 'Hablar con alguien']]);
         expect(sentTexts())->toBe([]);
     });
 
@@ -365,7 +382,7 @@ describe('an abandoned order whose files are kept', function () {
 
 it('does not process the same message twice', function () {
     fakeMeta();
-    $record = receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+    $record = receive($this->business, ['type' => 'text', 'text' => ['body' => 'Quiero imprimir']]);
 
     ProcessIncomingWhatsAppMessage::dispatchSync($record->id);
 
