@@ -48,6 +48,14 @@ class WhatsAppClient
     }
 
     /**
+     * An image already uploaded with uploadMedia(), with a short caption.
+     */
+    public function sendImage(Business $business, Customer $customer, string $mediaId, string $caption): ?string
+    {
+        return $this->send($business, $customer, 'image', ['image' => ['id' => $mediaId, 'caption' => Str::limit($caption, 1024, '')]], $caption);
+    }
+
+    /**
      * A list of up to 10 options (titles up to 24 characters) behind a button.
      *
      * @param  array<string, string>  $rows  [id => title]

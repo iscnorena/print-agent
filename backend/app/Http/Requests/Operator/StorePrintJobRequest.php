@@ -2,12 +2,17 @@
 
 namespace App\Http\Requests\Operator;
 
+use App\Enums\Channel;
 use App\Enums\PrinterStatus;
 use App\Http\Requests\PrintOptionsRequest;
 use App\Models\Business;
 use App\Models\Printer;
+use App\Services\Images\ImageBank;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StorePrintJobRequest extends PrintOptionsRequest
 {
@@ -29,6 +34,11 @@ class StorePrintJobRequest extends PrintOptionsRequest
         return [
             ...parent::rules(),
             ...$this->fileRules(),
+            // Or images found with "Buscar imagen", printed as photos.
+            'files' => ['required_without:images', 'array', 'max:'.self::MAX_FILES],
+            'images' => ['nullable', 'array', 'max:'.self::MAX_FILES],
+            'images.*' => ['string', 'distinct', 'regex:/^[bp]\d+$/'],
+            'image_query' => ['nullable', 'string', 'max:100'],
             'printer_id' => ['required', 'integer', Rule::exists('printers', 'id')
                 ->where('status', PrinterStatus::Active->value)
                 ->whereIn('location_id', app(Business::class)->locations()->pluck('id')->all())],
@@ -44,7 +54,32 @@ class StorePrintJobRequest extends PrintOptionsRequest
             ...parent::messages(),
             ...$this->fileMessages(),
             'printer_id.exists' => 'Elige una impresora activa.',
+            'files.required_without' => 'Elige un archivo o tus fotos, o busca una imagen.',
+            'images.max' => 'Elige máximo '.self::MAX_FILES.' imágenes a la vez.',
         ];
+    }
+
+    /**
+     * Uploaded files plus the images chosen in the image search, taken from the bank.
+     *
+     * @return non-empty-list<UploadedFile>
+     */
+    protected function uploads(): array
+    {
+        $uploads = array_values($this->file('files') ?? []);
+        $keys = array_values((array) $this->input('images', []));
+        if (count($uploads) + count($keys) > self::MAX_FILES) {
+            throw ValidationException::withMessages(['files' => 'Elige máximo '.self::MAX_FILES.' fotos o imágenes a la vez.']);
+        }
+
+        $bank = app(ImageBank::class);
+        $disk = Storage::disk(config('printing.disk'));
+        foreach ($keys as $key) {
+            $image = $bank->take(app(Business::class), (string) $key, Channel::Web, $this->string('image_query')->toString());
+            $uploads[] = new UploadedFile($disk->path($image->path), ImageBank::topic($this->string('image_query')->toString() ?: 'imagen').'.jpg', 'image/jpeg', null, true);
+        }
+
+        return $uploads;
     }
 
     public function printer(): Printer

@@ -11,6 +11,7 @@ use App\Services\Documents\PreparedUpload;
 use App\Services\Documents\UploadPreparer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
@@ -154,7 +155,7 @@ abstract class PrintOptionsRequest extends FormRequest
     public function preparedUpload(UploadPreparer $preparer): PreparedUpload
     {
         try {
-            $upload = $preparer->prepare(array_values($this->file('files')), $this->integer('images_per_sheet') ?: 1, max(1, $this->integer('copies')));
+            $upload = $preparer->prepare($this->uploads(), $this->integer('images_per_sheet') ?: 1, max(1, $this->integer('copies')));
         } catch (MediaRejected $e) {
             throw ValidationException::withMessages(['files' => $e->getMessage()]);
         }
@@ -162,6 +163,16 @@ abstract class PrintOptionsRequest extends FormRequest
         $this->checkPageRange($upload->photos > 0 ? null : $this->printOptions()['page_range'], $upload->pages());
 
         return $upload;
+    }
+
+    /**
+     * The files to print: what was uploaded.
+     *
+     * @return non-empty-list<UploadedFile>
+     */
+    protected function uploads(): array
+    {
+        return array_values($this->file('files'));
     }
 
     /**

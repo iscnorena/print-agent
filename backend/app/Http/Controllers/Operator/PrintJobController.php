@@ -20,6 +20,7 @@ use App\Models\PrintJob;
 use App\Services\Agent\AgentPackage;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Documents\UploadPreparer;
+use App\Services\Images\ImageBank;
 use App\Services\Orders\OrderQuote;
 use App\Services\PrintJobService;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
@@ -43,9 +44,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PrintJobController extends Controller
 {
-    public function index(Business $business, TelegramClient $telegram, AgentPackage $agent): View
+    public function index(Business $business, TelegramClient $telegram, AgentPackage $agent, ImageBank $images): View
     {
         return view('operator.print-jobs.index', [
+            'imageSearch' => $images->enabled(),
             'printers' => $this->activePrinters($business),
             'telegramLink' => $telegram->enabled() ? $telegram->startLink($business->telegramLinkCode()) : null,
             'agentVersion' => $agent->available() ? $agent->version() : null,
