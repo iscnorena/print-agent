@@ -51,21 +51,21 @@
             </div>
             <nav class="waste-periods" aria-label="Periodo">
                 @foreach ($periods as $key => $label)
-                    @continue($key === 'rango')
-                    <a href="{{ route('operator.print-jobs.waste', ['periodo' => $key]) }}" @if ($period === $key) aria-current="page" @endif>{{ $label }}</a>
+                    @continue($key === 'range')
+                    <a href="{{ route('operator.print-jobs.waste', ['period' => $key]) }}" @if ($period === $key) aria-current="page" @endif>{{ $label }}</a>
                 @endforeach
             </nav>
         </div>
 
         <form class="waste-range" method="GET" action="{{ route('operator.print-jobs.waste') }}">
-            <input type="hidden" name="periodo" value="rango">
+            <input type="hidden" name="period" value="range">
             <div class="field">
-                <label for="desde" class="label">Desde</label>
-                <input id="desde" class="input" type="date" name="desde" value="{{ $from->format('Y-m-d') }}" required>
+                <label for="from" class="label">Desde</label>
+                <input id="from" class="input" type="date" name="from" value="{{ $from->format('Y-m-d') }}" required>
             </div>
             <div class="field">
-                <label for="hasta" class="label">Hasta</label>
-                <input id="hasta" class="input" type="date" name="hasta" value="{{ $to->format('Y-m-d') }}" required>
+                <label for="to" class="label">Hasta</label>
+                <input id="to" class="input" type="date" name="to" value="{{ $to->format('Y-m-d') }}" required>
             </div>
             <button type="submit" class="btn btn-outline">Ver esas fechas</button>
         </form>

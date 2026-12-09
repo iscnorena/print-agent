@@ -66,7 +66,7 @@ it('only counts this business and the chosen period', function () {
 
     $from = now(config('printing.display_timezone'))->subMonthsNoOverflow(3)->format('Y-m-d');
     $this->actingAs($this->operator)
-        ->get(route('operator.print-jobs.waste', ['periodo' => 'rango', 'desde' => $from, 'hasta' => now()->format('Y-m-d')]))
+        ->get(route('operator.print-jobs.waste', ['period' => 'range', 'from' => $from, 'to' => now()->format('Y-m-d')]))
         ->assertSeeInOrder(['8', 'hojas reimpresas']);
 });
 

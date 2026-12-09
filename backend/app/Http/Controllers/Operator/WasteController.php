@@ -16,10 +16,10 @@ use Throwable;
 class WasteController extends Controller
 {
     public const PERIODS = [
-        'semana' => 'Esta semana',
-        'mes' => 'Este mes',
-        'mes-pasado' => 'Mes pasado',
-        'rango' => 'Otras fechas',
+        'week' => 'Esta semana',
+        'month' => 'Este mes',
+        'last-month' => 'Mes pasado',
+        'range' => 'Otras fechas',
     ];
 
     public function index(Request $request, Business $business, WasteReport $report): View
@@ -45,14 +45,14 @@ class WasteController extends Controller
     public static function period(Request $request): array
     {
         $now = CarbonImmutable::now(config('printing.display_timezone'));
-        $period = (string) $request->query('periodo', 'mes');
+        $period = (string) $request->query('period', 'month');
 
-        if ($period === 'rango') {
+        if ($period === 'range') {
             try {
-                $from = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('desde'), $now->timezone);
-                $to = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('hasta'), $now->timezone);
+                $from = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('from'), $now->timezone);
+                $to = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('to'), $now->timezone);
                 if ($from && $to && $from <= $to) {
-                    return ['rango', $from->startOfDay(), $to->endOfDay()];
+                    return ['range', $from->startOfDay(), $to->endOfDay()];
                 }
             } catch (Throwable) {
                 // Falls back to this month below.
@@ -60,9 +60,9 @@ class WasteController extends Controller
         }
 
         return match ($period) {
-            'semana' => ['semana', $now->startOfWeek(), $now->endOfDay()],
-            'mes-pasado' => ['mes-pasado', $now->subMonthNoOverflow()->startOfMonth(), $now->subMonthNoOverflow()->endOfMonth()],
-            default => ['mes', $now->startOfMonth(), $now->endOfDay()],
+            'week' => ['week', $now->startOfWeek(), $now->endOfDay()],
+            'last-month' => ['last-month', $now->subMonthNoOverflow()->startOfMonth(), $now->subMonthNoOverflow()->endOfMonth()],
+            default => ['month', $now->startOfMonth(), $now->endOfDay()],
         };
     }
 }

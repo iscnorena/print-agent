@@ -40,7 +40,7 @@ Route::middleware('business')->group(function (): void {
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
-        Route::get('merma', [WasteController::class, 'index'])->name('waste');
+        Route::get('waste', [WasteController::class, 'index'])->name('waste');
     });
 
     // WhatsApp orders at the counter.
