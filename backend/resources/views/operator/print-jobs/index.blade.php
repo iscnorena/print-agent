@@ -33,6 +33,10 @@
         .image-pick:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .reasons label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
         .reasons label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+        .reprint-what { grid-template-columns: 1fr 1fr; }
+        .reprint-doc label { display: flex; justify-content: space-between; gap: 12px; }
+        .reprint-doc label span { min-width: 0; overflow-wrap: anywhere; }
+        .reprint-doc label small { flex-shrink: 0; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
         .search { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius); width: 280px; max-width: 100%; }
         .search:focus-within { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .search input { flex-grow: 1; min-width: 0; border: 0; font: inherit; font-size: 15px; color: var(--ink); background: transparent; outline: none; }
@@ -350,8 +354,16 @@
                         @endforeach
                     </div>
                 </fieldset>
+                <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 8px;">¿Qué se reimprime?</legend>
+                    <div class="reasons reprint-what">
+                        <label><input type="radio" name="what" value="all" checked> Todo</label>
+                        <label><input type="radio" name="what" value="pages"> Solo algunas páginas</label>
+                    </div>
+                </fieldset>
+                <div id="reprint-pages" class="stack" style="gap: 12px;" hidden></div>
                 @include('operator.print-jobs._paper-alert')
-                <p class="hint">Se imprime otra vez todo el pedido con las mismas opciones. Queda registrado para el reporte de merma.</p>
+                <p class="hint" id="reprint-hint"></p>
             </div>
             <div class="dialog-foot">
                 <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
@@ -551,7 +563,40 @@
                 showOficioAlert(reprintForm, button.dataset.oficio === '1');
                 document.getElementById('reprint-title').textContent = `#${button.dataset.folio}`;
                 document.getElementById('reprint-files').textContent = button.dataset.files;
+                const pagesBox = document.getElementById('reprint-pages');
+                pagesBox.replaceChildren(...JSON.parse(button.dataset.docs || '[]').map((doc, index) => {
+                    const field = document.createElement('div');
+                    field.className = 'field reprint-doc';
+                    const label = document.createElement('label');
+                    label.htmlFor = `reprint-pages-${index}`;
+                    const name = document.createElement('span');
+                    name.textContent = doc.name;
+                    const pages = document.createElement('small');
+                    pages.textContent = `págs. ${doc.pages}`;
+                    label.append(name, pages);
+                    const input = document.createElement('input');
+                    input.className = 'input';
+                    input.id = `reprint-pages-${index}`;
+                    input.name = `pages[${index}]`;
+                    input.inputMode = 'numeric';
+                    input.autocomplete = 'off';
+                    input.placeholder = 'Ej. 3 o 3-4';
+                    field.append(label, input);
+                    return field;
+                }));
+                showReprintPages(false);
                 reprintDialog.showModal();
+            });
+            const showReprintPages = (some) => {
+                const pagesBox = document.getElementById('reprint-pages');
+                pagesBox.hidden = !some;
+                document.getElementById('reprint-hint').textContent = some
+                    ? 'Cada página elegida sale una vez. Deja vacío lo que no se reimprime. Queda registrado para el reporte de merma.'
+                    : 'Se imprime otra vez todo con las mismas opciones. Queda registrado para el reporte de merma.';
+                if (some) pagesBox.querySelector('input')?.focus();
+            };
+            reprintForm.addEventListener('change', (event) => {
+                if (event.target.name === 'what') showReprintPages(event.target.value === 'pages');
             });
 
             // An oficio file just uploaded here: ask for its paper right away.

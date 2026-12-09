@@ -388,6 +388,18 @@ it('reprints a printed job at no charge, with the same options and the reason', 
         ->assertDontSee(route('operator.print-jobs.reprint', $reprint));
 });
 
+it('reprints only some pages of a counter job, once', function () {
+    $job = printedJob($this->printer, ['total_pages' => 5]);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.print-jobs.reprint', $job), ['reason' => 'smudged', 'what' => 'pages', 'pages' => [0 => '2, 4-5']])
+        ->assertSessionHasNoErrors();
+
+    expect(PrintJob::where('reprint_of_id', $job->id)->sole())
+        ->page_range->toBe('2,4-5')
+        ->copies->toBe(1);
+});
+
 it('reprints on the active printer when the original one was switched off', function () {
     $job = printedJob($this->printer);
     $this->printer->update(['status' => PrinterStatus::Disabled]);

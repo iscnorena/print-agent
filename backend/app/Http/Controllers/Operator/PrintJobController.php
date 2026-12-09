@@ -34,6 +34,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -187,7 +188,11 @@ class PrintJobController extends Controller
         }
 
         try {
-            $reprint = $service->reprint($printJob, ReprintReason::from($request->validated('reason')), $request->user());
+            $pages = $request->pages();
+            $reprint = $service->reprint($printJob, ReprintReason::from($request->validated('reason')), $request->user(), $pages === null ? null : ($pages[0] ?? []));
+        } catch (InvalidArgumentException) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['job' => "Esas páginas no están en el folio #{$folio}. Revisa los números."], 'queue');
         } catch (RuntimeException) {
             return redirect()->route('operator.print-jobs.index')
                 ->withErrors(['job' => "El folio #{$folio} no se pudo reimprimir: no hay una impresora activa."], 'queue');

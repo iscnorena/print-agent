@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Services\Orders\OrderCounter;
 use App\Services\Orders\OrderQuote;
 use Illuminate\Http\RedirectResponse;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -34,14 +35,17 @@ class OrderController extends Controller
     public function reprint(ReprintOrderRequest $request, Order $order, OrderCounter $counter): RedirectResponse
     {
         try {
-            $count = $counter->reprint($order, ReprintReason::from($request->validated('reason')), $request->user());
+            $count = $counter->reprint($order, ReprintReason::from($request->validated('reason')), $request->user(), $request->pages());
+        } catch (InvalidArgumentException) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['order' => "Esas páginas no están en el folio #{$order->folio}. Revisa los números."], 'queue');
         } catch (RuntimeException) {
             return redirect()->route('operator.print-jobs.index')
                 ->withErrors(['order' => "El folio #{$order->folio} no se puede reimprimir (todavía no se imprime o ya se borraron sus archivos)."], 'queue');
         }
 
         return redirect()->route('operator.print-jobs.index')
-            ->with('status', "Folio #{$order->folio} enviado otra vez a imprimir ({$count} ".($count === 1 ? 'trabajo' : 'trabajos').'), sin cobrar.');
+            ->with('status', "Folio #{$order->folio} enviado otra vez a imprimir".($request->pages() !== null ? ', solo las páginas elegidas' : '')." ({$count} ".($count === 1 ? 'trabajo' : 'trabajos').'), sin cobrar.');
     }
 
     public function download(Order $order, OrderCounter $counter): BinaryFileResponse|RedirectResponse

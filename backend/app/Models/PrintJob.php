@@ -106,6 +106,37 @@ class PrintJob extends Model
     }
 
     /**
+     * The counter user who sent this reprint.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function reprintedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reprinted_by');
+    }
+
+    /**
+     * Pages of its PDF it prints, e.g. [1, 2, 3].
+     *
+     * @return list<int>
+     */
+    public function printedPages(): array
+    {
+        return self::pagesInRange($this->page_range, (int) ($this->total_pages ?? count($this->page_color_areas ?? [])));
+    }
+
+    /**
+     * Sheets of paper it uses: its pages on each copy, half of them on both sides.
+     */
+    public function sheets(): int
+    {
+        $pages = count($this->printedPages());
+        $perCopy = $this->duplex === Duplex::Simplex ? $pages : (int) ceil($pages / 2);
+
+        return $perCopy * max(1, (int) $this->copies);
+    }
+
+    /**
      * Print options in words, e.g. "2 copias · B/N · doble cara · págs. 1-3".
      */
     public function optionsSummary(): string

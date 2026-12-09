@@ -48,7 +48,8 @@
                                     data-url="{{ route('operator.orders.reprint', $order) }}"
                                     data-folio="{{ $order->folio }}"
                                     data-oficio="{{ $order->printsOnOficio() ? 1 : 0 }}"
-                                    data-files="{{ implode(' · ', $order->filesSummary()) }}">Reimprimir</button>
+                                    data-files="{{ implode(' · ', $order->filesSummary()) }}"
+                                    data-docs="{{ json_encode(\App\Services\Orders\OrderCounter::reprintChoices($order)) }}">Reimprimir</button>
                             @endif
                         </td>
                     </tr>
@@ -109,7 +110,8 @@
                                 data-url="{{ route('operator.print-jobs.reprint', $job) }}"
                                 data-folio="{{ $job->folio ?? $job->id }}"
                                 data-oficio="{{ $job->paper === \App\Enums\Paper::Oficio ? 1 : 0 }}"
-                                data-files="{{ $job->original_name }}">Reimprimir</button>
+                                data-files="{{ $job->original_name }}"
+                                data-docs="{{ json_encode(\App\Services\Orders\OrderCounter::reprintChoices($job)) }}">Reimprimir</button>
                         @endif
                     </td>
                 </tr>
