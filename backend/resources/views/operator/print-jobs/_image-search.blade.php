@@ -92,7 +92,7 @@
                     }
                     return button;
                 }));
-                more.hidden = data.results.length < 5;
+                more.hidden = data.results.length < {{ \App\Services\Images\ImageBank::RESULTS }};
                 tellPicked();
             } catch (error) {
                 status.textContent = error.message;
