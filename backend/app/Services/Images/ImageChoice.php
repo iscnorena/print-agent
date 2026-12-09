@@ -6,7 +6,7 @@ use App\Models\BankImage;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * One result of an image search: from the bank ("b12") or still on Pixabay ("p345").
+ * One result of an image search: from the bank ("b12"), or still on Pixabay ("p345") or Wikimedia Commons ("w678").
  */
 final readonly class ImageChoice
 {
@@ -24,10 +24,12 @@ final readonly class ImageChoice
     /**
      * The small copy, to show it (the counter page or the bot's numbered sheet).
      */
-    public function thumbContents(PixabayClient $pixabay): string
+    public function thumbContents(): string
     {
-        return $this->bank !== null
-            ? (string) Storage::disk(config('printing.disk'))->get($this->bank->thumb_path)
-            : $pixabay->fetch($this->hit['thumb'] ?? '');
+        return match (true) {
+            $this->bank !== null => (string) Storage::disk(config('printing.disk'))->get($this->bank->thumb_path),
+            str_starts_with($this->key, 'w') => app(WikimediaClient::class)->fetch($this->hit['thumb'] ?? ''),
+            default => app(PixabayClient::class)->fetch($this->hit['thumb'] ?? ''),
+        };
     }
 }

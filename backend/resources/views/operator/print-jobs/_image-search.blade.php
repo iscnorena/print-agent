@@ -14,7 +14,7 @@
     <p class="hint" data-image-status role="status" aria-live="polite"></p>
     <div class="image-results" data-image-results></div>
     <button type="button" class="link-btn" data-image-more hidden style="align-self: flex-start; color: var(--accent); font-weight: 700;">Buscar más</button>
-    <p class="hint">Imágenes libres de <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a>, con búsqueda segura. Las menos usadas esta semana salen primero.</p>
+    <p class="hint">Imágenes libres de <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a> y retratos de <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>, con búsqueda segura. Las menos usadas esta semana salen primero.</p>
     <div data-image-picked hidden></div>
     <input type="hidden" name="image_query" data-image-query>
 </div>

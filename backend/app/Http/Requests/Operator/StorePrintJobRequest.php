@@ -37,7 +37,7 @@ class StorePrintJobRequest extends PrintOptionsRequest
             // Or images found with "Buscar imagen", printed as photos.
             'files' => ['required_without:images', 'array', 'max:'.self::MAX_FILES],
             'images' => ['nullable', 'array', 'max:'.self::MAX_FILES],
-            'images.*' => ['string', 'distinct', 'regex:/^[bp]\d+$/'],
+            'images.*' => ['string', 'distinct', 'regex:/^[bpw]\d+$/'],
             'image_query' => ['nullable', 'string', 'max:100'],
             'printer_id' => ['required', 'integer', Rule::exists('printers', 'id')
                 ->where('status', PrinterStatus::Active->value)
