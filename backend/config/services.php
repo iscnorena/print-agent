@@ -36,6 +36,13 @@ return [
         'username' => env('TELEGRAM_BOT_USERNAME'),
     ],
 
+    /*
+    | Free images for the counter's "Buscar imagen": key from https://pixabay.com/api/docs/
+    */
+    'pixabay' => [
+        'key' => env('PIXABAY_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

@@ -16,9 +16,11 @@
                 error.hidden = !message;
             };
 
+            // Images picked in the counter image search count as photos.
+            const picked = () => form.querySelectorAll('input[name="pixabay[]"]').length;
             const problem = (files) => {
-                if (files.length > 1 && !files.every(isPhoto)) return 'Sube un documento a la vez, o varias fotos juntas.';
-                if (files.length > Number(zone.dataset.maxFiles)) return `Sube máximo ${zone.dataset.maxFiles} fotos a la vez.`;
+                if ((files.length > 1 || (files.length && picked())) && !files.every(isPhoto)) return 'Sube un documento a la vez, o varias fotos juntas.';
+                if (files.length + picked() > Number(zone.dataset.maxFiles)) return `Sube máximo ${zone.dataset.maxFiles} fotos a la vez.`;
                 if (files.some((file) => !isPhoto(file) && file.size > Number(zone.dataset.maxKb) * 1024)) return `El archivo pesa demasiado (máximo ${Math.floor(Number(zone.dataset.maxKb) / 1024)} MB).`;
                 return '';
             };
@@ -31,7 +33,8 @@
                     input.value = '';
                     files = [];
                 }
-                const photos = files.length > 0 && files.every(isPhoto);
+                const photos = (files.length > 0 || picked() > 0) && files.every(isPhoto);
+                input.required = picked() === 0;
                 zone.classList.toggle('has-file', files.length > 0);
                 zone.querySelector('[data-empty]').hidden = files.length > 0;
                 zone.querySelector('[data-filled]').hidden = files.length === 0;
@@ -44,6 +47,7 @@
                 zone.querySelector('[data-file-size]').textContent = megabytes(files).toFixed(1) + ' MB';
             };
             input.addEventListener('change', refresh);
+            form.addEventListener('picks-change', refresh);
             // Going back in the browser may keep the chosen file.
             if (input.files.length) refresh();
 
