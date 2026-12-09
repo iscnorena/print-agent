@@ -88,11 +88,41 @@ it('tries again when the connection drops', function () {
         'pixabay.com/api/*' => Http::sequence()->pushFailedConnection()->push(['total' => 1, 'totalHits' => 1, 'hits' => [[
             'id' => 5, 'type' => 'photo', 'pageURL' => 'https://pixabay.com/photos/x-5/', 'tags' => 'volcán', 'webformatURL' => 'https://pixabay.com/get/w5.jpg',
             'largeImageURL' => 'https://pixabay.com/get/l5.jpg', 'imageWidth' => 1600, 'imageHeight' => 1200, 'user' => 'autor',
-        ]]]),
+        ]]])->whenEmpty(Http::response(['total' => 0, 'totalHits' => 0, 'hits' => []])),
     ]);
 
     ($this->search)(['q' => 'volcán'])->assertOk()->assertJsonPath('results.*.key', ['p5']);
 });
+
+it('shows Mexican images first and leaves out holidays of other countries', function () {
+    $hit = fn (int $id, string $tags): array => [
+        'id' => $id, 'type' => 'illustration', 'pageURL' => "https://pixabay.com/x-{$id}/", 'tags' => $tags, 'webformatURL' => "https://pixabay.com/get/w{$id}.jpg",
+        'largeImageURL' => "https://pixabay.com/get/l{$id}.jpg", 'imageWidth' => 1600, 'imageHeight' => 1200, 'user' => 'autor',
+    ];
+    Http::fake(['pixabay.com/api/*' => fn (Request $request) => Http::response(['hits' => match ($request['q']) {
+        'mexico independence' => [$hit(1, 'angel of independence, mexico, north america')],
+        'día de la independencia' => [$hit(2, 'cuatro de julio, estados unidos, independencia'), $hit(3, 'fuegos artificiales, usa'), $hit(4, 'grito, independencia'), $hit(1, 'méxico, bandera')],
+        default => [],
+    }])]);
+
+    ($this->search)(['q' => 'día de la independencia'])->assertOk()->assertJsonPath('results.*.key', ['p1', 'p4']);
+    Http::assertSent(fn (Request $request): bool => $request['q'] === 'mexico independence' && $request['lang'] === 'en');
+    expect(ImageBank::foreign('bandera, usa', ['bandera', 'usa']))->toBeFalse(); // Asked for it.
+});
+
+it('knows which searches are about Mexico', function (string $search, ?string $query) {
+    expect(ImageBank::mexicanQuery(ImageBank::words($search)))->toBe($query);
+})->with([
+    ['bandera de México', 'mexican flag'],
+    ['Revolución Mexicana', 'mexican revolution'],
+    ['día de muertos', 'day of the dead'],
+    ['pirámides', 'mexico pyramid'],
+    ['mapa de la república mexicana', 'mexican map'],
+    ['independencia de Estados Unidos', null],
+    ['bandera de Japón', null],
+    ['aparato digestivo', null],
+    ['mapa del mundo', null],
+]);
 
 it('says so when it cannot search', function () {
     Http::fake(['pixabay.com/*' => Http::response(['error' => 'down'], 500)]);
