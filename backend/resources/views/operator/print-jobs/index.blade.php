@@ -18,6 +18,19 @@
         .money-input { display: flex; align-items: center; gap: 6px; font-size: 28px; font-weight: 800; }
         .money-input input { width: 160px; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .reasons { display: grid; gap: 8px; }
+        .image-search { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+        .image-search-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+        .image-search-bar .input { min-height: 44px; }
+        @media (max-width: 420px) { .image-search-bar { grid-template-columns: 1fr auto; } .image-search-bar input { grid-column: 1 / -1; } }
+        .image-results { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+        .image-results:empty { display: none; }
+        @media (max-width: 520px) { .image-results { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        .image-pick { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; cursor: pointer; }
+        .image-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
+        .image-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .image-pick[aria-pressed="true"]::after { content: '✓'; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 800; display: grid; place-items: center; }
+        .image-uses { position: absolute; left: 4px; bottom: 4px; padding: 1px 7px; border-radius: 999px; background: rgba(17, 24, 39, .78); color: #fff; font-size: 11px; font-weight: 700; }
+        .image-pick:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .reasons label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
         .reasons label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
         .reprint-what { grid-template-columns: 1fr 1fr; }
@@ -102,6 +115,9 @@
                             @csrf
                             @include('partials.dropzone', ['inputId' => 'direct-file', 'prompt' => 'Elegir archivo o fotos'])
                             @foreach (array_unique([...$errors->get('files'), ...array_merge(...array_values($errors->get('files.*')))]) as $message) <div class="error">{{ $message }}</div> @endforeach
+                            @if ($imageSearch)
+                                @include('operator.print-jobs._image-search')
+                            @endif
 
                             @include('partials.images-per-sheet', ['inputId' => 'direct-per-sheet', 'small' => true])
 

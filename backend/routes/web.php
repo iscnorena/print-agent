@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
+use App\Http\Controllers\Operator\ImageSearchController;
 use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\WasteController;
@@ -41,6 +42,8 @@ Route::middleware('business')->group(function (): void {
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
         Route::get('waste', [WasteController::class, 'index'])->name('waste');
+        Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
+        Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
     });
 
     // WhatsApp orders at the counter.

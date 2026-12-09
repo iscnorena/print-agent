@@ -8,6 +8,7 @@ use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
+use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
 use App\Services\Orders\OrderCollector;
 use App\Services\WhatsApp\WhatsAppClient;
@@ -33,7 +34,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -46,7 +47,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -59,7 +60,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $business, $customer, self::input($message)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $business, $customer, self::input($message)),
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
 
@@ -110,9 +111,14 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
      */
-    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, Business $business, Customer $customer, string $input): ?string
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, Business $business, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
+
+        // "Buscar imagen": its button, its list, or asking for an image of something.
+        if ($images->available() && $images->handle($business, $customer, $input, $order?->status === OrderStatus::Quoting)) {
+            return null;
+        }
 
         if ($order === null && ($input === self::PRINT_BUTTON || self::wantsToPrint($input))) {
             return self::PRINT_REPLY;
@@ -125,6 +131,10 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         if ($order === null) {
             $buttons = [self::PRINT_BUTTON => 'Quiero imprimir'];
             $text = self::greeting($business);
+            if ($images->available()) {
+                $buttons[ImageSearchConversation::BUTTON] = 'Buscar imagen';
+                $text .= ' También te busco imágenes para tus tareas.';
+            }
             if ($business->humanChatLink() !== null) {
                 $buttons[self::HUMAN_BUTTON] = 'Hablar con alguien';
                 $text .= ' Si buscas otra cosa, como comprar algo de la papelería, toca Hablar con alguien.';

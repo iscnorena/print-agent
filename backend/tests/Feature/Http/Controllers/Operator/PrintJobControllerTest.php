@@ -181,7 +181,7 @@ describe('store', function () {
         $this->actingAs($this->operator)
             ->post(route('operator.print-jobs.store'), [])
             ->assertSessionHasErrors([
-                'files' => 'Elige un archivo o tus fotos.',
+                'files' => 'Elige un archivo o tus fotos, o busca una imagen.',
                 'printer_id',
                 'copies',
                 'duplex',
