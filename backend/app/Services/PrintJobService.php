@@ -20,9 +20,11 @@ use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
 use App\Services\Documents\PreparedUpload;
+use App\Services\Orders\OrderSubmission;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
@@ -129,12 +131,20 @@ class PrintJobService
 
     /**
      * Print a printed job again at no charge (jam, smudged sheet…), with the same
-     * pages and options. The original stays as it was; the reprint keeps the reason.
+     * options. Given pages, only those of the ones it printed, once each. The
+     * original stays as it was; the reprint keeps the reason.
+     *
+     * @param  list<int>|null  $pages
      */
-    public function reprint(PrintJob $original, ReprintReason $reason, ?User $user): PrintJob
+    public function reprint(PrintJob $original, ReprintReason $reason, ?User $user, ?array $pages = null): PrintJob
     {
         if ($original->status !== PrintJobStatus::Printed) {
             throw new RuntimeException("Job {$original->id} was not printed; it cannot be reprinted.");
+        }
+
+        $selected = $pages === null ? null : array_values(array_intersect($original->printedPages(), $pages));
+        if ($selected === []) {
+            throw new InvalidArgumentException("Job {$original->id} does not print any of those pages.");
         }
 
         $disk = Storage::disk(config('printing.disk'));
@@ -151,6 +161,10 @@ class PrintJobService
             'reprint_reason' => $reason,
             'reprinted_by' => $user?->id,
         ]);
+        if ($selected !== null) {
+            $job->page_range = OrderSubmission::ranges($selected);
+            $job->copies = 1;
+        }
         // The original printer may be switched off since; then the location's active one prints it.
         $printer = $original->printer?->status === PrinterStatus::Active ? $original->printer : $original->location->defaultPrinter();
         $job->printer_id = $printer?->id;

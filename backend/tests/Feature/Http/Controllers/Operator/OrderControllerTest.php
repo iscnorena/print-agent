@@ -210,6 +210,46 @@ it('asks why it is reprinted', function () {
         ->assertSessionHasErrors(['reason' => 'Elige por qué se reimprime.'], errorBag: 'queue');
 });
 
+it('reprints only the pages the counter chose, once each', function () {
+    $order = confirmedOrder();
+    $order->update(['copies' => 3]);
+    $order->printJobs()->update(['copies' => 3]);
+    printEverything($order);
+
+    $this->actingAs($this->operator)
+        ->get(route('operator.print-jobs.index'))
+        ->assertSee(e(json_encode([['name' => 'Tarea de inglés.pdf', 'pages' => '1-2']])), false);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.orders.reprint', $order), ['reason' => 'jam', 'what' => 'pages', 'pages' => [0 => '2']])
+        ->assertSessionHas('status', "Folio #{$order->folio} enviado otra vez a imprimir, solo las páginas elegidas (1 trabajo), sin cobrar.");
+
+    $reprint = PrintJob::whereNotNull('reprint_of_id')->sole();
+    expect($reprint)
+        ->page_range->toBe('2')
+        ->copies->toBe(1)
+        ->color->toBeFalse();
+});
+
+it('says so when the chosen pages are not in the order', function () {
+    $order = confirmedOrder();
+    printEverything($order);
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.orders.reprint', $order), ['reason' => 'jam', 'what' => 'pages', 'pages' => [0 => '7-9']])
+        ->assertSessionHasErrors(['order' => "Esas páginas no están en el folio #{$order->folio}. Revisa los números."], errorBag: 'queue');
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.orders.reprint', $order), ['reason' => 'jam', 'what' => 'pages', 'pages' => [0 => '']])
+        ->assertSessionHasErrors(['pages' => 'Escribe qué páginas se reimprimen.'], errorBag: 'queue');
+
+    $this->actingAs($this->operator)
+        ->post(route('operator.orders.reprint', $order), ['reason' => 'jam', 'what' => 'pages', 'pages' => [0 => 'la tres']])
+        ->assertSessionHasErrors(['pages.0' => 'Escribe las páginas así: 3 o 3-4, 7'], errorBag: 'queue');
+
+    expect(PrintJob::whereNotNull('reprint_of_id')->count())->toBe(0);
+});
+
 it('keeps files in a folder per month, in Mexico time', function () {
     $order = Order::factory()->create();
     $order->forceFill(['created_at' => '2026-12-01 03:00:00'])->save();

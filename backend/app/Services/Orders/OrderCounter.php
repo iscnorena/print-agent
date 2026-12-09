@@ -12,9 +12,11 @@ use App\Models\OrderFile;
 use App\Models\PrintJob;
 use App\Models\User;
 use App\Services\PrintJobService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use RuntimeException;
 use ZipArchive;
 
@@ -59,17 +61,77 @@ class OrderCounter
      *
      * @return int jobs sent again
      */
-    public function reprint(Order $order, ReprintReason $reason, ?User $user): int
+    /**
+     * Print the order again at no charge. Given pages per document (by its place
+     * in documents()), only those; a document left out is not reprinted.
+     *
+     * @param  array<int, list<int>>|null  $pagesByDocument
+     */
+    public function reprint(Order $order, ReprintReason $reason, ?User $user, ?array $pagesByDocument = null): int
     {
         $order->load('printJobs');
         if (! $order->canBeReprinted()) {
             throw new RuntimeException("Order {$order->folio} cannot be reprinted.");
         }
 
-        return DB::transaction(fn (): int => $order->printJobs
+        return DB::transaction(function () use ($order, $reason, $user, $pagesByDocument): int {
+            $count = 0;
+            foreach (self::documents($order) as $index => $document) {
+                $pages = $pagesByDocument === null ? null : ($pagesByDocument[$index] ?? []);
+                foreach ($document['jobs'] as $job) {
+                    if ($pages !== null && array_intersect($job->printedPages(), $pages) === []) {
+                        continue;
+                    }
+                    $this->jobs->reprint($job, $reason, $user, $pages);
+                    $count++;
+                }
+            }
+
+            if ($count === 0) {
+                throw new InvalidArgumentException("Order {$order->folio} does not print any of those pages.");
+            }
+
+            return $count;
+        });
+    }
+
+    /**
+     * The order's documents as the counter sees them: each file (or the photo
+     * sheets) with the pages printed of it and the jobs that print them. A PDF
+     * split in color and grayscale pages is one document.
+     *
+     * @return list<array{name: string, pages: list<int>, jobs: Collection<int, PrintJob>}>
+     */
+    public static function documents(Order $order): array
+    {
+        return $order->printJobs
             ->whereNull('reprint_of_id')
-            ->each(fn (PrintJob $job) => $this->jobs->reprint($job, $reason, $user))
-            ->count());
+            ->sortBy('id')
+            ->groupBy(fn (PrintJob $job): string => (string) $job->original_name)
+            ->map(fn (Collection $jobs, string $name): array => [
+                'name' => $name,
+                'pages' => $jobs->flatMap(fn (PrintJob $job): array => $job->printedPages())->unique()->sort()->values()->all(),
+                'jobs' => $jobs->values(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Documents of an order or of one job for the reprint dialog: name and pages, e.g. "1-10".
+     *
+     * @return list<array{name: string, pages: string}>
+     */
+    public static function reprintChoices(Order|PrintJob $subject): array
+    {
+        $documents = $subject instanceof Order
+            ? self::documents($subject)
+            : [['name' => (string) $subject->original_name, 'pages' => $subject->printedPages()]];
+
+        return array_map(fn (array $document): array => [
+            'name' => $document['name'],
+            'pages' => OrderSubmission::ranges($document['pages']),
+        ], $documents);
     }
 
     /**

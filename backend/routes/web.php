@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PrintJobController;
+use App\Http\Controllers\Operator\WasteController;
 use App\Models\Business;
 use Illuminate\Support\Facades\Route;
 
@@ -39,6 +40,7 @@ Route::middleware('business')->group(function (): void {
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
+        Route::get('merma', [WasteController::class, 'index'])->name('waste');
     });
 
     // WhatsApp orders at the counter.
