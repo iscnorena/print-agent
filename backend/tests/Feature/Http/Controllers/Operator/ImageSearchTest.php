@@ -124,6 +124,57 @@ it('knows which searches are about Mexico', function (string $search, ?string $q
     ['mapa del mundo', null],
 ]);
 
+it('brings portraits of historical figures from Wikimedia Commons, only free ones', function () {
+    $file = fn (int $id, string $title, string $license, int $width = 900, int $height = 1200): array => [
+        'pageid' => $id, 'index' => $id, 'title' => "File:{$title}",
+        'imageinfo' => [[
+            'width' => $width, 'height' => $height, 'descriptionurl' => "https://commons.wikimedia.org/wiki/File:{$id}",
+            'url' => "https://upload.wikimedia.org/wikipedia/commons/a/ab/{$id}.jpg",
+            'thumburl' => "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/{$id}.jpg/1280px-{$id}.jpg",
+            'extmetadata' => ['LicenseShortName' => ['value' => $license], 'Artist' => ['value' => '<a href="#">Anónimo</a>']],
+        ]],
+    ];
+    Http::fake([
+        'commons.wikimedia.org/*' => Http::response(['query' => ['pages' => [
+            '2' => $file(2, 'Miguel Hidalgo y Costilla.jpg', 'Public domain'),
+            '1' => $file(1, 'Miguel Hidalgo retrato.png', 'CC0'),
+            '3' => $file(3, 'Mosaico Miguel Hidalgo.jpg', 'CC BY-SA 4.0'),
+            '4' => $file(4, 'Hidalgo signature.jpg', 'Public domain'),
+            '5' => $file(5, 'Hidalgo chiquito.jpg', 'Public domain', 249, 300),
+            '6' => $file(6, 'Av. Miguel Hidalgo, Ciudad de México.jpg', 'Public domain'),
+        ]]]),
+        'thumb.wikimedia.org/*' => Http::response(photoJpeg(120, 90, 60, 900, 1200)),
+        'pixabay.com/api/*' => Http::response(['hits' => []]),
+    ]);
+
+    ($this->search)(['q' => 'imagen de Miguel Hidalgo'])
+        ->assertOk()
+        ->assertJsonPath('results.*.key', ['w1', 'w2'])
+        ->assertJsonPath('results.0.thumb', 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/1.jpg/500px-1.jpg')
+        ->assertJsonPath('results.1.tags', 'Miguel Hidalgo y Costilla');
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'commons.wikimedia.org')
+        && $request['gsrsearch'] === 'Miguel Hidalgo y Costilla filetype:bitmap' && $request->hasHeader('User-Agent', 'PrintShopImageSearch/1.0'));
+
+    ($this->printImages)(['w2'], 'Miguel Hidalgo')->assertSessionHasNoErrors();
+    expect(BankImage::sole())->source->toBe('wikimedia')->source_id->toBe('2')->author->toBe('Anónimo')
+        ->and(Storage::disk('local')->exists('bank/wikimedia-2.jpg'))->toBeTrue();
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/2.jpg/1280px-2.jpg');
+});
+
+it('knows which searches are portraits', function (string $search, ?string $query) {
+    expect(ImageBank::portraitQuery($search, ImageBank::words($search)))->toBe($query);
+})->with([
+    ['Hidalgo', 'Miguel Hidalgo y Costilla'],
+    ['imagen de Emiliano Zapata', 'Emiliano Zapata'],
+    ['pancho villa', 'Pancho Villa'],
+    ['la corregidora', 'Josefa Ortiz de Domínguez'],
+    ['Sor Juana', 'Sor Juana Inés de la Cruz'],
+    ['niños héroes', 'Niños Héroes'],
+    ['retrato de Albert Einstein', 'Albert Einstein'],
+    ['villa navideña', null],
+    ['aparato digestivo', null],
+]);
+
 it('says so when it cannot search', function () {
     Http::fake(['pixabay.com/*' => Http::response(['error' => 'down'], 500)]);
 

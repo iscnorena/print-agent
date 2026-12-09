@@ -25,7 +25,7 @@ class ImageSearchController extends Controller
             'q' => ['required', 'string', 'max:100'],
             'type' => ['nullable', 'in:'.implode(',', array_keys(PixabayClient::TYPES))],
             'exclude' => ['nullable', 'array', 'max:200'],
-            'exclude.*' => ['string', 'regex:/^[bp]\d+$/'],
+            'exclude.*' => ['string', 'regex:/^[bpw]\d+$/'],
         ]);
 
         try {

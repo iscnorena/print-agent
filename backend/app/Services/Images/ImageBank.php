@@ -46,11 +46,44 @@ class ImageBank
         [['himno'], 'mexican flag'],
         [['muerto'], 'day of the dead'],
         [['catrina'], 'catrina'],
-        [['juarez'], 'benito juarez'],
         [['piramid'], 'mexico pyramid'],
         [['azteca'], 'aztec'],
         [['mapa', 'mexic'], 'mexican map'],
         [['republica', 'mexic'], 'mexican map'],
+    ];
+
+    /**
+     * Mexican historical figures: their portraits come from Wikimedia Commons
+     * (Pixabay has almost none). Each search word must start with one of the beginnings.
+     */
+    private const PORTRAITS = [
+        [['hidalgo'], 'Miguel Hidalgo y Costilla'],
+        [['morelos'], 'José María Morelos'],
+        [['allende'], 'Ignacio Allende'],
+        [['josefa'], 'Josefa Ortiz de Domínguez'],
+        [['corregidora'], 'Josefa Ortiz de Domínguez'],
+        [['leona'], 'Leona Vicario'],
+        [['vicente', 'guerrero'], 'Vicente Guerrero'],
+        [['iturbide'], 'Agustín de Iturbide'],
+        [['guadalupe', 'victoria'], 'Guadalupe Victoria'],
+        [['juarez'], 'Benito Juárez'],
+        [['zaragoza'], 'Ignacio Zaragoza'],
+        [['santa', 'anna'], 'Antonio López de Santa Anna'],
+        [['maximiliano'], 'Maximiliano de Habsburgo'],
+        [['porfirio'], 'Porfirio Díaz'],
+        [['madero'], 'Francisco I. Madero'],
+        [['zapata'], 'Emiliano Zapata'],
+        [['pancho', 'villa'], 'Pancho Villa'],
+        [['francisco', 'villa'], 'Pancho Villa'],
+        [['carranza'], 'Venustiano Carranza'],
+        [['obregon'], 'Álvaro Obregón'],
+        [['lazaro', 'cardena'], 'Lázaro Cárdenas'],
+        [['cuauhtemoc'], 'Cuauhtémoc'],
+        [['moctezuma'], 'Moctezuma'],
+        [['nezahualcoyotl'], 'Nezahualcóyotl'],
+        [['sor', 'juana'], 'Sor Juana Inés de la Cruz'],
+        [['nino', 'hero'], 'Niños Héroes'],
+        [['frida'], 'Frida Kahlo'],
     ];
 
     /** Countries named in a search: then it is not about Mexico. */
@@ -64,7 +97,7 @@ class ImageBank
         'imagen', 'imagenes', 'dibujo', 'dibujos', 'foto', 'fotos', 'ilustracion', 'ilustraciones', 'busco', 'buscar', 'necesito', 'quiero', 'ocupo', 'me', 'mi', 'su', 'tu', 'porfa', 'favor',
         'imprimir', 'imprime', 'imprimen', 'impresion', 'tienes', 'tienen', 'puedes', 'pueden', 'manda', 'mandar', 'mandas', 'hola', 'buenas', 'buenos', 'dias', 'tardes', 'noches'];
 
-    public function __construct(private PixabayClient $pixabay) {}
+    public function __construct(private PixabayClient $pixabay, private WikimediaClient $wikimedia) {}
 
     public function enabled(): bool
     {
@@ -139,6 +172,21 @@ class ImageBank
             $taken["b{$image->id}"] = true;
         }
 
+        // Portraits of historical figures: Wikimedia Commons, before Pixabay.
+        if (count($choices) < self::RESULTS && ($portrait = self::portraitQuery($query, $words)) !== null) {
+            $hits = $this->wikimedia->search($portrait);
+            $banked = BankImage::query()->where('source', 'wikimedia')->whereIn('source_id', array_map(fn (array $hit): string => (string) $hit['id'], $hits))->get()->keyBy('source_id');
+            foreach ($hits as $hit) {
+                $image = $banked->get((string) $hit['id']);
+                $key = $image !== null ? "b{$image->id}" : "w{$hit['id']}";
+                if (isset($taken[$key]) || count($choices) >= self::RESULTS) {
+                    continue;
+                }
+                $choices[] = $image !== null ? new ImageChoice($key, $image->tags, $this->recentUses($business, $image), $image) : new ImageChoice($key, $hit['tags'], hit: $hit);
+                $taken[$key] = true;
+            }
+        }
+
         // Customers are in Mexico: national topics are looked up first the way
         // Pixabay finds them (in English, "mexican flag"), then the search as written.
         $searches = [[implode(' ', self::topicWords($query)), 'es', self::MAX_PAGES]];
@@ -191,7 +239,8 @@ class ImageBank
     {
         $image = match (true) {
             preg_match('/^b(\d+)$/', $key, $match) === 1 => BankImage::find((int) $match[1]),
-            preg_match('/^p(\d+)$/', $key, $match) === 1 => $this->fromPixabay((int) $match[1], $query),
+            preg_match('/^p(\d+)$/', $key, $match) === 1 => $this->download('pixabay', $this->pixabay->hit((int) $match[1]), $query),
+            preg_match('/^w(\d+)$/', $key, $match) === 1 => $this->download('wikimedia', $this->wikimedia->hit((int) $match[1]), $query),
             default => null,
         } ?? throw new MediaRejected('Esa imagen ya no está disponible. Vuelve a buscarla.');
 
@@ -219,6 +268,29 @@ class ImageBank
         }
 
         return array_diff(array_intersect($tagWords, self::FOREIGN), $asked) !== [];
+    }
+
+    /**
+     * What to ask Wikimedia Commons for, or null when the search is not a portrait:
+     * a Mexican historical figure, or anything with "retrato".
+     *
+     * @param  list<string>  $words  words of the search
+     */
+    public static function portraitQuery(string $query, array $words): ?string
+    {
+        $has = fn (string $start): bool => array_filter($words, fn (string $word): bool => str_starts_with($word, $start)) !== [];
+        foreach (self::PORTRAITS as [$starts, $name]) {
+            if (array_filter($starts, fn (string $start): bool => ! $has($start)) === []) {
+                return $name;
+            }
+        }
+        if (in_array('retrato', $words, true)) {
+            $person = trim((string) preg_replace('/^(de|del)\s+/iu', '', trim((string) preg_replace('/\bretratos?\b/iu', '', self::topic($query)))));
+
+            return $person !== '' ? $person : null;
+        }
+
+        return null;
     }
 
     /**
@@ -259,24 +331,28 @@ class ImageBank
         return ' '.implode(' ', $words).' ';
     }
 
-    private function fromPixabay(int $id, ?string $query): ?BankImage
+    /**
+     * @param  array{id: int, type: string, thumb: string, image: string, width: int, height: int, tags: string, user: string, page: string}|null  $hit
+     */
+    private function download(string $source, ?array $hit, ?string $query): BankImage
     {
-        $existing = BankImage::query()->where('source', 'pixabay')->where('source_id', (string) $id)->first();
+        $hit ?? throw new MediaRejected('Esa imagen ya no está en la búsqueda. Vuelve a buscarla.');
+        $id = $hit['id'];
+        $existing = BankImage::query()->where('source', $source)->where('source_id', (string) $id)->first();
         if ($existing !== null) {
             return $existing;
         }
 
-        $hit = $this->pixabay->hit($id) ?? throw new MediaRejected('Esa imagen ya no está en la búsqueda. Vuelve a buscarla.');
-        $contents = $this->pixabay->fetch($hit['image']);
+        $contents = $source === 'wikimedia' ? $this->wikimedia->fetch($hit['image']) : $this->pixabay->fetch($hit['image']);
         [$width, $height] = @getimagesizefromstring($contents) ?: throw MediaRejected::damaged();
 
         $disk = Storage::disk(config('printing.disk'));
-        $name = 'bank/pixabay-'.$id;
+        $name = "bank/{$source}-{$id}";
         $disk->put("{$name}.jpg", $contents);
         $disk->put("{$name}-thumb.jpg", self::thumbnail($contents));
 
         return DB::transaction(fn (): BankImage => BankImage::firstOrCreate(
-            ['source' => 'pixabay', 'source_id' => (string) $id],
+            ['source' => $source, 'source_id' => (string) $id],
             [
                 'kind' => $hit['type'] === 'photo' ? 'photo' : 'illustration',
                 'path' => "{$name}.jpg",

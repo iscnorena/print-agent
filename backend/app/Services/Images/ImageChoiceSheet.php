@@ -17,8 +17,6 @@ class ImageChoiceSheet
 
     private const GAP = 16;
 
-    public function __construct(private PixabayClient $pixabay) {}
-
     /**
      * @param  list<ImageChoice>  $choices
      */
@@ -38,7 +36,7 @@ class ImageChoiceSheet
             $y = self::GAP + intdiv($index, self::COLUMNS) * (self::CELL + self::GAP);
             imagefilledrectangle($canvas, $x, $y, $x + self::CELL - 1, $y + self::CELL - 1, $white);
 
-            $image = @imagecreatefromstring($choice->thumbContents($this->pixabay));
+            $image = @imagecreatefromstring($choice->thumbContents());
             if ($image instanceof GdImage) {
                 $scale = min((self::CELL - 12) / imagesx($image), (self::CELL - 12) / imagesy($image));
                 $width = (int) round(imagesx($image) * $scale);
