@@ -8,6 +8,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Free images from Pixabay, always with SafeSearch and in Spanish. Each call
@@ -50,7 +51,8 @@ class PixabayClient
             }
 
             try {
-                $response = Http::timeout(15)->get(self::API, [
+                // A dropped connection gets two more tries before the customer hears of it.
+                $response = Http::timeout(15)->retry(3, 500, fn (Throwable $e): bool => $e instanceof ConnectionException, throw: false)->get(self::API, [
                     'key' => config('services.pixabay.key'),
                     'q' => Str::limit($query, 100, ''),
                     'lang' => 'es',
@@ -66,7 +68,10 @@ class PixabayClient
                 }
                 $response->throw();
             } catch (ConnectionException|RequestException $e) {
-                logger()->warning('Pixabay: search failed', ['status' => $e instanceof RequestException ? $e->response->status() : null]);
+                logger()->warning('Pixabay: search failed', [
+                    'status' => $e instanceof RequestException ? $e->response->status() : null,
+                    'error' => str_replace((string) config('services.pixabay.key'), '***', $e->getMessage()),
+                ]);
 
                 throw new PixabayUnavailable('No se pudo buscar en este momento. Intenta otra vez en un rato.');
             }
@@ -116,7 +121,7 @@ class PixabayClient
         }
 
         try {
-            return Http::timeout(30)->get($url)->throw()->body();
+            return Http::timeout(30)->retry(3, 500, fn (Throwable $e): bool => $e instanceof ConnectionException, throw: false)->get($url)->throw()->body();
         } catch (ConnectionException|RequestException) {
             throw new MediaRejected('No se pudo descargar la imagen. Intenta otra vez.');
         }

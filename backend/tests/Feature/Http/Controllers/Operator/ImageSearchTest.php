@@ -27,15 +27,15 @@ beforeEach(function () {
     ]);
 });
 
-it('shows 5 images, and 5 more with "Buscar más", from one Pixabay call', function () {
+it('shows 6 images, and 6 more with "Buscar más", from one Pixabay call', function () {
     fakePixabay(12);
 
     ($this->search)(['q' => '  aparato   digestivo ', 'type' => 'illustration'])
         ->assertOk()
-        ->assertJsonCount(5, 'results')
+        ->assertJsonCount(6, 'results')
         ->assertJsonPath('results.0', ['key' => 'p1001', 'thumb' => 'https://pixabay.com/get/web1.jpg', 'tags' => 'aparato digestivo, cuerpo', 'uses' => 0]);
-    ($this->search)(['q' => 'aparato digestivo', 'exclude' => ['p1001', 'p1002', 'p1003', 'p1004', 'p1005']])
-        ->assertJsonPath('results.*.key', ['p1006', 'p1007', 'p1008', 'p1009', 'p1010']);
+    ($this->search)(['q' => 'aparato digestivo', 'exclude' => ['p1001', 'p1002', 'p1003', 'p1004', 'p1005', 'p1006']])
+        ->assertJsonPath('results.*.key', ['p1007', 'p1008', 'p1009', 'p1010', 'p1011', 'p1012']);
 
     Http::assertSentCount(1);
     Http::assertSent(fn (Request $request): bool => $request['q'] === 'aparato digestivo' && $request['safesearch'] === 'true'
@@ -81,6 +81,17 @@ it('counts the rotation per shop', function () {
     config(['services.pixabay.key' => null]);
 
     ($this->search)(['q' => 'volcanes'])->assertJsonPath('results.0.uses', 0);
+});
+
+it('tries again when the connection drops', function () {
+    Http::fake([
+        'pixabay.com/api/*' => Http::sequence()->pushFailedConnection()->push(['total' => 1, 'totalHits' => 1, 'hits' => [[
+            'id' => 5, 'type' => 'photo', 'pageURL' => 'https://pixabay.com/photos/x-5/', 'tags' => 'volcán', 'webformatURL' => 'https://pixabay.com/get/w5.jpg',
+            'largeImageURL' => 'https://pixabay.com/get/l5.jpg', 'imageWidth' => 1600, 'imageHeight' => 1200, 'user' => 'autor',
+        ]]]),
+    ]);
+
+    ($this->search)(['q' => 'volcán'])->assertOk()->assertJsonPath('results.*.key', ['p5']);
 });
 
 it('says so when it cannot search', function () {

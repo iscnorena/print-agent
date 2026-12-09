@@ -19,8 +19,8 @@ use Illuminate\Support\Str;
  */
 class ImageBank
 {
-    /** Shown per search, and per "Buscar más". */
-    public const RESULTS = 5;
+    /** Shown per search, and per "Buscar más": a whole sheet at 6 per sheet. */
+    public const RESULTS = 6;
 
     /** Uses counted for the rotation. */
     public const ROTATION_DAYS = 7;

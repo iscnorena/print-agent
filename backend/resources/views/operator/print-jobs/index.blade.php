@@ -22,9 +22,8 @@
         .image-search-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
         .image-search-bar .input { min-height: 44px; }
         @media (max-width: 420px) { .image-search-bar { grid-template-columns: 1fr auto; } .image-search-bar input { grid-column: 1 / -1; } }
-        .image-results { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+        .image-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
         .image-results:empty { display: none; }
-        @media (max-width: 520px) { .image-results { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         .image-pick { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; cursor: pointer; }
         .image-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
         .image-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
