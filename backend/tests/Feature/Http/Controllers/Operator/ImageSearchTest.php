@@ -1,11 +1,14 @@
 <?php
 
+use App\Enums\Channel;
 use App\Enums\PrintJobStatus;
+use App\Models\BankImage;
 use App\Models\Business;
 use App\Models\Location;
 use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
+use App\Services\Images\ImageBank;
 use App\Services\Images\PixabayClient;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -18,82 +21,97 @@ beforeEach(function () {
     $this->location = Location::factory()->create(['business_id' => $this->business->id]);
     $this->printer = Printer::factory()->create(['location_id' => $this->location->id, 'supports_color' => true]);
     $this->operator = User::factory()->create(['business_id' => $this->business->id]);
+    $this->search = fn (array $params) => $this->actingAs($this->operator)->getJson(route('operator.print-jobs.images', $params));
+    $this->printImages = fn (array $keys, string $query = 'aparato digestivo') => $this->actingAs($this->operator)->post(route('operator.print-jobs.store'), [
+        'images' => $keys, 'image_query' => $query, 'printer_id' => $this->printer->id, 'copies' => 1, 'duplex' => 'simplex', 'color' => '1', 'images_per_sheet' => 2,
+    ]);
 });
 
-/**
- * Pixabay answering a search with N images, and the images themselves.
- */
-function fakePixabay(int $hits = 8): void
-{
-    Http::fake([
-        'pixabay.com/api/*' => Http::response(['total' => $hits, 'totalHits' => $hits, 'hits' => array_map(fn (int $i): array => [
-            'id' => 1000 + $i, 'pageURL' => "https://pixabay.com/illustrations/x-{$i}/", 'tags' => 'aparato, digestivo',
-            'webformatURL' => "https://pixabay.com/get/web{$i}.png", 'largeImageURL' => "https://pixabay.com/get/large{$i}.jpg",
-            'imageWidth' => 1920, 'imageHeight' => 1280, 'user' => 'autor',
-        ], range(1, $hits))]),
-        'pixabay.com/get/*' => Http::response(photoJpeg(200, 30, 30, 1280, 853)),
-    ]);
-}
+it('shows 5 images, and 5 more with "Buscar más", from one Pixabay call', function () {
+    fakePixabay(12);
 
-it('finds 5 images with SafeSearch, in Spanish, and remembers the search for a day', function () {
-    fakePixabay();
-
-    $this->actingAs($this->operator)
-        ->getJson(route('operator.print-jobs.images', ['q' => '  aparato   digestivo ', 'tipo' => 'ilustracion']))
+    ($this->search)(['q' => '  aparato   digestivo ', 'type' => 'illustration'])
         ->assertOk()
         ->assertJsonCount(5, 'results')
-        ->assertJsonPath('results.0', [
-            'id' => 1001, 'thumb' => 'https://pixabay.com/get/web1.png', 'width' => 1920, 'height' => 1280,
-            'tags' => 'aparato, digestivo', 'user' => 'autor', 'page' => 'https://pixabay.com/illustrations/x-1/',
-        ]);
-    $this->getJson(route('operator.print-jobs.images', ['q' => 'Aparato digestivo']))->assertJsonCount(5, 'results');
+        ->assertJsonPath('results.0', ['key' => 'p1001', 'thumb' => 'https://pixabay.com/get/web1.jpg', 'tags' => 'aparato digestivo, cuerpo', 'uses' => 0]);
+    ($this->search)(['q' => 'aparato digestivo', 'exclude' => ['p1001', 'p1002', 'p1003', 'p1004', 'p1005']])
+        ->assertJsonPath('results.*.key', ['p1006', 'p1007', 'p1008', 'p1009', 'p1010']);
 
     Http::assertSentCount(1);
     Http::assertSent(fn (Request $request): bool => $request['q'] === 'aparato digestivo' && $request['safesearch'] === 'true'
-        && $request['lang'] === 'es' && $request['image_type'] === 'illustration' && $request['per_page'] === PixabayClient::RESULTS
-        && $request['key'] === 'test-key');
+        && $request['lang'] === 'es' && $request['image_type'] === 'illustration' && $request['per_page'] === PixabayClient::PER_PAGE);
 });
 
-it('says so when Pixabay does not answer', function () {
+it('keeps printed images in the bank and finds them there first, least used first', function () {
+    fakePixabay(8);
+    ($this->search)(['q' => 'aparato digestivo']);
+
+    ($this->printImages)(['p1001', 'p1002'])->assertSessionHasNoErrors();
+    expect(PrintJob::sole())->original_name->toBe('2 fotos, 2 por hoja')->status->toBe(PrintJobStatus::Queued)
+        ->and(BankImage::count())->toBe(2);
+    $used = BankImage::firstWhere('source_id', '1001');
+    $other = BankImage::firstWhere('source_id', '1002');
+    expect(Storage::disk('local')->exists($used->path))->toBeTrue()
+        ->and($used->keywords)->toContain(' aparato ')->toContain(' digestivo ');
+
+    // 1001 printed once more: 1002 goes first now, and words of a new search are learned.
+    ($this->printImages)(["b{$used->id}"], 'sistema digestivo')->assertSessionHasNoErrors();
+
+    Http::fake(); // The bank answers by itself (Pixabay would only fill the rest).
+    config(['services.pixabay.key' => null]);
+    ($this->search)(['q' => 'sistema digestivo'])
+        ->assertOk()
+        ->assertJsonPath('results.*.key', ["b{$used->id}"]);
+    ($this->search)(['q' => 'digestivos'])
+        ->assertJsonPath('results.*.key', ["b{$other->id}", "b{$used->id}"])
+        ->assertJsonPath('results.1.uses', 2)
+        ->assertJsonPath('results.0.thumb', route('operator.print-jobs.images.thumb', $other));
+    Http::assertNothingSent();
+
+    $this->get(route('operator.print-jobs.images.thumb', $other))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+});
+
+it('counts the rotation per shop', function () {
+    $image = BankImage::create([
+        'source' => 'pixabay', 'source_id' => '7', 'kind' => 'illustration', 'path' => 'bank/7.jpg', 'thumb_path' => 'bank/7-thumb.jpg',
+        'width' => 800, 'height' => 600, 'tags' => 'volcán', 'keywords' => ImageBank::keywords('volcán'),
+    ]);
+    $image->uses()->create(['business_id' => Business::factory()->create()->id, 'channel' => Channel::Web]);
+    $image->uses()->create(['business_id' => $this->business->id, 'channel' => Channel::Web])->forceFill(['created_at' => now()->subDays(8)])->save();
+    config(['services.pixabay.key' => null]);
+
+    ($this->search)(['q' => 'volcanes'])->assertJsonPath('results.0.uses', 0);
+});
+
+it('says so when it cannot search', function () {
     Http::fake(['pixabay.com/*' => Http::response(['error' => 'down'], 500)]);
 
-    $this->actingAs($this->operator)
-        ->getJson(route('operator.print-jobs.images', ['q' => 'volcán']))
+    ($this->search)(['q' => 'volcán'])
         ->assertStatus(503)
-        ->assertJsonPath('message', 'Pixabay no respondió. Intenta otra vez en un momento.');
-});
-
-it('prints the chosen images as photos', function () {
-    fakePixabay();
-    $this->actingAs($this->operator)->getJson(route('operator.print-jobs.images', ['q' => 'aparato digestivo']));
-
-    $this->post(route('operator.print-jobs.store'), [
-        'pixabay' => [1001, 1002], 'printer_id' => $this->printer->id, 'copies' => 1, 'duplex' => 'simplex',
-        'color' => '1', 'images_per_sheet' => 2,
-    ])->assertSessionHasNoErrors();
-
-    $job = PrintJob::sole();
-    expect($job)
-        ->original_name->toBe('2 fotos, 2 por hoja')
-        ->total_pages->toBe(1)
-        ->status->toBe(PrintJobStatus::Queued)
-        ->and(glob(storage_path('app/tmp/pixabay-*')))->toBe([]);
+        ->assertJsonPath('message', 'No se pudo buscar en este momento. Intenta otra vez en un rato.');
 });
 
 it('only prints images it found in a search', function () {
     fakePixabay();
 
-    $this->actingAs($this->operator)->post(route('operator.print-jobs.store'), [
-        'pixabay' => [999], 'printer_id' => $this->printer->id, 'copies' => 1, 'duplex' => 'simplex',
-    ])->assertSessionHasErrors(['files' => 'Esa imagen ya no está en la búsqueda. Vuelve a buscarla.']);
+    ($this->printImages)(['p999'])->assertSessionHasErrors(['files' => 'Esa imagen ya no está en la búsqueda. Vuelve a buscarla.']);
 
     expect(PrintJob::count())->toBe(0);
     Http::assertNothingSent();
 });
 
-it('shows the search only when Pixabay is set up', function () {
+it('shows the search only when there is somewhere to search', function () {
     $this->actingAs($this->operator)->get(route('operator.print-jobs.index'))->assertSee('Buscar imagen');
 
     config(['services.pixabay.key' => null]);
     $this->actingAs($this->operator)->get(route('operator.print-jobs.index'))->assertDontSee('Buscar imagen');
 });
+
+it('understands what is being searched', function (string $text, string $topic, array $words) {
+    expect(ImageBank::topic($text))->toBe($topic)
+        ->and(ImageBank::words($text))->toBe($words);
+})->with([
+    ['necesito una imagen del aparato digestivo', 'aparato digestivo', ['aparato', 'digestivo']],
+    ['Imágenes de los Volcanes', 'Volcanes', ['volcan']],
+    ['quiero imprimir una imagen', '', []],
+]);

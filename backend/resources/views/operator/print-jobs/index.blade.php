@@ -29,6 +29,7 @@
         .image-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
         .image-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
         .image-pick[aria-pressed="true"]::after { content: '✓'; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 800; display: grid; place-items: center; }
+        .image-uses { position: absolute; left: 4px; bottom: 4px; padding: 1px 7px; border-radius: 999px; background: rgba(17, 24, 39, .78); color: #fff; font-size: 11px; font-weight: 700; }
         .image-pick:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .reasons label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
         .reasons label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }

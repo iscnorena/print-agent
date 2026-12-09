@@ -1,10 +1,12 @@
 <?php
 
+use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
+use App\Models\BankImage;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Location;
@@ -492,4 +494,73 @@ it('asks for the photo another way when a HEIC cannot be read', function () {
 
     expect(Order::count())->toBe(0)
         ->and(sentTexts())->toBe(['No pude abrir esa foto. ¿Me la mandas como foto (no como documento) o en JPG?']);
+});
+
+describe('image search', function () {
+    beforeEach(function () {
+        config(['services.pixabay.key' => 'test-key']);
+        Storage::fake(config('printing.disk'));
+        fakeMeta();
+        fakePixabay(8);
+        Http::fake([GRAPH.'/100200300/media' => Http::response(['id' => 'media-sheet'])]);
+    });
+
+    /**
+     * What the bot sent of a type ("image", "interactive"…).
+     *
+     * @return list<array<string, mixed>>
+     */
+    function sentOf(string $type): array
+    {
+        return Http::recorded()
+            ->map(fn (array $pair): Request => $pair[0])
+            ->filter(fn (Request $request): bool => str_ends_with($request->url(), '/messages') && ($request['type'] ?? null) === $type)
+            ->map(fn (Request $request): array => $request->data())
+            ->values()
+            ->all();
+    }
+
+    it('offers it in the greeting', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+        $greeting = sentOf('interactive')[0]['interactive'];
+        expect($greeting['body']['text'])->toEndWith('También te busco imágenes para tus tareas.')
+            ->and(array_column($greeting['action']['buttons'], 'reply'))->toBe([['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'image', 'title' => 'Buscar imagen']]);
+    });
+
+    it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'image', 'title' => 'Buscar imagen']]]);
+        expect(sentTexts())->toBe(['¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo.']);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'aparato digestivo']]);
+        expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Imágenes de «aparato digestivo»'])
+            ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))
+            ->toBe(['img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:more', 'img:new']);
+
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:2', 'title' => 'Imagen 2']]]);
+
+        $order = Order::with('files')->sole();
+        expect($order->status)->toBe(OrderStatus::Collecting)
+            ->and($order->files->sole())->kind->toBe(OrderFileKind::Image)->original_name->toBe('aparato digestivo.jpg')
+            ->and(BankImage::sole())->source_id->toBe('1002')
+            ->and(BankImage::sole()->uses()->sole()->channel)->toBe(Channel::WhatsApp)
+            ->and(sentTexts()[1])->toBe('Listo, agregué la imagen 2 a tu pedido. Si quieres otra, elígela de la lista; si no, enseguida te digo cuánto cuesta.');
+    });
+
+    it('searches right away when the customer names the image, and shows more', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Necesito una imagen del aparato digestivo']]);
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
+
+        expect(array_column(sentOf('image'), 'image'))->toHaveCount(2)
+            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:2', 'img:3', 'img:more', 'img:new']);
+
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
+        expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.']);
+    });
+
+    it('leaves "quiero imprimir una imagen" to printing', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Quiero imprimir una imagen']]);
+
+        expect(sentTexts())->toBe(['Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
+    });
 });

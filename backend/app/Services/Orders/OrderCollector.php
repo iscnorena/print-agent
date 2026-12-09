@@ -7,11 +7,14 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Exceptions\MediaRejected;
 use App\Jobs\SummarizeOrder;
+use App\Models\BankImage;
 use App\Models\Business;
 use App\Models\Customer;
+use App\Models\Location;
 use App\Models\Order;
 use App\Models\OrderFile;
 use App\Services\Documents\FilePreparer;
+use App\Services\Documents\PreparedFile;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
@@ -55,8 +58,27 @@ class OrderCollector
             throw MediaRejected::tooLarge(config('whatsapp.max_media_kb'));
         }
 
-        $prepared = $this->files->prepare($contents, $info['mime'], $filename);
+        return $this->add($business, $customer, $location, $this->files->prepare($contents, $info['mime'], $filename), $filename, $mediaId);
+    }
 
+    /**
+     * Add an image the customer chose in the image search to their order, as a photo.
+     *
+     * @throws MediaRejected
+     */
+    public function addBankImage(Business $business, Customer $customer, BankImage $image, string $filename): OrderFile
+    {
+        $location = $business->locationForCustomerUploads() ?? throw MediaRejected::businessNotReady();
+        $contents = (string) Storage::disk(config('printing.disk'))->get($image->path);
+
+        return $this->add($business, $customer, $location, $this->files->prepare($contents, 'image/jpeg', $filename), $filename, null);
+    }
+
+    /**
+     * Keep a prepared file in the customer's open order (or a new one) and answer once files stop arriving.
+     */
+    private function add(Business $business, Customer $customer, Location $location, PreparedFile $prepared, ?string $filename, ?string $mediaId): OrderFile
+    {
         $file = DB::transaction(function () use ($business, $customer, $location, $prepared, $filename, $mediaId): OrderFile {
             $order = Order::openFor($customer) ?? Order::create([
                 'business_id' => $business->id,

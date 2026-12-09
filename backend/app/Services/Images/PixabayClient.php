@@ -6,24 +6,22 @@ use App\Exceptions\MediaRejected;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * Free images from Pixabay for the counter, for homework and the like: a few
- * results per search, always with SafeSearch. Searches are cached for 24 hours
- * (as Pixabay asks) and the chosen images are downloaded here before printing.
+ * Free images from Pixabay, always with SafeSearch and in Spanish. Each call
+ * brings a page of 20 so "Buscar más" rarely asks again; pages are cached for
+ * 24 hours, as Pixabay asks, and images are downloaded before use.
  */
 class PixabayClient
 {
     public const API = 'https://pixabay.com/api/';
 
-    /** Few results: the counter picks fast, and the search can be refined. */
-    public const RESULTS = 5;
+    public const PER_PAGE = 20;
 
-    /** What the counter chooses → Pixabay's image_type. */
-    public const TYPES = ['ilustracion' => 'illustration', 'foto' => 'photo', 'todas' => 'all'];
+    /** What is chosen → Pixabay's image_type. */
+    public const TYPES = ['illustration' => 'illustration', 'photo' => 'photo', 'all' => 'all'];
 
     /** Narrower than this prints poorly even on half a sheet. */
     private const MIN_WIDTH = 800;
@@ -36,19 +34,17 @@ class PixabayClient
     }
 
     /**
-     * @return list<array{id: int, thumb: string, width: int, height: int, tags: string, user: string, page: string}>
+     * One page of results; an empty list when there are no more.
+     *
+     * @return list<array{id: int, type: string, thumb: string, image: string, width: int, height: int, tags: string, user: string, page: string}>
      *
      * @throws PixabayUnavailable
      */
-    public function search(string $query, string $type = 'ilustracion'): array
+    public function search(string $query, string $type = 'illustration', int $page = 1): array
     {
-        $query = Str::of($query)->squish()->limit(100, '')->toString();
-        $imageType = self::TYPES[$type] ?? self::TYPES['ilustracion'];
-        if ($query === '') {
-            return [];
-        }
+        $imageType = self::TYPES[$type] ?? 'all';
 
-        $hits = Cache::remember('pixabay:search:'.md5(mb_strtolower($query).'|'.$imageType), now()->addHours(self::CACHE_HOURS), function () use ($query, $imageType): array {
+        return Cache::remember('pixabay:search:'.md5(mb_strtolower($query)."|{$imageType}|{$page}"), now()->addHours(self::CACHE_HOURS), function () use ($query, $imageType, $page): array {
             if (! $this->enabled()) {
                 throw new PixabayUnavailable('La búsqueda de imágenes no está configurada.');
             }
@@ -56,21 +52,28 @@ class PixabayClient
             try {
                 $response = Http::timeout(15)->get(self::API, [
                     'key' => config('services.pixabay.key'),
-                    'q' => $query,
+                    'q' => Str::limit($query, 100, ''),
                     'lang' => 'es',
                     'image_type' => $imageType,
                     'safesearch' => 'true',
                     'min_width' => self::MIN_WIDTH,
-                    'per_page' => self::RESULTS,
-                ])->throw();
+                    'per_page' => self::PER_PAGE,
+                    'page' => $page,
+                ]);
+                // Past the last page Pixabay answers 400: there are simply no more.
+                if ($response->status() === 400 && $page > 1) {
+                    return [];
+                }
+                $response->throw();
             } catch (ConnectionException|RequestException $e) {
                 logger()->warning('Pixabay: search failed', ['status' => $e instanceof RequestException ? $e->response->status() : null]);
 
-                throw new PixabayUnavailable('Pixabay no respondió. Intenta otra vez en un momento.');
+                throw new PixabayUnavailable('No se pudo buscar en este momento. Intenta otra vez en un rato.');
             }
 
             $hits = array_map(fn (array $hit): array => [
                 'id' => (int) $hit['id'],
+                'type' => (string) ($hit['type'] ?? ''),
                 'thumb' => (string) $hit['webformatURL'],
                 'image' => (string) $hit['largeImageURL'],
                 'width' => (int) $hit['imageWidth'],
@@ -78,47 +81,44 @@ class PixabayClient
                 'tags' => (string) ($hit['tags'] ?? ''),
                 'user' => (string) ($hit['user'] ?? ''),
                 'page' => (string) ($hit['pageURL'] ?? ''),
-                'query' => $query,
-            ], array_slice($response->json('hits') ?? [], 0, self::RESULTS));
+            ], $response->json('hits') ?? []);
 
-            // Remembered by id so the counter can print what it saw.
             foreach ($hits as $hit) {
                 Cache::put("pixabay:hit:{$hit['id']}", $hit, now()->addHours(self::CACHE_HOURS));
             }
 
             return $hits;
         });
-
-        return array_map(fn (array $hit): array => array_diff_key($hit, ['image' => true, 'query' => true]), $hits);
     }
 
     /**
-     * Download an image found in the last 24 hours to a local file, named after
-     * what was searched ("aparato digestivo.jpg"). The caller deletes it.
+     * A result seen in the last 24 hours.
      *
-     * @return array{path: string, name: string}
-     *
-     * @throws MediaRejected when it was not found here or cannot be downloaded
+     * @return array{id: int, type: string, thumb: string, image: string, width: int, height: int, tags: string, user: string, page: string}|null
      */
-    public function download(int $id): array
+    public function hit(int $id): ?array
     {
         $hit = Cache::get("pixabay:hit:{$id}");
-        $host = is_array($hit) ? (string) parse_url($hit['image'], PHP_URL_HOST) : '';
+
+        return is_array($hit) ? $hit : null;
+    }
+
+    /**
+     * Download one of Pixabay's files (the image or its small copy).
+     *
+     * @throws MediaRejected
+     */
+    public function fetch(string $url): string
+    {
+        $host = (string) parse_url($url, PHP_URL_HOST);
         if ($host !== 'pixabay.com' && ! str_ends_with($host, '.pixabay.com')) {
-            throw new MediaRejected('Esa imagen ya no está en la búsqueda. Vuelve a buscarla.');
+            throw new MediaRejected('Esa imagen ya no está disponible. Vuelve a buscarla.');
         }
 
         try {
-            $body = Http::timeout(30)->get($hit['image'])->throw()->body();
+            return Http::timeout(30)->get($url)->throw()->body();
         } catch (ConnectionException|RequestException) {
-            throw new MediaRejected('No se pudo descargar la imagen de Pixabay. Intenta otra vez.');
+            throw new MediaRejected('No se pudo descargar la imagen. Intenta otra vez.');
         }
-
-        $dir = storage_path('app/tmp');
-        File::ensureDirectoryExists($dir);
-        $path = $dir.'/pixabay-'.Str::uuid().'.jpg';
-        File::put($path, $body);
-
-        return ['path' => $path, 'name' => Str::of($hit['query'])->limit(60, '')->trim()->append('.jpg')->toString()];
     }
 }

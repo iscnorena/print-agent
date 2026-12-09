@@ -40,7 +40,8 @@ Route::middleware('business')->group(function (): void {
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
-        Route::get('imagenes', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
+        Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
+        Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
     });
 
     // WhatsApp orders at the counter.

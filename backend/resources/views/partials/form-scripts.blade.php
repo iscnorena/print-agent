@@ -17,7 +17,7 @@
             };
 
             // Images picked in the counter image search count as photos.
-            const picked = () => form.querySelectorAll('input[name="pixabay[]"]').length;
+            const picked = () => form.querySelectorAll('input[name="images[]"]').length;
             const problem = (files) => {
                 if ((files.length > 1 || (files.length && picked())) && !files.every(isPhoto)) return 'Sube un documento a la vez, o varias fotos juntas.';
                 if (files.length + picked() > Number(zone.dataset.maxFiles)) return `Sube máximo ${zone.dataset.maxFiles} fotos a la vez.`;
