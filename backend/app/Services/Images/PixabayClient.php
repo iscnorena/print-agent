@@ -41,11 +41,12 @@ class PixabayClient
      *
      * @throws PixabayUnavailable
      */
-    public function search(string $query, string $type = 'illustration', int $page = 1): array
+    public function search(string $query, string $type = 'illustration', int $page = 1, string $lang = 'es'): array
     {
         $imageType = self::TYPES[$type] ?? 'all';
+        $cacheKey = 'pixabay:search:'.md5(mb_strtolower($query)."|{$imageType}|{$page}".($lang === 'es' ? '' : "|{$lang}"));
 
-        return Cache::remember('pixabay:search:'.md5(mb_strtolower($query)."|{$imageType}|{$page}"), now()->addHours(self::CACHE_HOURS), function () use ($query, $imageType, $page): array {
+        return Cache::remember($cacheKey, now()->addHours(self::CACHE_HOURS), function () use ($query, $imageType, $page, $lang): array {
             if (! $this->enabled()) {
                 throw new PixabayUnavailable('La búsqueda de imágenes no está configurada.');
             }
@@ -55,7 +56,7 @@ class PixabayClient
                 $response = Http::timeout(15)->retry(3, 500, fn (Throwable $e): bool => $e instanceof ConnectionException, throw: false)->get(self::API, [
                     'key' => config('services.pixabay.key'),
                     'q' => Str::limit($query, 100, ''),
-                    'lang' => 'es',
+                    'lang' => $lang,
                     'image_type' => $imageType,
                     'safesearch' => 'true',
                     'min_width' => self::MIN_WIDTH,

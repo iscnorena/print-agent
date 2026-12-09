@@ -30,6 +30,35 @@ class ImageBank
 
     private const THUMB_PIXELS = 480;
 
+    /** Pixabay pages read of the Mexican search before the one as written. */
+    private const MEXICAN_PAGES = 2;
+
+    /**
+     * Mexican topics of school homework that Pixabay only gets right in English.
+     * Each search word must start with one of the listed beginnings.
+     */
+    private const MEXICAN_TOPICS = [
+        [['independencia'], 'mexico independence'],
+        [['grito'], 'mexican independence day'],
+        [['revolucion'], 'mexican revolution'],
+        [['bandera'], 'mexican flag'],
+        [['escudo'], 'mexico coat of arms'],
+        [['himno'], 'mexican flag'],
+        [['muerto'], 'day of the dead'],
+        [['catrina'], 'catrina'],
+        [['juarez'], 'benito juarez'],
+        [['piramid'], 'mexico pyramid'],
+        [['azteca'], 'aztec'],
+        [['mapa', 'mexic'], 'mexican map'],
+        [['republica', 'mexic'], 'mexican map'],
+    ];
+
+    /** Countries named in a search: then it is not about Mexico. */
+    private const OTHER_COUNTRIES = ['usa', 'eeuu', 'estado', 'unido', 'americano', 'canada', 'francia', 'espana', 'inglaterra', 'japon', 'china', 'brasil', 'argentina', 'colombia', 'peru', 'chile', 'cuba', 'india', 'italia', 'alemania', 'rusia'];
+
+    /** Tags of other countries' holidays and symbols, left out unless asked for ("día de la independencia" is not the 4th of July). */
+    private const FOREIGN = ['usa', 'eeuu', 'unido', 'unidos', 'american', 'americano', 'americana', 'america', 'julio', 'july', 'sam', 'patriotic', 'patriotico', 'canada', 'thanksgiving', 'indonesia', 'ucrania', 'ukraine', 'turco', 'turkish'];
+
     /** Words that say nothing about the image. */
     private const FILLER = ['a', 'al', 'con', 'de', 'del', 'e', 'el', 'en', 'la', 'las', 'lo', 'los', 'o', 'para', 'por', 'que', 'sobre', 'u', 'un', 'una', 'unas', 'unos', 'y',
         'imagen', 'imagenes', 'dibujo', 'dibujos', 'foto', 'fotos', 'ilustracion', 'ilustraciones', 'busco', 'buscar', 'necesito', 'quiero', 'ocupo', 'me', 'mi', 'su', 'tu', 'porfa', 'favor',
@@ -110,32 +139,42 @@ class ImageBank
             $taken["b{$image->id}"] = true;
         }
 
-        for ($page = 1; count($choices) < self::RESULTS && $page <= self::MAX_PAGES; $page++) {
-            if (! $this->pixabay->enabled()) {
-                break;
-            }
-            try {
-                $hits = $this->pixabay->search(implode(' ', self::topicWords($query)), $type, $page);
-            } catch (PixabayUnavailable $e) {
-                if ($choices === []) {
-                    throw $e;
-                }
-                break;
-            }
+        // Customers are in Mexico: national topics are looked up first the way
+        // Pixabay finds them (in English, "mexican flag"), then the search as written.
+        $searches = [[implode(' ', self::topicWords($query)), 'es', self::MAX_PAGES]];
+        if (($mexican = self::mexicanQuery($words)) !== null) {
+            array_unshift($searches, [$mexican, 'en', self::MEXICAN_PAGES]);
+        }
 
-            $banked = BankImage::query()->where('source', 'pixabay')->whereIn('source_id', array_map(fn (array $hit): string => (string) $hit['id'], $hits))->get()->keyBy('source_id');
-            foreach ($hits as $hit) {
-                $image = $banked->get((string) $hit['id']);
-                $key = $image !== null ? "b{$image->id}" : "p{$hit['id']}";
-                if (isset($taken[$key]) || count($choices) >= self::RESULTS) {
-                    continue;
+        foreach ($searches as [$pixabayQuery, $lang, $pages]) {
+            for ($page = 1; count($choices) < self::RESULTS && $page <= $pages; $page++) {
+                if (! $this->pixabay->enabled()) {
+                    break 2;
                 }
-                $choices[] = $image !== null ? new ImageChoice($key, $image->tags, $this->recentUses($business, $image), $image) : new ImageChoice($key, $hit['tags'], hit: $hit);
-                $taken[$key] = true;
-            }
+                try {
+                    $pageHits = $this->pixabay->search($pixabayQuery, $type, $page, $lang);
+                } catch (PixabayUnavailable $e) {
+                    if ($choices === []) {
+                        throw $e;
+                    }
+                    break 2;
+                }
+                $hits = array_values(array_filter($pageHits, fn (array $hit): bool => ! self::foreign($hit['tags'], $words)));
 
-            if (count($hits) < PixabayClient::PER_PAGE) {
-                break;
+                $banked = BankImage::query()->where('source', 'pixabay')->whereIn('source_id', array_map(fn (array $hit): string => (string) $hit['id'], $hits))->get()->keyBy('source_id');
+                foreach ($hits as $hit) {
+                    $image = $banked->get((string) $hit['id']);
+                    $key = $image !== null ? "b{$image->id}" : "p{$hit['id']}";
+                    if (isset($taken[$key]) || count($choices) >= self::RESULTS) {
+                        continue;
+                    }
+                    $choices[] = $image !== null ? new ImageChoice($key, $image->tags, $this->recentUses($business, $image), $image) : new ImageChoice($key, $hit['tags'], hit: $hit);
+                    $taken[$key] = true;
+                }
+
+                if (count($pageHits) < PixabayClient::PER_PAGE) {
+                    break;
+                }
             }
         }
 
@@ -165,6 +204,41 @@ class ImageBank
         $image->uses()->create(['business_id' => $business->id, 'channel' => $channel]);
 
         return $image;
+    }
+
+    /**
+     * Whether a Pixabay result belongs to another country when the customer did not ask for it.
+     *
+     * @param  list<string>  $asked  words of the search
+     */
+    public static function foreign(string $tags, array $asked): bool
+    {
+        $tagWords = self::words($tags);
+        if (array_intersect($tagWords, ['mexico', 'mexican', 'mexicano', 'mexicana']) !== []) {
+            return false; // "north america, mexico flag" is still Mexico.
+        }
+
+        return array_diff(array_intersect($tagWords, self::FOREIGN), $asked) !== [];
+    }
+
+    /**
+     * How Pixabay finds a Mexican topic, or null when the search is not one.
+     *
+     * @param  list<string>  $words  words of the search
+     */
+    public static function mexicanQuery(array $words): ?string
+    {
+        $has = fn (string $start): bool => array_filter($words, fn (string $word): bool => str_starts_with($word, $start)) !== [];
+        if (array_filter(self::OTHER_COUNTRIES, $has) !== []) {
+            return null;
+        }
+        foreach (self::MEXICAN_TOPICS as [$starts, $query]) {
+            if (array_filter($starts, fn (string $start): bool => ! $has($start)) === []) {
+                return $query;
+            }
+        }
+
+        return null;
     }
 
     /**

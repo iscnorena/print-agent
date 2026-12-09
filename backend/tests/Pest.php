@@ -215,13 +215,14 @@ function pdfOfSizes(array $sizes): string
 function fakePixabay(int $hits = 8, string $type = 'illustration'): void
 {
     Http::fake([
-        'pixabay.com/api/*' => fn (Request $request) => (int) $request['page'] > 1
-            ? Http::response('[ERROR 400] "page" is out of valid range.', 400)
-            : Http::response(['total' => $hits, 'totalHits' => $hits, 'hits' => array_map(fn (int $i): array => [
+        'pixabay.com/api/*' => fn (Request $request) => match (true) {
+            (int) $request['page'] > 1 => Http::response('[ERROR 400] "page" is out of valid range.', 400),
+            default => Http::response(['total' => $hits, 'totalHits' => $hits, 'hits' => array_map(fn (int $i): array => [
                 'id' => 1000 + $i, 'type' => $type, 'pageURL' => "https://pixabay.com/illustrations/x-{$i}/", 'tags' => 'aparato digestivo, cuerpo',
                 'webformatURL' => "https://pixabay.com/get/web{$i}.jpg", 'largeImageURL' => "https://pixabay.com/get/large{$i}.jpg",
                 'imageWidth' => 1920, 'imageHeight' => 1280, 'user' => 'autor',
             ], range(1, $hits))]),
+        },
         'pixabay.com/get/*' => Http::response(photoJpeg(200, 30, 30, 1280, 853)),
     ]);
 }
