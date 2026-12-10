@@ -657,3 +657,25 @@ describe('opening hours', function () {
             && str_contains($request['interactive']['body']['text'], 'Ahorita estamos cerrados; abrimos mañana a las 9 am, pero puedes mandarme tus archivos y te los tenemos listos.'));
     });
 });
+
+it('says "de nada" when thanked instead of greeting again', function () {
+    fakeMeta();
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'Gracias']]);
+
+    expect(sentTexts())->toBe([ProcessIncomingWhatsAppMessage::THANKS_REPLY]);
+});
+
+it('tells a thank-you apart from a request', function (string $text, bool $thanks) {
+    expect(ProcessIncomingWhatsAppMessage::isThanks($text))->toBe($thanks);
+})->with([
+    ['Gracias', true],
+    ['Muchas gracias!!', true],
+    ['ok gracias', true],
+    ['Muchas gracias, bye', true],
+    ['👍', true],
+    ['🙏🏻', true],
+    ['Gracias, ¿cuánto es?', false],
+    ['gracias quiero imprimir otro', false],
+    ['Hola', false],
+]);
