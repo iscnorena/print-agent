@@ -151,6 +151,8 @@ class WikimediaClient
     {
         // Commons asks every client to say who it is.
         return Http::withUserAgent('PrintShopImageSearch/1.0')->timeout(15)
-            ->retry(3, 500, fn (Throwable $e): bool => $e instanceof ConnectionException, throw: false);
+            // A burst of thumbnails sometimes gets "429 too many requests": wait and ask again.
+            ->retry(3, 1000, fn (Throwable $e): bool => $e instanceof ConnectionException
+                || ($e instanceof RequestException && $e->response->status() === 429), throw: false);
     }
 }
