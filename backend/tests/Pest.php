@@ -226,3 +226,42 @@ function fakePixabay(int $hits = 8, string $type = 'illustration'): void
         'pixabay.com/get/*' => Http::response(photoJpeg(200, 30, 30, 1280, 853)),
     ]);
 }
+
+/**
+ * Fake Spanish Wikipedia with one article ("Benito Juárez") and its picture on Commons.
+ */
+function fakeWikipedia(bool $found = true): void
+{
+    $canvas = imagecreatetruecolor(300, 400);
+    imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 150, 60, 40));
+    ob_start();
+    imagejpeg($canvas);
+    $picture = (string) ob_get_clean();
+
+    Http::fake([
+        'es.wikipedia.org/*' => function (Request $request) use ($found) {
+            $data = $request->data();
+
+            return Http::response(match (true) {
+                ($data['generator'] ?? null) === 'search' => ['query' => ['pages' => $found ? [
+                    ['pageid' => 2, 'title' => 'Benito Juárez', 'index' => 2],
+                    ['pageid' => 1, 'title' => 'Benito Juárez (desambiguación)', 'index' => 1, 'pageprops' => ['disambiguation' => '']],
+                ] : []]],
+                ($data['prop'] ?? null) === 'imageinfo' => ['query' => ['pages' => [['imageinfo' => [['extmetadata' => [
+                    'Artist' => ['value' => '<bdi><a href="https://es.wikipedia.org/wiki/Pelegr%C3%ADn_Clav%C3%A9">Pelegrín Clavé</a></bdi>'],
+                    'LicenseShortName' => ['value' => 'Public domain'],
+                ]]]]]]],
+                default => ['query' => ['pages' => [[
+                    'title' => 'Benito Juárez',
+                    'fullurl' => 'https://es.wikipedia.org/wiki/Benito_Ju%C3%A1rez',
+                    'pageimage' => 'Juarez.jpg',
+                    'thumbnail' => ['source' => 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/Juarez.jpg/1000px-Juarez.jpg?utm_source=es.wikipedia.org'],
+                    'extract' => "Benito Pablo Juárez García fue un abogado y político mexicano de origen zapoteca.\u{200B} Fue presidente de México .\n\n"
+                        ."== Primeros años ==\n\nNació el 21 de marzo de 1806 en San Pablo Guelatao, Oaxaca, en una familia zapoteca.\n\n"
+                        ."=== Sin texto ===\n\n== Referencias ==\n\nUna referencia larga que nunca debe salir en la hoja impresa.\n",
+                ]]]],
+            });
+        },
+        'upload.wikimedia.org/*' => Http::response($picture),
+    ]);
+}

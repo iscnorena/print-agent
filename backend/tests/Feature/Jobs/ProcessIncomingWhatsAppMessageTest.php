@@ -555,18 +555,18 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
         $greeting = sentOf('interactive')[0]['interactive'];
-        expect($greeting['body']['text'])->toEndWith('También te busco imágenes para tus tareas.')
+        expect($greeting['body']['text'])->toEndWith('También te busco imágenes y te armo monografías para tus tareas.')
             ->and(array_column($greeting['action']['buttons'], 'reply'))->toBe([['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'image', 'title' => 'Buscar imagen']]);
     });
 
     it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'image', 'title' => 'Buscar imagen']]]);
-        expect(sentTexts())->toBe(['¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo.']);
+        expect(sentTexts())->toBe(['¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo. Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.']);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'aparato digestivo']]);
         expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Imágenes de «aparato digestivo». Escribe los números de las que quieras, por ejemplo: 2 y 5.'])
             ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))
-            ->toBe(['img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:6', 'img:more', 'img:new']);
+            ->toBe(['img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:6', 'img:sheet', 'img:more', 'img:new']);
         // The list waits a moment, so it arrives after the picture.
         Sleep::assertSlept(fn ($duration): bool => $duration->totalSeconds === 3.0, 1);
 
@@ -585,7 +585,7 @@ describe('image search', function () {
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
 
         expect(array_column(sentOf('image'), 'image'))->toHaveCount(2)
-            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:2', 'img:more', 'img:new']);
+            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:2', 'img:sheet', 'img:more', 'img:new']);
 
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
         expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.']);
@@ -679,3 +679,43 @@ it('tells a thank-you apart from a request', function (string $text, bool $thank
     ['gracias quiero imprimir otro', false],
     ['Hola', false],
 ]);
+
+describe('monographs', function () {
+    beforeEach(function () {
+        fakeMeta();
+        fakeWikipedia();
+    });
+
+    it('lays out a sheet from Wikipedia and adds it to the order', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Me hace una monografía de Benito Juárez?']]);
+
+        $file = Order::sole()->files->sole();
+        expect($file->original_name)->toBe('Monografía Benito Juárez.pdf')
+            ->and($file->pages)->toBe(1)
+            ->and(sentTexts())->toBe(['Te armé una hoja de «Benito Juárez» con texto de Wikipedia y su imagen. Enseguida te mando cómo queda y cuánto cuesta.']);
+        Queue::assertPushed(SummarizeOrder::class);
+    });
+
+    it('makes one from the image search list', function () {
+        config(['services.pixabay.key' => 'test-key']);
+        fakePixabay(2);
+        Http::fake([GRAPH.'/100200300/media' => Http::response(['id' => 'media-sheet'])]);
+        Sleep::fake();
+
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'image', 'title' => 'Buscar imagen']]]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Benito Juárez']]);
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:sheet', 'title' => 'Monografía con texto']]]);
+
+        expect(Order::sole()->files->sole()->original_name)->toBe('Monografía Benito Juárez.pdf');
+    });
+});
+
+it('says so when Wikipedia has nothing for the monograph', function () {
+    fakeMeta();
+    fakeWikipedia(found: false);
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'biografía de Fulanito Pérez']]);
+
+    expect(sentTexts())->toBe(['No encontré información de «Fulanito Pérez». Escribe el tema de otra forma, por ejemplo: monografía de Benito Juárez.'])
+        ->and(Order::count())->toBe(0);
+});
