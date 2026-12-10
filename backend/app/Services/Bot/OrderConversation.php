@@ -386,7 +386,7 @@ class OrderConversation
 
         $this->say($order, $queued
             ? "Listo. Tu folio es *{$order->folio}*. Ya lo estamos imprimiendo; total {$total}.{$paper}"
-            : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name} y pagues {$total}.{$paper}".ProcessIncomingWhatsAppMessage::closedNote($order->business));
+            : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name}.{$paper}".ProcessIncomingWhatsAppMessage::closedNote($order->business));
     }
 
     private function cancel(Order $order): void
