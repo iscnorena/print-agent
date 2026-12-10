@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Operator;
 
 use App\Enums\Channel;
+use App\Enums\CustomerStanding;
 use App\Enums\OrderStatus;
 use App\Enums\Paper;
 use App\Enums\PaperSize;
@@ -19,6 +20,7 @@ use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Services\Agent\AgentPackage;
 use App\Services\Alerts\TelegramClient;
+use App\Services\Customers\CustomerStandings;
 use App\Services\Documents\UploadPreparer;
 use App\Services\Images\ImageBank;
 use App\Services\Orders\OrderQuote;
@@ -74,19 +76,23 @@ class PrintJobController extends Controller
     /**
      * What waits to be printed (WhatsApp orders and web jobs) and what was done lately.
      *
-     * @return array{readyOrders: Collection<int, Order>, readyJobs: Collection<int, PrintJob>, recentOrders: Collection<int, Order>, recentJobs: Collection<int, PrintJob>}
+     * @return array{readyOrders: Collection<int, Order>, readyJobs: Collection<int, PrintJob>, standings: array<int, array{standing: CustomerStanding, pickedUp: int, leftBehind: int}>, recentOrders: Collection<int, Order>, recentJobs: Collection<int, PrintJob>}
      */
     private function lists(Business $business): array
     {
+        $readyOrders = Order::query()
+            ->where('business_id', $business->id)
+            ->where('status', OrderStatus::Confirmed)
+            ->whereHas('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
+            ->with(['customer', 'files', 'printJobs'])
+            ->orderBy('confirmed_at')
+            ->get();
+        $readyJobs = $this->readyJobs($business);
+
         return [
-            'readyOrders' => Order::query()
-                ->where('business_id', $business->id)
-                ->where('status', OrderStatus::Confirmed)
-                ->whereHas('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
-                ->with(['customer', 'files', 'printJobs'])
-                ->orderBy('confirmed_at')
-                ->get(),
-            'readyJobs' => $this->readyJobs($business),
+            'readyOrders' => $readyOrders,
+            'readyJobs' => $readyJobs,
+            'standings' => app(CustomerStandings::class)->for([...$readyOrders->pluck('customer_id'), ...$readyJobs->pluck('customer_id')]),
             'recentOrders' => Order::query()
                 ->where('business_id', $business->id)
                 ->where('status', OrderStatus::Confirmed)

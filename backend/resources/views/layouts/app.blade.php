@@ -61,6 +61,9 @@
         .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
         .pill-on { background: var(--ok-bg); color: var(--ok); }
         .pill-off { background: var(--error-bg); color: var(--error); }
+        .pill-warn { background: var(--warn-bg); color: var(--warn); }
+        .pill-new { background: #E6EFFB; color: #1D4F91; }
+        .standing { margin-left: 6px; padding: 2px 9px; font-size: 12px; vertical-align: 2px; white-space: nowrap; }
         .pill::before { content: ''; width: 8px; height: 8px; border-radius: 999px; background: currentColor; }
 
         /* Layout */
