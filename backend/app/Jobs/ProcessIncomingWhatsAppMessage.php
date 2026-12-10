@@ -137,6 +137,12 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             return self::handoff($business, $topic, $order !== null);
         }
 
+        // "Gracias" after the folio: a short reply, not the whole greeting again.
+        // While the bot is still asking about an order, the conversation answers it.
+        if (self::isThanks($input) && ! in_array($order?->status, [OrderStatus::Quoting, OrderStatus::Abandoned], true)) {
+            return self::THANKS_REPLY;
+        }
+
         if ($order === null) {
             $buttons = [self::PRINT_BUTTON => 'Quiero imprimir'];
             $text = self::greeting($business);
@@ -207,6 +213,22 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $text = Str::of($input)->lower()->ascii()->squish()->toString();
 
         return preg_match('/\b(imprimir|imprimen|imprimes|imprime|impresion|impresiones|copias?)\b/', $text) === 1;
+    }
+
+    public const THANKS_REPLY = '¡De nada! Aquí estamos para lo que necesites.';
+
+    /**
+     * A message that only thanks ("gracias", "muchas gracias, bye", "👍"),
+     * without asking for anything else.
+     */
+    public static function isThanks(string $input): bool
+    {
+        if (preg_match('/^[\x{1F44D}\x{1F64F}\x{1F64C}\x{1F60A}\x{2764}\x{FE0F}\x{1F3FB}-\x{1F3FF}\s!.]+$/u', trim($input)) === 1) {
+            return true;
+        }
+        $text = Str::of($input)->lower()->ascii()->replaceMatches('/[^a-z ]/', ' ')->squish()->toString();
+
+        return preg_match('/^((ok|okay|va|vale|si|sale|perfecto|listo|excelente|muy bien|bueno)\s)*(muchas |mil |muchisimas )?(gracias|grax|grs|gracias? (joven|senorita|amiga?o?)|te lo agradezco|se lo agradezco|thanks|thank you)( (muchas gracias|bye|hasta luego|saludos|que tenga buen dia|igualmente|ok))*$/', $text) === 1;
     }
 
     public const AUDIO_REPLY = 'No puedo escuchar audios. ¿Me lo escribes? Si es para imprimir, mándame tus archivos o fotos.';
