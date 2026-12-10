@@ -55,7 +55,7 @@
                 @if ($submitted['queued'])
                     <p>Ya estamos imprimiendo tu archivo. Pasa a recogerlo con tu folio.</p>
                 @else
-                    <p>Tu archivo está listo. Se imprime cuando pases a la papelería y pagues. Toma captura de esta pantalla.</p>
+                    <p>Tu archivo está listo. Se imprime cuando pases a la papelería. Toma captura de esta pantalla.</p>
                 @endif
             </div>
 
