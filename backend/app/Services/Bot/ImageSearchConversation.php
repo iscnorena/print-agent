@@ -37,6 +37,7 @@ class ImageSearchConversation
         private ImageChoiceSheet $sheet,
         private WhatsAppClient $whatsApp,
         private OrderCollector $collector,
+        private TopicConversation $topics,
     ) {}
 
     public function available(): bool
@@ -98,7 +99,17 @@ class ImageSearchConversation
     private function ask(Business $business, Customer $customer): void
     {
         $this->remember($customer, ['awaiting' => true]);
-        $this->whatsApp->sendText($business, $customer, '¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo.');
+        $this->whatsApp->sendText($business, $customer, '¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo. Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.');
+    }
+
+    /**
+     * The customer asked for something else (a monograph): their next message is not a search.
+     */
+    public function stopWaiting(Customer $customer): void
+    {
+        if ($this->state($customer)['awaiting'] ?? false) {
+            $this->remember($customer, ['awaiting' => false]);
+        }
     }
 
     private function search(Business $business, Customer $customer, string $text, bool $more = false): void
@@ -148,6 +159,7 @@ class ImageSearchConversation
         foreach (array_keys($options) as $number) {
             $rows["img:{$number}"] = "Imagen {$number}";
         }
+        $rows['img:sheet'] = 'Monografía con texto';
         $rows['img:more'] = 'Buscar más';
         $rows['img:new'] = 'Otra búsqueda';
         Sleep::for(self::LIST_DELAY_SECONDS)->seconds();
@@ -159,6 +171,7 @@ class ImageSearchConversation
         match ($choice) {
             'more' => $this->search($business, $customer, '', more: true),
             'new' => $this->ask($business, $customer),
+            'sheet' => $this->topics->make($business, $customer, (string) ($this->state($customer)['query'] ?? '')),
             default => $this->choose($business, $customer, [(int) $choice]),
         };
     }

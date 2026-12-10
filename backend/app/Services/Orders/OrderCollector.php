@@ -62,6 +62,18 @@ class OrderCollector
     }
 
     /**
+     * Add a PDF the bot made for the customer (a monograph) to their order.
+     *
+     * @throws MediaRejected
+     */
+    public function addDocument(Business $business, Customer $customer, string $pdf, string $filename): OrderFile
+    {
+        $location = $business->locationForCustomerUploads() ?? throw MediaRejected::businessNotReady();
+
+        return $this->add($business, $customer, $location, $this->files->prepare($pdf, 'application/pdf', $filename), $filename, null);
+    }
+
+    /**
      * Add an image the customer chose in the image search to their order, as a photo.
      *
      * @throws MediaRejected

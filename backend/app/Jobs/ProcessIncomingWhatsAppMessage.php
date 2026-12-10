@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
+use App\Services\Bot\TopicConversation;
 use App\Services\Orders\OrderCollector;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -34,7 +35,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -47,7 +48,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -60,7 +61,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $business, $customer, self::input($message)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $business, $customer, self::input($message)),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
@@ -112,13 +113,21 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
      */
-    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, Business $business, Customer $customer, string $input): ?string
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, Business $business, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
 
         // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
         if (self::asksForHours($input)) {
             return self::hoursReply($business);
+        }
+
+        // "Monografía de Benito Juárez": a sheet with Wikipedia's text and picture joins the order.
+        if ($order?->status !== OrderStatus::Quoting && ($topic = TopicConversation::asksForTopic($input)) !== null) {
+            $images->stopWaiting($customer);
+            $topics->make($business, $customer, $topic);
+
+            return null;
         }
 
         // "Buscar imagen": its button, its list, or asking for an image of something.
@@ -151,7 +160,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             }
             if ($images->available()) {
                 $buttons[ImageSearchConversation::BUTTON] = 'Buscar imagen';
-                $text .= ' También te busco imágenes para tus tareas.';
+                $text .= ' También te busco imágenes y te armo monografías para tus tareas.';
             }
             if ($business->humanChatLink() !== null) {
                 $buttons[self::HUMAN_BUTTON] = 'Hablar con alguien';
