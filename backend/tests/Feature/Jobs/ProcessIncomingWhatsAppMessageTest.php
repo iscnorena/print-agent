@@ -9,6 +9,7 @@ use App\Jobs\SummarizeOrder;
 use App\Models\BankImage;
 use App\Models\Business;
 use App\Models\Customer;
+use App\Models\CustomerSearch;
 use App\Models\Location;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
@@ -588,7 +589,8 @@ describe('image search', function () {
             ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:2', 'img:sheet', 'img:more', 'img:new']);
 
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
-        expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.']);
+        expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.'])
+            ->and(CustomerSearch::query()->get(['kind', 'query'])->toArray())->toBe([['kind' => 'image', 'query' => 'aparato digestivo']]);
     });
 
     it('takes several images written as numbers', function () {
@@ -694,6 +696,7 @@ describe('monographs', function () {
             ->and($file->pages)->toBe(1)
             ->and(sentTexts())->toBe(['Te armé una hoja de «Benito Juárez» con texto de Wikipedia y su imagen. Enseguida te mando cómo queda y cuánto cuesta.']);
         Queue::assertPushed(SummarizeOrder::class);
+        expect(CustomerSearch::query()->get(['kind', 'query'])->toArray())->toBe([['kind' => 'topic', 'query' => 'Benito Juárez']]);
     });
 
     it('makes one from the image search list', function () {

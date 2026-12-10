@@ -6,6 +6,7 @@ use App\Enums\Channel;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
+use App\Models\CustomerSearch;
 use App\Services\Images\ImageBank;
 use App\Services\Images\ImageChoiceSheet;
 use App\Services\Images\PixabayUnavailable;
@@ -117,6 +118,9 @@ class ImageSearchConversation
         $state = $this->state($customer);
         $query = $more ? (string) ($state['query'] ?? '') : ImageBank::topic($text);
         $shown = $more ? ($state['shown'] ?? []) : [];
+        if (! $more) {
+            CustomerSearch::record($business, $customer, CustomerSearch::IMAGE, $query);
+        }
 
         try {
             $choices = $this->bank->search($business, $query, 'all', $shown);

@@ -8,6 +8,7 @@
             <span style="font-size: 15px; font-weight: 700;">
                 {{ $order->customer?->profile_name ?: 'Sin nombre' }}
                 @if ($order->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $order->customer->formattedPhone() }}</span> @endif
+                @include('operator.print-jobs._standing', ['standing' => $standings[$order->customer_id] ?? null])
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ implode(' · ', $order->filesSummary()) }}</span>
             <span class="hint">{{ $order->optionsSummary() }}</span>
@@ -49,6 +50,7 @@
             <span style="font-size: 15px; font-weight: 700;">
                 {{ $job->customer === null ? 'Mostrador' : ($job->customer->profile_name ?: 'Sin nombre') }}
                 @if ($job->customer?->phone) <span class="muted" style="font-weight: 500;">· {{ $job->customer->formattedPhone() }}</span> @endif
+                @include('operator.print-jobs._standing', ['standing' => $job->customer_id ? ($standings[$job->customer_id] ?? null) : null])
             </span>
             <span class="file-name" style="font-weight: 500; color: var(--ink-2);">{{ $job->original_name }}</span>
             <span class="hint">{{ $job->optionsSummary() }}{{ $job->total_pages ? ' · '.($job->total_pages === 1 ? '1 página' : $job->total_pages.' páginas') : '' }}</span>

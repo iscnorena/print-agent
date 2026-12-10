@@ -42,10 +42,10 @@ class WasteController extends Controller
      *
      * @return array{string, CarbonImmutable, CarbonImmutable}
      */
-    public static function period(Request $request): array
+    public static function period(Request $request, string $default = 'month'): array
     {
         $now = CarbonImmutable::now(config('printing.display_timezone'));
-        $period = (string) $request->query('period', 'month');
+        $period = (string) $request->query('period', $default);
 
         if ($period === 'range') {
             try {
@@ -62,6 +62,7 @@ class WasteController extends Controller
         return match ($period) {
             'week' => ['week', $now->startOfWeek(), $now->endOfDay()],
             'last-month' => ['last-month', $now->subMonthNoOverflow()->startOfMonth(), $now->subMonthNoOverflow()->endOfMonth()],
+            'last-week' => ['last-week', $now->subWeek()->startOfWeek(), $now->subWeek()->endOfWeek()],
             default => ['month', $now->startOfMonth(), $now->endOfDay()],
         };
     }

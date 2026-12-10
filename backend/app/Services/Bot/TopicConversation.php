@@ -5,6 +5,7 @@ namespace App\Services\Bot;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
+use App\Models\CustomerSearch;
 use App\Services\Images\ImageBank;
 use App\Services\Images\WikimediaClient;
 use App\Services\Orders\OrderCollector;
@@ -48,6 +49,7 @@ class TopicConversation
 
     public function make(Business $business, Customer $customer, string $topic): void
     {
+        CustomerSearch::record($business, $customer, CustomerSearch::TOPIC, $topic);
         $article = $this->wikipedia->article($topic);
         if ($article === null) {
             $this->whatsApp->sendText($business, $customer, "No encontré información de «{$topic}». Escribe el tema de otra forma, por ejemplo: monografía de Benito Juárez.");

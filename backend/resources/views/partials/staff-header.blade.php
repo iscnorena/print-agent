@@ -1,4 +1,4 @@
-{{-- Header for logged-in staff. $active: "counter" | "waste" | "admin". --}}
+{{-- Header for logged-in staff. $active: "counter" | "reports" | "waste" | "admin". --}}
 <header class="topbar">
     <div class="topbar-inner">
         <span class="brand">
@@ -8,6 +8,7 @@
         <nav class="nav" aria-label="Principal">
             @if ($business)
                 <a href="{{ route('operator.print-jobs.index') }}" @if ($active === 'counter') aria-current="page" @endif>Mostrador</a>
+                <a href="{{ route('operator.print-jobs.reports') }}" @if ($active === 'reports') aria-current="page" @endif>Reportes</a>
                 <a href="{{ route('operator.print-jobs.waste') }}" @if ($active === 'waste') aria-current="page" @endif>Merma</a>
                 @if (auth()->user()->isSuperadmin())
                     <a href="{{ rtrim(config('app.url'), '/').route('admin.businesses.edit', $business, false) }}">Configuración</a>

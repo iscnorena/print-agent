@@ -39,6 +39,9 @@
         .search { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius); width: 280px; max-width: 100%; }
         .search:focus-within { outline: 3px solid var(--accent-line); outline-offset: 2px; }
         .search input { flex-grow: 1; min-width: 0; border: 0; font: inherit; font-size: 15px; color: var(--ink); background: transparent; outline: none; }
+        .standing-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--muted); margin-top: -4px; }
+        .standing-legend .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+        .standing-legend .standing { margin-left: 0; }
         .count { font-size: 14px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }
         .printer-alert { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; border: 2px solid currentColor; }
         .dialog-total { margin-right: auto; align-self: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -104,6 +107,14 @@
                         <input id="ready-search" type="search" placeholder="Folio o teléfono" autocomplete="off">
                     </label>
                 </div>
+                <p class="standing-legend" aria-label="Qué significa el color de cada cliente">
+                    @foreach (\App\Enums\CustomerStanding::cases() as $kind)
+                        <span class="legend-item">
+                            @include('operator.print-jobs._standing', ['standing' => ['standing' => $kind, 'pickedUp' => 0, 'leftBehind' => 0]])
+                            <span>{{ $kind->meaning() }}</span>
+                        </span>
+                    @endforeach
+                </p>
                 <div id="ready" class="stack" style="gap: 12px;">
                     @include('operator.print-jobs._ready')
                 </div>
