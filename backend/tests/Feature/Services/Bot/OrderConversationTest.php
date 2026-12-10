@@ -145,7 +145,7 @@ it('goes from the files to a confirmed order with a folio', function () {
         ->status->toBe(OrderStatus::Confirmed)
         ->folio->toBe("{$order->id}-4567")
         ->and(lastBotMessage()['text']['body'])
-        ->toBe("Listo. Tu folio es *{$order->id}-4567*. Tu pedido está guardado; se imprime cuando pases a Papelería Gabbana y pagues \$28.");
+        ->toBe("Listo. Tu folio es *{$order->id}-4567*. Tu pedido está guardado; se imprime cuando pases a Papelería Gabbana.");
 
     // The black-text page prints apart, in grayscale; photos have no color either.
     $jobs = PrintJob::where('order_id', $order->id)->orderBy('id')->get();
@@ -257,7 +257,7 @@ it('changes an answer and notes special paper', function () {
     expect($order->copies)->toBe(2)->and((float) $order->total)->toBe(26.0);
 
     $order = reply($order, 'review:confirm');
-    expect(lastBotMessage()['text']['body'])->toEndWith('pagues $26. El papel Opalina se cobra aparte.');
+    expect(lastBotMessage()['text']['body'])->toEndWith('pases a Papelería Gabbana. El papel Opalina se cobra aparte.');
 });
 
 it('cancels and deletes the files', function () {
