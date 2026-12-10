@@ -36,7 +36,9 @@ class TopicConversation
         $pattern = '/\b(monograf[ií]as?|biograf[ií]as?|resumen|informaci[oó]n|investigaci[oó]n|ficha|hoja con texto)\b'
             .'(\s+(con|y)\s+(texto|im[aá]gen(es)?|dibujos?|texto e im[aá]gen(es)?))*'
             .'\s+(de\s+la|de\s+los|de\s+las|del|de|sobre\s+(el|la|los|las)|sobre|acerca\s+de)\s+(?<topic>.+)$/iu';
-        if (preg_match($pattern, Str::squish($input), $match) !== 1) {
+        // "monografía Benito Juárez": the two clear words may skip the "de".
+        $bare = '/\b(monograf[ií]as?|biograf[ií]as?)\s+(?!(de|del|con|y|sobre|acerca|para|por)\b)(?<topic>.+)$/iu';
+        if (preg_match($pattern, Str::squish($input), $match) !== 1 && preg_match($bare, Str::squish($input), $match) !== 1) {
             return null;
         }
         $topic = trim(ImageBank::topic($match['topic']), " \t.,;:!?¿¡");

@@ -2,6 +2,7 @@
 
 namespace App\Services\Images;
 
+use App\Exceptions\MediaRejected;
 use App\Services\Documents\ImageNormalizer;
 use GdImage;
 
@@ -36,7 +37,12 @@ class ImageChoiceSheet
             $y = self::GAP + intdiv($index, self::COLUMNS) * (self::CELL + self::GAP);
             imagefilledrectangle($canvas, $x, $y, $x + self::CELL - 1, $y + self::CELL - 1, $white);
 
-            $image = @imagecreatefromstring($choice->thumbContents());
+            // One picture that does not download leaves its cell empty instead of losing the whole sheet.
+            try {
+                $image = @imagecreatefromstring($choice->thumbContents());
+            } catch (MediaRejected) {
+                $image = false;
+            }
             if ($image instanceof GdImage) {
                 $scale = min((self::CELL - 12) / imagesx($image), (self::CELL - 12) / imagesy($image));
                 $width = (int) round(imagesx($image) * $scale);
