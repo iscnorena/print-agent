@@ -6,6 +6,7 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
+use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Models\Order;
 use App\Services\Documents\ImageSheetComposer;
 use App\Services\Orders\OrderPreview;
@@ -385,7 +386,7 @@ class OrderConversation
 
         $this->say($order, $queued
             ? "Listo. Tu folio es *{$order->folio}*. Ya lo estamos imprimiendo; total {$total}.{$paper}"
-            : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name} y pagues {$total}.{$paper}");
+            : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name} y pagues {$total}.{$paper}".ProcessIncomingWhatsAppMessage::closedNote($order->business));
     }
 
     private function cancel(Order $order): void

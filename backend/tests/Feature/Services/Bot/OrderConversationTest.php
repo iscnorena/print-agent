@@ -15,10 +15,13 @@ use App\Models\WhatsAppMessage;
 use App\Services\Bot\OrderConversation;
 use App\Services\Documents\PdfTools;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
+    // A Wednesday at 11 am, with the shop open.
+    $this->travelTo(Carbon::parse('2026-12-09 11:00', 'America/Mexico_City'));
     config(['whatsapp.base_url' => 'https://graph.facebook.com', 'whatsapp.api_version' => 'v25.0', 'whatsapp.collect_seconds' => 15]);
     Storage::fake(config('printing.disk'));
     Http::fake([

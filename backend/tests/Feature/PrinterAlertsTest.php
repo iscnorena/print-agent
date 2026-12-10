@@ -139,7 +139,7 @@ it('links a phone with the counter\'s link and unlinks it with /stop', function 
     ];
     ($this->watch)();
     expect($this->business->fresh()->telegram_chat_ids)->toBe(['111', '222'])
-        ->and(telegramSent()[0])->toBe(['222', 'Listo. Te avisaré aquí cuando una impresora de Papelería Gabbana deje de funcionar y cuando vuelva, de 9:00 a 18:00. Escribe /stop para dejar de recibir avisos.'])
+        ->and(telegramSent()[0])->toBe(['222', 'Listo. Te avisaré aquí cuando una impresora de Papelería Gabbana deje de funcionar y cuando vuelva, en el horario de la papelería (lunes a domingo de 9 am a 6 pm). Escribe /stop para dejar de recibir avisos.'])
         ->and(telegramSent()[1][1])->toContain('Ese enlace ya no sirve')
         ->and(Cache::get('telegram-updates-offset'))->toBe(12);
 

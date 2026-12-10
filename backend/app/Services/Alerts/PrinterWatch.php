@@ -66,7 +66,7 @@ class PrinterWatch
         }
 
         // Out of hours: a recovery is noted without a message; a problem waits for the morning.
-        if ($business->alertsOpen($now)) {
+        if ($business->isOpen($now)) {
             $this->tell($business, $problem === null
                 ? "✅ {$business->name}: la {$printer->name} ya funciona otra vez."
                 : "⚠️ {$business->name}: ".$problem->message($printer->name, $printer->printer_detail).self::waiting($printer));

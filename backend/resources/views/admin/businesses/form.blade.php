@@ -16,6 +16,22 @@
         .swatch input:focus-visible + span { outline: 3px solid var(--accent-line); outline-offset: 3px; }
         .preview { background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 14px; }
         .preview-screen { background: #FFFFFF; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+        .hours-grid { display: grid; gap: 6px; margin-top: 10px; }
+        .hours-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+        .hours-row .input { padding-block: 8px; min-width: 0; }
+        .hours-day { font-weight: 700; }
+        .hours-to { color: var(--muted); }
+        .hours-closed { font-size: 14px; white-space: nowrap; }
+        .hours-row[data-closed="1"] .input { opacity: .45; }
+        .hours-row[data-closed="1"] .hours-day { color: var(--muted); }
+        @media (max-width: 480px) {
+            .hours-grid { gap: 14px; }
+            .hours-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 6px; }
+            .hours-day { grid-column: 1; }
+            .hours-closed { grid-column: 2; grid-row: 1; justify-self: end; }
+            .hours-to { display: none; }
+            .hours-row .input { padding-inline: 10px; font-size: 15px; }
+        }
     </style>
 @endpush
 
@@ -113,6 +129,26 @@
                     @error('watermark_text') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                @php $hours = $editing->openingHours()->toArray(); @endphp
+                <fieldset class="field hours" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Horario</legend>
+                    <span class="hint">El bot lo dice cuando preguntan y avisa fuera de horario que el pedido queda guardado. Las alertas de impresora solo llegan en este horario.</span>
+                    <div class="hours-grid">
+                        @foreach (\App\Support\OpeningHours::DAY_NAMES as $day => $dayName)
+                            @php $closed = (bool) old("hours.{$day}.closed", $hours[$day] === null); @endphp
+                            <div class="hours-row" data-closed="{{ $closed ? '1' : '0' }}">
+                                <span class="hours-day">{{ ucfirst($dayName) }}</span>
+                                <input class="input" type="time" name="hours[{{ $day }}][open]" value="{{ old("hours.{$day}.open", $hours[$day][0] ?? '09:00') }}" aria-label="{{ ucfirst($dayName) }}: abre" @disabled($closed)>
+                                <span class="hours-to" aria-hidden="true">a</span>
+                                <input class="input" type="time" name="hours[{{ $day }}][close]" value="{{ old("hours.{$day}.close", $hours[$day][1] ?? '18:00') }}" aria-label="{{ ucfirst($dayName) }}: cierra" @disabled($closed)>
+                                <label class="check hours-closed"><input type="checkbox" name="hours[{{ $day }}][closed]" value="1" @checked($closed)> Cerrado</label>
+                            </div>
+                            @error("opening_hours.{$day}") <div class="error">{{ $message }}</div> @enderror
+                            @error("opening_hours.{$day}.*") <div class="error">{{ $message }}</div> @enderror
+                        @endforeach
+                    </div>
+                </fieldset>
+
                 <div class="field" style="max-width: 520px;">
                     <label for="file_retention_days">Días para borrar los archivos de los clientes</label>
                     <input id="file_retention_days" class="input" type="number" name="file_retention_days" value="{{ old('file_retention_days', $editing->file_retention_days ?? 7) }}" min="1" max="365" required style="width: 120px;">
@@ -184,6 +220,15 @@
             picker.addEventListener('input', () => { hex.value = picker.value.toUpperCase(); apply(hex.value); });
             document.querySelectorAll('input[name=swatch]').forEach((radio) => {
                 radio.addEventListener('change', () => { hex.value = radio.value; apply(radio.value); });
+            });
+
+            // "Cerrado" turns that day's times off (disabled fields are not sent).
+            document.querySelectorAll('.hours-row').forEach((row) => {
+                const box = row.querySelector('input[type=checkbox]');
+                box.addEventListener('change', () => {
+                    row.dataset.closed = box.checked ? '1' : '0';
+                    row.querySelectorAll('input[type=time]').forEach((input) => { input.disabled = box.checked; });
+                });
             });
 
             const name = document.getElementById('name');

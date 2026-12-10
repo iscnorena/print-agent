@@ -54,6 +54,11 @@
         .agent-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
         .agent-status.is-current .agent-dot { background: #1F9D55; }
         .agent-status.is-old .agent-dot { background: #D97706; }
+        .shop-state { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+        .shop-state .agent-dot { width: 11px; height: 11px; }
+        .shop-state.is-open .agent-dot { background: #1F9D55; }
+        .shop-state.is-closed .agent-dot { background: #D97706; }
+        .shop-toggle { border: 1px solid var(--line); }
         .qr-box { display: flex; justify-content: center; padding: 12px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 16px; }
         .qr-box img { width: 240px; height: 240px; }
         @media print {
@@ -76,6 +81,10 @@
         @endif
         @if ($errors->default->any())
             <div class="alert alert-error" role="alert">Revisa el formulario de "Imprimir ahora".</div>
+        @endif
+
+        @if ($business->isClosedToday())
+            <div class="alert alert-warn" role="status">Hoy está cerrado. El bot toma los pedidos y avisa que abren {{ $business->nextOpeningText() }}.</div>
         @endif
 
         <div id="printer-alerts" class="stack" style="gap: 10px;" aria-live="assertive">
@@ -102,6 +111,32 @@
             </section>
 
             <aside class="split-side stack">
+                <section class="card stack" style="gap: 12px;" aria-labelledby="hours-title">
+                    <h2 id="hours-title" class="sr-only">Horario de hoy</h2>
+                    @php $open = $business->isOpen(); @endphp
+                    <div class="stack" style="gap: 2px;">
+                        <p class="shop-state {{ $open ? 'is-open' : 'is-closed' }}"><span class="agent-dot" aria-hidden="true"></span>{{ $open ? 'Abierto' : 'Cerrado' }}</p>
+                        <p class="hint">
+                            @if ($open)
+                                {{ ucfirst($business->closingTodayText()) }}.
+                            @elseif ($business->nextOpeningText() !== null)
+                                Abre {{ $business->nextOpeningText() }}. El bot toma los pedidos y avisa el horario.
+                            @endif
+                        </p>
+                    </div>
+                    @if ($business->isClosedToday())
+                        <form method="POST" action="{{ route('operator.print-jobs.reopen') }}">
+                            @csrf
+                            <button type="submit" class="btn btn-ghost shop-toggle">Volver a abrir</button>
+                        </form>
+                    @elseif ($open)
+                        <form method="POST" action="{{ route('operator.print-jobs.close-today') }}" onsubmit="return confirm('¿Cerrar por hoy? El bot avisará a los clientes nuevos cuándo vuelven a abrir.')">
+                            @csrf
+                            <button type="submit" class="btn btn-ghost shop-toggle">Cerrar hoy</button>
+                        </form>
+                    @endif
+                </section>
+
                 <section class="card stack" style="gap: 14px;" aria-labelledby="direct-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="direct-title">Imprimir ahora</h2>
@@ -171,7 +206,7 @@
                 <section class="card stack" style="gap: 10px;" aria-labelledby="phone-alerts-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="phone-alerts-title" style="font-size: 15px;">Avisos en tu celular</h2>
-                        <p class="hint">Por Telegram, si una impresora deja de funcionar y cuando vuelve ({{ $business->alertHoursText() }}).</p>
+                        <p class="hint">Por Telegram, si una impresora deja de funcionar y cuando vuelve en el horario de la papelería.</p>
                     </div>
                     @if ($telegramLink === null)
                         <p class="hint">Falta configurar el bot de Telegram en el servidor.</p>

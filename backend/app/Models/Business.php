@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PageClass;
+use App\Support\OpeningHours;
 use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'alert_hours'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -60,6 +61,9 @@ class Business extends Model
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
+            'opening_hours' => ['sometimes', 'array'],
+            'opening_hours.*' => ['nullable', 'array:0,1'],
+            'opening_hours.*.*' => ['required', 'date_format:H:i'],
         ];
     }
 
@@ -80,25 +84,78 @@ class Business extends Model
         return filled($this->watermark_text) ? $this->watermark_text : $this->name;
     }
 
-    /**
-     * Whether phones may be told about printers now: within alert_hours ("09:00-18:00", the shop's hours),
-     * in the business's timezone.
-     */
-    public function alertsOpen(?CarbonInterface $at = null): bool
+    public function openingHours(): OpeningHours
     {
-        [$from, $to] = array_pad(explode('-', (string) $this->alert_hours), 2, '');
-        $time = ($at ?? now())->copy()->timezone(config('printing.display_timezone'))->format('H:i');
-
-        return preg_match('/^\d{2}:\d{2}$/', $from) !== 1 || preg_match('/^\d{2}:\d{2}$/', $to) !== 1
-            || ($from <= $to ? $time >= $from && $time < $to : $time >= $from || $time < $to);
+        return OpeningHours::from($this->opening_hours);
     }
 
     /**
-     * "9:00 a 18:00", for messages.
+     * Whether the shop is open now: within its hours and not closed for the day from the counter.
+     * Printer alerts only go out then.
      */
-    public function alertHoursText(): string
+    public function isOpen(?CarbonInterface $at = null): bool
     {
-        return implode(' a ', array_map(fn (string $time): string => preg_replace('/^0(\d)/', '$1', $time), explode('-', (string) $this->alert_hours)));
+        $at ??= now();
+
+        return ! $this->isClosedToday($at) && $this->openingHours()->isOpenAt(self::local($at));
+    }
+
+    /**
+     * Whether someone pressed "Cerrar hoy" at the counter (until the day ends).
+     */
+    public function isClosedToday(?CarbonInterface $at = null): bool
+    {
+        return $this->closed_until !== null && $this->closed_until->isAfter($at ?? now());
+    }
+
+    /**
+     * "Cerrar hoy": closed until midnight, the bot says when it opens again.
+     */
+    public function closeToday(): void
+    {
+        $this->update(['closed_until' => self::local(now())->addDay()->startOfDay()->utc()]);
+    }
+
+    public function reopen(): void
+    {
+        $this->update(['closed_until' => null]);
+    }
+
+    /**
+     * "mañana a las 9 am": when it opens next. Null when it is open, or never opens.
+     */
+    public function nextOpeningText(?CarbonInterface $at = null): ?string
+    {
+        $at ??= now();
+        if ($this->isOpen($at)) {
+            return null;
+        }
+
+        $from = $this->isClosedToday($at) ? $this->closed_until : $at;
+        $opening = $this->openingHours()->nextOpening(self::local($from));
+
+        return $opening === null ? null : OpeningHours::when($opening, self::local($at));
+    }
+
+    /**
+     * "Hoy cerramos a las 6 pm" while open, for the bot and the counter.
+     */
+    public function closingTodayText(?CarbonInterface $at = null): ?string
+    {
+        $at ??= now();
+        $hours = $this->openingHours()->on(self::local($at));
+
+        return $this->isOpen($at) && $hours !== null ? 'hoy cerramos a las '.OpeningHours::time($hours[1]) : null;
+    }
+
+    public function hoursText(): string
+    {
+        return $this->openingHours()->text();
+    }
+
+    private static function local(CarbonInterface $at): CarbonInterface
+    {
+        return $at->copy()->timezone(config('printing.display_timezone'));
     }
 
     /**
@@ -297,6 +354,8 @@ class Business extends Model
             'price_oficio_extra' => 'decimal:2',
             'file_retention_days' => 'integer',
             'telegram_chat_ids' => 'array',
+            'opening_hours' => 'array',
+            'closed_until' => 'datetime',
         ];
     }
 }
