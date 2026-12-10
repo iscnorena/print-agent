@@ -142,6 +142,23 @@ it('keeps customers\' files 7 days unless the business sets otherwise', function
     $put('0')->assertSessionHasErrors(['file_retention_days' => 'Escribe los días para borrar los archivos, de 1 a 365.']);
 });
 
+it('saves the opening hours per day', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    $hours = ['mon' => ['open' => '09:00', 'close' => '18:00'], 'tue' => ['open' => '09:00', 'close' => '18:00'], 'wed' => ['open' => '09:00', 'close' => '18:00'],
+        'thu' => ['open' => '09:00', 'close' => '18:00'], 'fri' => ['open' => '09:00', 'close' => '18:00'], 'sat' => ['open' => '09:00', 'close' => '14:00'], 'sun' => ['closed' => '1']];
+    $put = fn (array $hours) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'hours' => $hours,
+    ]);
+
+    $put($hours)->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->hoursText())->toBe('lunes a viernes de 9 am a 6 pm, sábado de 9 am a 2 pm y domingo cerrado');
+
+    $put(['sat' => ['open' => '14:00', 'close' => '09:00']] + $hours)->assertSessionHasErrors(['opening_hours.sat' => 'El sábado cierra antes de abrir. Revisa las horas.']);
+    $put(['mon' => ['open' => '9am', 'close' => '18:00']] + $hours)->assertSessionHasErrors(['opening_hours.mon.0' => 'Escribe las horas así: 09:00.']);
+
+    $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('name="hours[sun][closed]" value="1" checked', false);
+});
+
 it('shows the contrast warning for a color white text cannot be read on', function () {
     $business = Business::factory()->create(['primary_color' => '#FFD60A']);
 

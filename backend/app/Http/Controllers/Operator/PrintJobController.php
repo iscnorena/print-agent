@@ -230,6 +230,23 @@ class PrintJobController extends Controller
     }
 
     /**
+     * "Cerrar hoy": the bot tells new customers when the shop opens again.
+     */
+    public function closeToday(Business $business): RedirectResponse
+    {
+        $business->closeToday();
+
+        return redirect()->route('operator.print-jobs.index')->with('status', 'Listo, hoy queda cerrado. El bot avisa que abren '.$business->nextOpeningText().'.');
+    }
+
+    public function reopen(Business $business): RedirectResponse
+    {
+        $business->reopen();
+
+        return redirect()->route('operator.print-jobs.index')->with('status', 'Listo, ya está abierto otra vez.');
+    }
+
+    /**
      * @return Collection<int, Printer>
      */
     private function activePrinters(Business $business): Collection

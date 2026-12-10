@@ -40,6 +40,8 @@ Route::middleware('business')->group(function (): void {
         Route::get('jobs/{printJob}/download', [PrintJobController::class, 'download'])->whereNumber('printJob')->name('download');
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
+        Route::post('close-today', [PrintJobController::class, 'closeToday'])->name('close-today');
+        Route::post('reopen', [PrintJobController::class, 'reopen'])->name('reopen');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
         Route::get('waste', [WasteController::class, 'index'])->name('waste');
         Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');

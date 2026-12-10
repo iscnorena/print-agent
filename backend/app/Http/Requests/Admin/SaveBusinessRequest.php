@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Models\Business;
 use App\Models\Customer;
+use App\Support\OpeningHours;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -31,6 +32,31 @@ class SaveBusinessRequest extends FormRequest
             'primary_color' => strtoupper(trim((string) $this->input('primary_color'))),
             'is_active' => $this->boolean('is_active'),
         ]);
+
+        // The form's hours[mon][open|close|closed] become opening_hours[mon] = [open, close] or null.
+        if (is_array($this->input('hours'))) {
+            $hours = [];
+            foreach (OpeningHours::DAYS as $day) {
+                $hours[$day] = $this->boolean("hours.{$day}.closed")
+                    ? null
+                    : [trim((string) $this->input("hours.{$day}.open")), trim((string) $this->input("hours.{$day}.close"))];
+            }
+            $this->merge(['opening_hours' => $hours]);
+        }
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [function ($validator): void {
+            foreach ((array) $this->input('opening_hours', []) as $day => $hours) {
+                if (is_array($hours) && OpeningHours::isTime($hours[0] ?? null) && OpeningHours::isTime($hours[1] ?? null) && $hours[0] >= $hours[1]) {
+                    $validator->errors()->add("opening_hours.{$day}", 'El '.(OpeningHours::DAY_NAMES[$day] ?? $day).' cierra antes de abrir. Revisa las horas.');
+                }
+            }
+        }];
     }
 
     /**
@@ -78,6 +104,8 @@ class SaveBusinessRequest extends FormRequest
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
             'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
             'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',
+            'opening_hours.*.*.required' => 'Escribe la hora de apertura y la de cierre, o marca el día como cerrado.',
+            'opening_hours.*.*.date_format' => 'Escribe las horas así: 09:00.',
         ];
     }
 }

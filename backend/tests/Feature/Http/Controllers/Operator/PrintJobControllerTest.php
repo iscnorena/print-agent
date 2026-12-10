@@ -12,6 +12,7 @@ use App\Models\Printer;
 use App\Models\PrintJob;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 function pdfUpload(string $name = 'tarea.pdf'): UploadedFile
@@ -464,3 +465,23 @@ it('never reprints or downloads another business\'s job', function (string $meth
     'reprint' => ['POST', 'operator.print-jobs.reprint'],
     'download' => ['GET', 'operator.print-jobs.download'],
 ]);
+
+it('closes the shop for the day from the counter, and opens it again', function () {
+    $this->travelTo(Carbon::parse('2026-12-09 11:00', 'America/Mexico_City'));
+    $this->actingAs($this->operator)->get(route('operator.print-jobs.index'))->assertSee('Abierto')->assertSee('Hoy cerramos a las 6 pm.')->assertSee('Cerrar hoy');
+
+    $this->actingAs($this->operator)->post(route('operator.print-jobs.close-today'))
+        ->assertRedirect(route('operator.print-jobs.index'))
+        ->assertSessionHas('status', 'Listo, hoy queda cerrado. El bot avisa que abren mañana a las 9 am.');
+    expect($this->business->fresh()->isOpen())->toBeFalse();
+    $this->actingAs($this->operator)->get(route('operator.print-jobs.index'))
+        ->assertSee('Hoy está cerrado. El bot toma los pedidos y avisa que abren mañana a las 9 am.')
+        ->assertSee('Volver a abrir');
+
+    $this->travelTo(Carbon::parse('2026-12-10 09:30', 'America/Mexico_City'));
+    expect($this->business->fresh()->isOpen())->toBeTrue(); // Next day it opens by itself.
+
+    $this->business->closeToday();
+    $this->actingAs($this->operator)->post(route('operator.print-jobs.reopen'))->assertSessionHas('status', 'Listo, ya está abierto otra vez.');
+    expect($this->business->fresh()->isOpen())->toBeTrue();
+});

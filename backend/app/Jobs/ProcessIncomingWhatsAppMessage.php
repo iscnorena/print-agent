@@ -61,6 +61,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
                 'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $business, $customer, self::input($message)),
+                'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
 
@@ -115,22 +116,33 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     {
         $order = Order::openFor($customer);
 
+        // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
+        if (self::asksForHours($input)) {
+            return self::hoursReply($business);
+        }
+
         // "Buscar imagen": its button, its list, or asking for an image of something.
         if ($images->available() && $images->handle($business, $customer, $input, $order?->status === OrderStatus::Quoting)) {
             return null;
         }
 
         if ($order === null && ($input === self::PRINT_BUTTON || self::wantsToPrint($input))) {
-            return self::PRINT_REPLY;
+            return self::PRINT_REPLY.self::closedNote($business);
         }
 
-        if ($business->humanChatLink() !== null && ($input === self::HUMAN_BUTTON || ($order === null && self::wantsAPerson($input)))) {
-            return self::handoff($business);
+        // Paperwork, merchandise or editing go to a person, also in the middle of an order;
+        // a plain "quiero hablar con alguien" only when the shop has someone to write to.
+        $topic = $input === self::HUMAN_BUTTON ? self::TOPIC_PERSON : self::personTopic($input, $order !== null);
+        if ($topic !== null && ($topic !== self::TOPIC_PERSON || $business->humanChatLink() !== null)) {
+            return self::handoff($business, $topic, $order !== null);
         }
 
         if ($order === null) {
             $buttons = [self::PRINT_BUTTON => 'Quiero imprimir'];
             $text = self::greeting($business);
+            if (! $business->isOpen() && ($opens = $business->nextOpeningText()) !== null) {
+                $text .= " Ahorita estamos cerrados; abrimos {$opens}, pero puedes mandarme tus archivos y te los tenemos listos.";
+            }
             if ($images->available()) {
                 $buttons[ImageSearchConversation::BUTTON] = 'Buscar imagen';
                 $text .= ' También te busco imágenes para tus tareas.';
@@ -197,20 +209,83 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         return preg_match('/\b(imprimir|imprimen|imprimes|imprime|impresion|impresiones|copias?)\b/', $text) === 1;
     }
 
+    public const AUDIO_REPLY = 'No puedo escuchar audios. ¿Me lo escribes? Si es para imprimir, mándame tus archivos o fotos.';
+
+    public const TOPIC_PAPERWORK = 'paperwork';
+
+    public const TOPIC_PRODUCTS = 'products';
+
+    public const TOPIC_EDITING = 'editing';
+
+    public const TOPIC_PERSON = 'person';
+
     /**
-     * Words of someone after something the bot does not do: buying merchandise,
-     * asking what the shop sells, or asking for a person.
+     * What a person at the shop has to see, or null when it is the bot's:
+     * paperwork (actas, CURP, SAT, CFE), buying merchandise, editing an image,
+     * or plainly asking for someone. With an order going, only the first three,
+     * so "¿tienen opalina?" does not interrupt the quote.
      */
-    public static function wantsAPerson(string $input): bool
+    public static function personTopic(string $input, bool $hasOrder = false): ?string
     {
         $text = Str::of($input)->lower()->ascii()->squish()->toString();
 
-        return preg_match('/\b(venden|vendes|venta|ventas|tienen|tienes|comprar|compro|mercancia|productos?|articulos?|asesor|asesora|persona|humano|encargad[oa]|hablar con|atiendan|atender|informes|pedido especial)\b/', $text) === 1;
+        return match (true) {
+            preg_match('/\b(tramites?|tramitar|gestoria|constancias?|situacion fiscal|rfc|sat|cfe|recibos? de (la )?luz)\b/', $text) === 1,
+            preg_match('/\b(actas?|curp)\b/', $text) === 1 && ! self::wantsToPrint($input) => self::TOPIC_PAPERWORK,
+            preg_match('/\b(foami|fomi|foamy|cartulinas?|fieltro|liston(es)?|silicon|silicona|marcador(es)?|plumones|resistol|pegamento|utiles|papel crepe|papel china|velcro|rafia|cuadernos?|libretas?|pliegos?|engargolad[oa]s?|engargolar|engargolan|enmicar|enmicad[oa]s?|enmican|enmicas)\b/', $text) === 1,
+            ! $hasOrder && preg_match('/\b(venden|vendes|venta|ventas|tienen|tienes|comprar|compro|mercancia|productos?|articulos?)\b/', $text) === 1 => self::TOPIC_PRODUCTS,
+            preg_match('/\b(editar|editen|edites|edicion|retocar|photoshop|disenar|disenen|disenes|(hacer|haga|hagan|hagas) un diseno|(poner|ponerle|pongan|pongas|ponle) (un |el )?(fondo|nombre)|quit(a|ale|ar|arle|en|enle) (el )?fondo)\b/', $text) === 1 => self::TOPIC_EDITING,
+            ! $hasOrder && preg_match('/\b(asesor|asesora|persona|humano|encargad[oa]|hablar con|atiendan|atender|informes|pedido especial)\b/', $text) === 1 => self::TOPIC_PERSON,
+            default => null,
+        };
     }
 
-    public static function handoff(Business $business): string
+    public static function handoff(Business $business, string $topic = self::TOPIC_PERSON, bool $hasOrder = false): string
     {
-        return "Para eso te atiende una persona de {$business->name}. Escríbele aquí: {$business->humanChatLink()}\n\nSi también quieres imprimir, mándame tus archivos por aquí.";
+        $what = match ($topic) {
+            self::TOPIC_PAPERWORK => 'trámites como actas, CURP o constancias',
+            self::TOPIC_PRODUCTS => 'comprar productos de la papelería',
+            self::TOPIC_EDITING => 'diseñar o editar imágenes',
+            default => 'eso',
+        };
+        $link = $business->humanChatLink();
+        $reply = $link !== null
+            ? "Para {$what} te atiende una persona de {$business->name}. Escríbele aquí: {$link}"
+            : "Para {$what} te atendemos en {$business->name}; con gusto lo vemos ahí.";
+
+        return $reply."\n\n".($hasOrder ? 'Tu pedido de impresión sigue aquí.' : 'Si también quieres imprimir, mándame tus archivos por aquí.');
+    }
+
+    /**
+     * "¿A qué hora abren?", "¿ya está abierto?", "¿cuál es su horario?".
+     */
+    public static function asksForHours(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()->squish()->toString();
+
+        return preg_match('/\b(a que hora|horarios?|abren|abrieron|abriran|cierran|cerraron|cerraran|abiert[oa]s?|cerrad[oa]s?)\b/', $text) === 1;
+    }
+
+    public static function hoursReply(Business $business): string
+    {
+        $hours = ucfirst($business->hoursText());
+        $opens = $business->nextOpeningText();
+
+        return match (true) {
+            $business->isOpen() => 'Sí, estamos abiertos; '.$business->closingTodayText().".\n\nNuestro horario: {$hours}.",
+            $opens !== null => "Ahorita estamos cerrados; abrimos {$opens}. Puedes mandarme tus archivos y te los tenemos listos.\n\nNuestro horario: {$hours}.",
+            default => "Nuestro horario: {$hours}.",
+        };
+    }
+
+    /**
+     * " Ahorita estamos cerrados; abrimos mañana a las 9 am." Empty while open.
+     */
+    public static function closedNote(Business $business): string
+    {
+        $opens = $business->isOpen() ? null : $business->nextOpeningText();
+
+        return $opens === null ? '' : " Ahorita estamos cerrados; abrimos {$opens} y te lo tenemos listo.";
     }
 
     /**

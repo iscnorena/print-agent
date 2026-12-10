@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -23,6 +24,8 @@ use Illuminate\Support\Sleep;
 const GRAPH = 'https://graph.facebook.com/v25.0';
 
 beforeEach(function () {
+    // A Wednesday at 11 am, with the shop open.
+    $this->travelTo(Carbon::parse('2026-12-09 11:00', 'America/Mexico_City'));
     config([
         'whatsapp.token' => 'token',
         'whatsapp.base_url' => 'https://graph.facebook.com',
@@ -197,15 +200,40 @@ describe('a person at the shop', function () {
         expect(sentTexts())->toBe([]);
     });
 
-    it('sends the customer to that person from the button or when asking for merchandise', function (array $message) {
+    it('sends the customer to that person from the button or when asking for merchandise', function (array $message, string $what) {
         receive($this->business, $message);
 
-        expect(sentTexts())->toBe(["Para eso te atiende una persona de Papelería Gabbana. Escríbele aquí: https://wa.me/527411370495\n\nSi también quieres imprimir, mándame tus archivos por aquí."]);
+        expect(sentTexts())->toBe(["Para {$what} te atiende una persona de Papelería Gabbana. Escríbele aquí: https://wa.me/527411370495\n\nSi también quieres imprimir, mándame tus archivos por aquí."]);
     })->with([
-        'button' => [['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'human', 'title' => 'Hablar con alguien']]]],
-        'merchandise' => [['type' => 'text', 'text' => ['body' => '¿Venden cartulinas?']]],
-        'a person' => [['type' => 'text', 'text' => ['body' => 'quiero hablar con una persona']]],
+        'button' => [['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'human', 'title' => 'Hablar con alguien']]], 'eso'],
+        'merchandise' => [['type' => 'text', 'text' => ['body' => '¿Venden cartulinas?']], 'comprar productos de la papelería'],
+        'a person' => [['type' => 'text', 'text' => ['body' => 'quiero hablar con una persona']], 'eso'],
+        'paperwork' => [['type' => 'text', 'text' => ['body' => 'Ocupo sacar mi acta de nacimiento']], 'trámites como actas, CURP o constancias'],
+        'editing' => [['type' => 'text', 'text' => ['body' => '¿Le pueden poner fondo a una foto?']], 'diseñar o editar imágenes'],
     ]);
+
+    it('tells which things a person sees', function (string $text, bool $hasOrder, ?string $topic) {
+        expect(ProcessIncomingWhatsAppMessage::personTopic($text, $hasOrder))->toBe($topic);
+    })->with([
+        ['¿Me imprime la CURP?', false, null],
+        ['Necesito tramitar mi constancia del SAT', false, 'paperwork'],
+        ['¿Tienen foami?', true, 'products'],
+        ['¿Tienen color?', true, null],
+        ['Imprímelo a colores', false, null],
+        ['¿Me lo engargolan?', true, 'products'],
+        ['Quítale el fondo', false, 'editing'],
+        ['imprime este diseño', false, null],
+    ]);
+
+    it('answers a person while the order goes on', function () {
+        fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
+
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'filename' => 'tarea.pdf']]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'y una cartulina blanca']]);
+
+        expect(sentTexts())->toBe(["Para comprar productos de la papelería te atiende una persona de Papelería Gabbana. Escríbele aquí: https://wa.me/527411370495\n\nTu pedido de impresión sigue aquí."])
+            ->and(Order::sole()->files)->toHaveCount(1);
+    });
 
     it('does not take the words as a request while an order is open', function () {
         fakeMeta(['media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf]]);
@@ -242,9 +270,9 @@ it('explains what it cannot receive', function (array $message, array $media, st
         'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
     ],
     'voice note' => [
-        ['type' => 'audio', 'audio' => ['id' => 'media-audio']],
+        ['type' => 'audio', 'audio' => ['id' => 'media-audio', 'voice' => true]],
         [],
-        'Ese tipo de archivo no lo puedo imprimir. Recibo PDF, Word, Excel, PowerPoint, Publisher y fotos (JPG, PNG, HEIC o WEBP).',
+        'No puedo escuchar audios. ¿Me lo escribes? Si es para imprimir, mándame tus archivos o fotos.',
     ],
     'message Meta could not hand over' => [
         ['type' => 'unsupported', 'unsupported' => ['type' => 'unknown'], 'errors' => [['code' => 131060, 'title' => 'This message is unavailable.']]],
@@ -590,5 +618,42 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Quiero imprimir una imagen']]);
 
         expect(sentTexts())->toBe(['Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
+    });
+});
+
+describe('opening hours', function () {
+    beforeEach(function () {
+        fakeMeta();
+        $this->business->update(['opening_hours' => [
+            'mon' => ['09:00', '18:00'], 'tue' => ['09:00', '18:00'], 'wed' => ['09:00', '18:00'], 'thu' => ['09:00', '18:00'],
+            'fri' => ['09:00', '18:00'], 'sat' => ['09:00', '14:00'], 'sun' => ['09:00', '16:00'],
+        ]]);
+    });
+
+    it('says whether it is open and the hours', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '¿A qué hora cierran?']]);
+
+        expect(sentTexts())->toBe(["Sí, estamos abiertos; hoy cerramos a las 6 pm.\n\nNuestro horario: Lunes a viernes de 9 am a 6 pm, sábado de 9 am a 2 pm y domingo de 9 am a 4 pm."]);
+    });
+
+    it('says when it opens, and takes orders while closed', function () {
+        $this->travelTo(Carbon::parse('2026-12-12 15:00', 'America/Mexico_City')); // Saturday after 2 pm.
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '¿Ya está abierto?']]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Quiero imprimir']]);
+
+        expect(sentTexts())->toBe([
+            "Ahorita estamos cerrados; abrimos mañana a las 9 am. Puedes mandarme tus archivos y te los tenemos listos.\n\nNuestro horario: Lunes a viernes de 9 am a 6 pm, sábado de 9 am a 2 pm y domingo de 9 am a 4 pm.",
+            ProcessIncomingWhatsAppMessage::PRINT_REPLY.' Ahorita estamos cerrados; abrimos mañana a las 9 am y te lo tenemos listo.',
+        ]);
+    });
+
+    it('mentions it in the greeting when closed for the day from the counter', function () {
+        $this->business->closeToday();
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
+
+        Http::assertSent(fn (Request $request): bool => ($request['type'] ?? null) === 'interactive'
+            && str_contains($request['interactive']['body']['text'], 'Ahorita estamos cerrados; abrimos mañana a las 9 am, pero puedes mandarme tus archivos y te los tenemos listos.'));
     });
 });
