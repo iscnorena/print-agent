@@ -187,11 +187,11 @@
             <section class="card panel" aria-labelledby="searches-title">
                 <h2 id="searches-title">Lo que más buscan</h2>
                 <div class="searches">
-                    @foreach (['Imágenes' => $imageSearches, 'Monografías' => $topicSearches] as $title => $rows)
+                    @foreach (['Imágenes' => $imageSearches, 'Monografías' => $topicSearches, 'Sopas de letras y crucigramas' => $puzzleSearches] as $title => $rows)
                         <div>
                             <h3>{{ $title }}</h3>
                             @if ($rows === [])
-                                <p class="empty">Nadie ha buscado {{ $title === 'Imágenes' ? 'imágenes' : 'monografías' }} en este periodo.</p>
+                                <p class="empty">Nadie ha pedido {{ mb_strtolower($title) }} en este periodo.</p>
                             @else
                                 @php($top = max(1, $rows[0]['count']))
                                 <div class="stack">

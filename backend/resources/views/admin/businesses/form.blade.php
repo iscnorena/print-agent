@@ -156,6 +156,19 @@
                     @error('file_retention_days') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Tareas y actividades del bot</legend>
+                    <span class="hint">Lo que el bot de WhatsApp ofrece además de imprimir. Si apagas todas, el botón «Tareas y actividades» ya no sale en el saludo.</span>
+                    <input type="hidden" name="activities_shown" value="1">
+                    @php $disabled = old('activities_shown') ? array_diff(array_keys(\App\Models\Business::ACTIVITIES), (array) old('activities', [])) : ($editing->disabled_activities ?? []); @endphp
+                    <div class="stack" style="gap: 8px; margin-top: 10px;">
+                        @foreach (\App\Models\Business::ACTIVITIES as $key => $label)
+                            <label class="check"><input type="checkbox" name="activities[]" value="{{ $key }}" @checked(! in_array($key, $disabled, true))> {{ $label }}</label>
+                        @endforeach
+                    </div>
+                    @error('disabled_activities.*') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

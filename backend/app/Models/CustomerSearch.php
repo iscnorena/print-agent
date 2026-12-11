@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Something a customer asked the bot to look for: an image ("image") or a monograph ("topic").
+ * Something a customer asked the bot to look for: an image ("image"), a monograph
+ * ("topic"), or the topic of a word search ("wordsearch") or crossword ("crossword").
  */
 #[Fillable(['business_id', 'customer_id', 'kind', 'query'])]
 class CustomerSearch extends Model
@@ -17,6 +18,10 @@ class CustomerSearch extends Model
     public const IMAGE = 'image';
 
     public const TOPIC = 'topic';
+
+    public const WORD_SEARCH = 'wordsearch';
+
+    public const CROSSWORD = 'crossword';
 
     public static function record(Business $business, ?Customer $customer, string $kind, string $query): void
     {
