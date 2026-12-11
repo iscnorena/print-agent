@@ -88,8 +88,8 @@ class PuzzleConversation
         if ($step === 'topic') {
             return $this->typedTopic($business, $customer, $input);
         }
-        if ($step === 'level' && ($hard = self::level($input)) !== null) {
-            $this->chooseLevel($business, $customer, $hard);
+        if ($step === 'level' && ($level = self::level($input)) !== null) {
+            $this->chooseLevel($business, $customer, $level);
 
             return true;
         }
@@ -155,7 +155,7 @@ class PuzzleConversation
         match ($what) {
             't' => $this->topics->get($value) !== null ? $this->chooseTopic($business, $customer, $value) : $this->askTopic($business, $customer, '¿De qué tema?'),
             'all' => $this->listAll($business, $customer),
-            'l' => $this->chooseLevel($business, $customer, $value === 'hard'),
+            'l' => $this->chooseLevel($business, $customer, $value),
             'a' => $this->make($business, $customer, $value === '1'),
             default => null,
         };
@@ -176,23 +176,36 @@ class PuzzleConversation
 
         $name = $this->topics->get($key)['name'];
         CustomerSearch::record($business, $customer, $kind, $name);
-        [$easy, $hard] = $kind === self::WORD_SEARCH
-            ? ['Fácil: '.WordSearch::EASY['words'].' palabras, solo de izquierda a derecha y de arriba abajo.', 'Difícil: '.WordSearch::HARD['words'].' palabras, también en diagonal y al revés.']
-            : ['Fácil: '.Crossword::EASY['words'].' palabras.', 'Difícil: '.Crossword::HARD['words'].' palabras.'];
-        $this->whatsApp->sendButtons($business, $customer, ucfirst(self::NAMES[$kind])." de «{$name}». ¿Fácil o difícil?\n\n{$easy}\n{$hard}", [
-            'pz:l:easy' => 'Fácil',
-            'pz:l:hard' => 'Difícil',
-        ]);
+        if ($kind === self::WORD_SEARCH) {
+            $this->whatsApp->sendButtons($business, $customer, "Sopa de letras de «{$name}». ¿Fácil o difícil?\n\n"
+                .'Fácil: '.WordSearch::EASY['words']." palabras, solo de izquierda a derecha y de arriba abajo.\n"
+                .'Difícil: '.WordSearch::HARD['words'].' palabras, también en diagonal y al revés.', [
+                    'pz:l:easy' => 'Fácil',
+                    'pz:l:hard' => 'Difícil',
+                ]);
+
+            return;
+        }
+
+        $levels = Crossword::LEVELS;
+        $this->whatsApp->sendButtons($business, $customer, "Crucigrama de «{$name}». ¿Qué nivel?\n\n"
+            ."Preescolar: {$levels[Crossword::KIDS]['words']} palabras cortas, cuadros grandes y las palabras abajo para acomodarlas.\n"
+            ."Fácil: {$levels[Crossword::EASY]['words']} palabras.\n"
+            ."Difícil: {$levels[Crossword::HARD]['words']} palabras.", [
+                'pz:l:'.Crossword::KIDS => 'Preescolar',
+                'pz:l:'.Crossword::EASY => 'Fácil',
+                'pz:l:'.Crossword::HARD => 'Difícil',
+            ]);
     }
 
-    private function chooseLevel(Business $business, Customer $customer, bool $hard): void
+    private function chooseLevel(Business $business, Customer $customer, string $level): void
     {
         if (! isset($this->state($customer)['topic'])) {
             $this->askTopic($business, $customer, '¿De qué tema?');
 
             return;
         }
-        $this->remember($customer, ['hard' => $hard, 'step' => 'answers']);
+        $this->remember($customer, ['level' => isset(Crossword::LEVELS[$level]) ? $level : Crossword::EASY, 'step' => 'answers']);
 
         $price = OrderQuote::money($business->pagePrice(PageClass::Gray));
         $this->whatsApp->sendButtons($business, $customer, "¿También quieres la hoja de respuestas? Es una hoja más ({$price}).", [
@@ -211,18 +224,19 @@ class PuzzleConversation
             return;
         }
         $kind = $state['kind'] ?? self::WORD_SEARCH;
-        $hard = (bool) ($state['hard'] ?? false);
+        $level = $state['level'] ?? Crossword::EASY;
         $this->forget($customer);
 
         if ($kind === self::WORD_SEARCH) {
-            $puzzle = $this->wordSearch->make(array_keys($topic['words']), $hard);
+            // A word search has no level for preschool: the easy one.
+            $puzzle = $this->wordSearch->make(array_keys($topic['words']), $level === Crossword::HARD);
             $sheets = [$this->sheet->wordSearch($puzzle, $topic['name'], $business->name)];
             if ($answers) {
                 $sheets[] = $this->sheet->wordSearch($puzzle, $topic['name'], $business->name, answers: true);
             }
         } else {
-            $puzzle = $this->crossword->make($topic['words'], $hard);
-            $sheets = [$this->sheet->crossword($puzzle, $topic['name'], $business->name)];
+            $puzzle = $this->crossword->make($topic['words'], $level);
+            $sheets = [$this->sheet->crossword($puzzle, $topic['name'], $business->name, wordBank: $level === Crossword::KIDS)];
             if ($answers) {
                 $sheets[] = $this->sheet->crossword($puzzle, $topic['name'], $business->name, answers: true);
             }
@@ -244,15 +258,16 @@ class PuzzleConversation
     }
 
     /**
-     * "fácil" or "difícil" written instead of tapped. Null when it is neither.
+     * "preescolar", "fácil" or "difícil" written instead of tapped. Null when it is none.
      */
-    private static function level(string $input): ?bool
+    private static function level(string $input): ?string
     {
         $text = Str::of($input)->lower()->ascii()->squish()->toString();
 
         return match (true) {
-            preg_match('/\b(facil|sencill[oa]|easy)\b/', $text) === 1 => false,
-            preg_match('/\b(dificil|complicad[oa]|hard)\b/', $text) === 1 => true,
+            preg_match('/\b(preescolar|kinder|kinda|super ?facil|muy facil|chiquit[oa]s?)\b/', $text) === 1 => Crossword::KIDS,
+            preg_match('/\b(facil|sencill[oa]|easy)\b/', $text) === 1 => Crossword::EASY,
+            preg_match('/\b(dificil|complicad[oa]|hard)\b/', $text) === 1 => Crossword::HARD,
             default => null,
         };
     }
@@ -272,7 +287,7 @@ class PuzzleConversation
     }
 
     /**
-     * @return array{kind?: string, step?: string, topic?: string, hard?: bool, misses?: int}
+     * @return array{kind?: string, step?: string, topic?: string, level?: string, misses?: int}
      */
     private function state(Customer $customer): array
     {
@@ -280,7 +295,7 @@ class PuzzleConversation
     }
 
     /**
-     * @param  array{kind?: string, step?: string, topic?: string, hard?: bool, misses?: int}  $state
+     * @param  array{kind?: string, step?: string, topic?: string, level?: string, misses?: int}  $state
      */
     private function remember(Customer $customer, array $state): void
     {

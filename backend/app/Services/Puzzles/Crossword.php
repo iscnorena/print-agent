@@ -12,20 +12,30 @@ use Random\Randomizer;
  */
 class Crossword
 {
-    public const EASY = ['words' => 7, 'max' => 9, 'size' => 13];
+    public const KIDS = 'kids';
 
-    public const HARD = ['words' => 12, 'max' => 13, 'size' => 17];
+    public const EASY = 'easy';
+
+    public const HARD = 'hard';
+
+    /** Per level: how many words, how long they may be, and the most squares across or down. */
+    public const LEVELS = [
+        self::KIDS => ['words' => 5, 'min' => 3, 'max' => 7, 'size' => 9],
+        self::EASY => ['words' => 7, 'min' => 3, 'max' => 9, 'size' => 13],
+        self::HARD => ['words' => 12, 'min' => 3, 'max' => 13, 'size' => 17],
+    ];
 
     private const ATTEMPTS = 40;
 
     /**
      * @param  array<string, string>  $words  [WORD => clue], in capitals
+     * @param  self::KIDS|self::EASY|self::HARD  $level
      */
-    public function make(array $words, bool $hard, ?int $seed = null): CrosswordPuzzle
+    public function make(array $words, string $level, ?int $seed = null): CrosswordPuzzle
     {
         $random = new Randomizer($seed === null ? null : new Mt19937($seed));
-        ['words' => $count, 'max' => $max, 'size' => $size] = $hard ? self::HARD : self::EASY;
-        $fits = array_values(array_filter(array_keys($words), fn (string $word): bool => mb_strlen($word) >= 3 && mb_strlen($word) <= $max));
+        ['words' => $count, 'min' => $min, 'max' => $max, 'size' => $size] = self::LEVELS[$level] ?? self::LEVELS[self::EASY];
+        $fits = array_values(array_filter(array_keys($words), fn (string $word): bool => mb_strlen($word) >= $min && mb_strlen($word) <= $max));
 
         $best = null;
         $bestScore = null;

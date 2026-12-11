@@ -25,7 +25,8 @@ it('has topics that fit both levels of both puzzles', function () {
         $words = array_keys($topic['words']);
         expect($topic['name'])->not->toBeEmpty()
             ->and(count(array_filter($words, fn (string $word): bool => mb_strlen($word) <= WordSearch::EASY['size'])))->toBeGreaterThanOrEqual(WordSearch::EASY['words'], $key)
-            ->and(count($words))->toBeGreaterThanOrEqual(WordSearch::HARD['words'], $key);
+            ->and(count($words))->toBeGreaterThanOrEqual(WordSearch::HARD['words'], $key)
+            ->and(count(array_filter($words, fn (string $word): bool => mb_strlen($word) <= Crossword::LEVELS[Crossword::KIDS]['max'])))->toBeGreaterThanOrEqual(Crossword::LEVELS[Crossword::KIDS]['words'], $key);
         foreach ($topic['words'] as $word => $clue) {
             expect($word)->toMatch('/^[A-ZÑ]+$/u', "{$key}: {$word}")
                 ->and($clue)->not->toBeEmpty();
@@ -50,10 +51,10 @@ it('hides every word of a word search where it says', function (bool $hard) {
     }
 })->with(['easy' => false, 'hard' => true]);
 
-it('crosses the words of a crossword with their clues and numbers', function (bool $hard) {
+it('crosses the words of a crossword with their clues and numbers', function (string $level) {
     $topic = app(PuzzleTopics::class)->get('cuerpo');
-    $puzzle = app(Crossword::class)->make($topic['words'], $hard, seed: 5);
-    $settings = $hard ? Crossword::HARD : Crossword::EASY;
+    $puzzle = app(Crossword::class)->make($topic['words'], $level, seed: 5);
+    $settings = Crossword::LEVELS[$level];
 
     expect($puzzle->entries)->toHaveCount($settings['words'])
         ->and(max($puzzle->rows, $puzzle->cols))->toBeLessThanOrEqual($settings['size'])
@@ -69,7 +70,10 @@ it('crosses the words of a crossword with their clues and numbers', function (bo
     }
     $numbers = array_map(fn (CrosswordEntry $entry): int => $entry->number, $puzzle->across());
     expect($numbers)->toBe(collect($numbers)->sort()->values()->all());
-})->with(['easy' => false, 'hard' => true]);
+    foreach ($puzzle->entries as $entry) {
+        expect(mb_strlen($entry->word))->toBeLessThanOrEqual($settings['max']);
+    }
+})->with([Crossword::KIDS, Crossword::EASY, Crossword::HARD]);
 
 /**
  * All the squares touch each other: one crossword, not several pieces.
@@ -104,13 +108,15 @@ it('prints each puzzle and its answers on one letter page', function () {
     $topic = app(PuzzleTopics::class)->get('independencia');
     $sheet = app(PuzzleSheet::class);
     $search = app(WordSearch::class)->make(array_keys($topic['words']), true, seed: 1);
-    $crossword = app(Crossword::class)->make($topic['words'], true, seed: 1);
+    $crossword = app(Crossword::class)->make($topic['words'], Crossword::HARD, seed: 1);
+    $kids = app(Crossword::class)->make($topic['words'], Crossword::KIDS, seed: 1);
 
     foreach ([
         $sheet->wordSearch($search, $topic['name'], 'Papelería Gabbana'),
         $sheet->wordSearch($search, $topic['name'], 'Papelería Gabbana', answers: true),
         $sheet->crossword($crossword, $topic['name'], 'Papelería Gabbana'),
         $sheet->crossword($crossword, $topic['name'], 'Papelería Gabbana', answers: true),
+        $sheet->crossword($kids, $topic['name'], 'Papelería Gabbana', wordBank: true),
     ] as $pdf) {
         expect($pdf)->toStartWith('%PDF')
             ->and(preg_match_all('#/Type /Page\b#', $pdf))->toBe(1);

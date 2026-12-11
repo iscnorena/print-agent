@@ -806,6 +806,19 @@ describe('word searches and crosswords', function () {
             ->and(Order::count())->toBe(0);
     });
 
+    it('makes a preschool crossword with big squares and the words to place', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'crucigrama de animales']]);
+
+        $levels = sentOf('interactive')[0]['interactive'];
+        expect($levels['body']['text'])->toStartWith('Crucigrama de «Animales». ¿Qué nivel?')
+            ->and(array_column(array_column($levels['action']['buttons'], 'reply'), 'title'))->toBe(['Preescolar', 'Fácil', 'Difícil']);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'preescolar']]);
+        tapOption($this->business, 'pz:a:0');
+
+        expect(Order::sole()->files->sole()->original_name)->toBe('Crucigrama Animales.pdf');
+    });
+
     it('lists every topic when asked', function () {
         tapOption($this->business, 'act:wordsearch', 'list_reply');
         tapOption($this->business, 'pz:all', 'list_reply');

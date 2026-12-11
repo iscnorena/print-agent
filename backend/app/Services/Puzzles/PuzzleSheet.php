@@ -71,11 +71,14 @@ class PuzzleSheet
         return $this->pdf->Output('S');
     }
 
-    public function crossword(CrosswordPuzzle $puzzle, string $topic, string $shop, bool $answers = false): string
+    /**
+     * @param  bool  $wordBank  list the words to place, for children who are learning to read
+     */
+    public function crossword(CrosswordPuzzle $puzzle, string $topic, string $shop, bool $answers = false, bool $wordBank = false): string
     {
         $y = $this->start('Crucigrama', $topic, $shop, $answers);
 
-        $cell = min(self::fullWidth() / max(1, $puzzle->cols), 145 / max(1, $puzzle->rows), 13.0);
+        $cell = min(self::fullWidth() / max(1, $puzzle->cols), ($wordBank ? 130 : 145) / max(1, $puzzle->rows), $wordBank ? 18.0 : 13.0);
         $left = (self::PAGE_WIDTH - $cell * $puzzle->cols) / 2;
         $numbers = $puzzle->numbers();
 
@@ -104,16 +107,52 @@ class PuzzleSheet
 
         $y += $cell * $puzzle->rows + 9;
         $half = (self::fullWidth() - 8) / 2;
-        $this->clues('Horizontales', $puzzle->across(), self::MARGIN, $y, $half, $answers);
-        $this->clues('Verticales', $puzzle->down(), self::MARGIN + $half + 8, $y, $half, $answers);
+        $bottom = max(
+            $this->clues('Horizontales', $puzzle->across(), self::MARGIN, $y, $half, $answers),
+            $this->clues('Verticales', $puzzle->down(), self::MARGIN + $half + 8, $y, $half, $answers),
+        );
+
+        if ($wordBank && ! $answers) {
+            $this->bank($puzzle, $bottom + 6);
+        }
 
         return $this->pdf->Output('S');
     }
 
     /**
+     * The words to place, in boxes, in alphabetical order.
+     */
+    private function bank(CrosswordPuzzle $puzzle, float $y): void
+    {
+        $words = array_map(fn (CrosswordEntry $entry): string => $entry->word, $puzzle->entries);
+        sort($words);
+
+        $this->pdf->SetTextColor(20, 20, 20);
+        $this->font('B', 12);
+        $this->pdf->Text(self::MARGIN, $y, self::text('Palabras para acomodar'));
+        $this->font('B', 15);
+        $this->pdf->SetDrawColor(120, 120, 120);
+        $this->pdf->SetLineWidth(0.3);
+        $x = self::MARGIN;
+        $y += 4;
+        foreach ($words as $word) {
+            $width = $this->pdf->GetStringWidth(self::text($word)) + 10;
+            if ($x + $width > self::PAGE_WIDTH - self::MARGIN) {
+                $x = self::MARGIN;
+                $y += 13;
+            }
+            $this->pdf->Rect($x, $y, $width, 10);
+            $this->centered(self::text($word), $x, $y, $width, 10);
+            $x += $width + 5;
+        }
+    }
+
+    /**
+     * Returns where the list ends.
+     *
      * @param  list<CrosswordEntry>  $entries
      */
-    private function clues(string $title, array $entries, float $x, float $y, float $width, bool $answers): void
+    private function clues(string $title, array $entries, float $x, float $y, float $width, bool $answers): float
     {
         $this->pdf->SetTextColor(20, 20, 20);
         $this->font('B', 12);
@@ -126,6 +165,8 @@ class PuzzleSheet
             $this->pdf->MultiCell($width, 4.9, self::text($text), 0, 'L');
             $this->pdf->SetY($this->pdf->GetY() + 1.3);
         }
+
+        return $this->pdf->GetY();
     }
 
     /**
