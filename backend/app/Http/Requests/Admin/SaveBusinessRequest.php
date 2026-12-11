@@ -33,6 +33,12 @@ class SaveBusinessRequest extends FormRequest
             'is_active' => $this->boolean('is_active'),
         ]);
 
+        // The form sends the activities left on; what is stored is the ones turned off.
+        if ($this->has('activities_shown')) {
+            $on = array_map(strval(...), (array) $this->input('activities', []));
+            $this->merge(['disabled_activities' => array_values(array_diff(array_keys(Business::ACTIVITIES), $on))]);
+        }
+
         // The form's hours[mon][open|close|closed] become opening_hours[mon] = [open, close] or null.
         if (is_array($this->input('hours'))) {
             $hours = [];

@@ -189,3 +189,27 @@ it('rejects invalid input with clear messages', function (array $input, string $
     'phone instead of number id' => [['whatsapp_phone_number_id' => '+52 744 123 4567'], 'whatsapp_phone_number_id', 'Es un número largo, solo dígitos (no el teléfono). Cópialo de Meta → WhatsApp → Configuración de la API.'],
     'taken WhatsApp number' => [['whatsapp_phone_number_id' => '111222333444555'], 'whatsapp_phone_number_id', 'Ese número de WhatsApp ya está en otro negocio.'],
 ]);
+
+it('turns the bot activities on and off, all on by default', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    expect($business->fresh()->offers(Business::ACTIVITY_WORD_SEARCH))->toBeTrue();
+
+    $put = fn (array $on) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1',
+        'activities_shown' => '1', 'activities' => $on,
+    ])->assertRedirect(route('admin.businesses.index'));
+
+    $put([Business::ACTIVITY_IMAGES, Business::ACTIVITY_TOPICS]);
+    $business->refresh();
+    expect($business->disabled_activities)->toBe([Business::ACTIVITY_WORD_SEARCH, Business::ACTIVITY_CROSSWORD])
+        ->and($business->offers(Business::ACTIVITY_IMAGES))->toBeTrue()
+        ->and($business->offers(Business::ACTIVITY_CROSSWORD))->toBeFalse();
+
+    $put([]);
+    expect($business->fresh()->disabled_activities)->toBe(array_keys(Business::ACTIVITIES));
+
+    $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))
+        ->assertOk()
+        ->assertSee('Tareas y actividades del bot')
+        ->assertSee('Sopa de letras');
+});

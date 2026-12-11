@@ -14,6 +14,7 @@ use App\Models\Location;
 use App\Models\Order;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
+use App\Services\Bot\PuzzleConversation;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
@@ -162,6 +163,7 @@ it('recognises a customer who already used the web page', function () {
 
 it('greets a customer without an open order with a button to print', function () {
     fakeMeta();
+    $this->business->update(['disabled_activities' => array_keys(Business::ACTIVITIES)]);
 
     receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
@@ -197,7 +199,7 @@ describe('a person at the shop', function () {
         Http::assertSent(fn (Request $request): bool => ($request['type'] ?? null) === 'interactive'
             && str_starts_with($request['interactive']['body']['text'], 'Hola, soy el asistente de Papelería Gabbana.')
             && str_ends_with($request['interactive']['body']['text'], 'toca Hablar con alguien.')
-            && array_column($request['interactive']['action']['buttons'], 'reply') === [['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'human', 'title' => 'Hablar con alguien']]);
+            && array_column($request['interactive']['action']['buttons'], 'reply') === [['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'activities', 'title' => 'Tareas y actividades'], ['id' => 'human', 'title' => 'Hablar con alguien']]);
         expect(sentTexts())->toBe([]);
     });
 
@@ -556,8 +558,31 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
         $greeting = sentOf('interactive')[0]['interactive'];
-        expect($greeting['body']['text'])->toEndWith('También te busco imágenes y te armo monografías para tus tareas.')
-            ->and(array_column($greeting['action']['buttons'], 'reply'))->toBe([['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'image', 'title' => 'Buscar imagen']]);
+        expect($greeting['body']['text'])->toEndWith('También te ayudo con tus tareas: imágenes, monografías, sopas de letras y crucigramas.')
+            ->and(array_column($greeting['action']['buttons'], 'reply'))->toBe([['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'activities', 'title' => 'Tareas y actividades']]);
+    });
+
+    it('lists the activities behind the greeting button and starts the search from it', function () {
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'activities', 'title' => 'Tareas y actividades']]]);
+
+        expect(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'title', 'id'))->toBe([
+            'act:images' => 'Buscar imagen',
+            'act:topics' => 'Monografías y biografías',
+            'act:wordsearch' => 'Sopa de letras',
+            'act:crossword' => 'Crucigrama',
+        ]);
+
+        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'act:images', 'title' => 'Buscar imagen']]]);
+        expect(sentTexts())->toBe(['¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo. Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.']);
+    });
+
+    it('does not search when the shop turned it off', function () {
+        $this->business->update(['disabled_activities' => [Business::ACTIVITY_IMAGES]]);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del sistema solar']]);
+
+        expect(sentOf('image'))->toBe([])
+            ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toEndWith('También te ayudo con tus tareas: monografías, sopas de letras y crucigramas.');
     });
 
     it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {
@@ -722,3 +747,94 @@ it('says so when Wikipedia has nothing for the monograph', function () {
     expect(sentTexts())->toBe(['No encontré información de «Fulanito Pérez». Escribe el tema de otra forma, por ejemplo: monografía de Benito Juárez.'])
         ->and(Order::count())->toBe(0);
 });
+
+describe('word searches and crosswords', function () {
+    beforeEach(fn () => fakeMeta());
+
+    /**
+     * The customer taps a button or a list option.
+     */
+    function tapOption(Business $business, string $id, string $kind = 'button_reply'): void
+    {
+        receive($business, ['type' => 'interactive', 'interactive' => ['type' => $kind, $kind => ['id' => $id, 'title' => $id]]]);
+    }
+
+    it('asks the level and the answers, then adds the sheets to the order', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Una sopa de letras de los planetas porfa']]);
+
+        $level = sentOf('interactive')[0]['interactive'];
+        expect($level['body']['text'])->toStartWith('Sopa de letras de «Sistema solar». ¿Fácil o difícil?')
+            ->and(array_column($level['action']['buttons'], 'reply'))->toBe([['id' => 'pz:l:easy', 'title' => 'Fácil'], ['id' => 'pz:l:hard', 'title' => 'Difícil']]);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'difícil']]);
+        $answers = sentOf('interactive')[1]['interactive'];
+        expect($answers['body']['text'])->toBe('¿También quieres la hoja de respuestas? Es una hoja más ($1).');
+
+        tapOption($this->business, 'pz:a:1');
+
+        $files = Order::sole()->files;
+        expect($files->pluck('original_name')->all())->toBe(['Sopa de letras Sistema solar.pdf', 'Sopa de letras Sistema solar (respuestas).pdf'])
+            ->and($files->pluck('pages')->all())->toBe([1, 1])
+            ->and(sentTexts())->toBe(['Listo, te armé la sopa de letras de «Sistema solar» y su hoja de respuestas. Enseguida te mando cómo queda y cuánto cuesta.'])
+            ->and(CustomerSearch::query()->pluck('query', 'kind')->all())->toBe(['wordsearch' => 'Sistema solar']);
+        Queue::assertPushed(SummarizeOrder::class);
+    });
+
+    it('starts from the activities list and offers the topics', function () {
+        tapOption($this->business, 'act:crossword', 'list_reply');
+
+        $topics = sentOf('interactive')[0]['interactive'];
+        expect($topics['body']['text'])->toBe('¿De qué tema quieres tu crucigrama? Elige uno o escríbelo, por ejemplo: animales.')
+            ->and(array_column($topics['action']['sections'][0]['rows'], 'id'))->toContain('pz:t:animales', 'pz:all');
+
+        tapOption($this->business, 'pz:t:frutas', 'list_reply');
+        tapOption($this->business, 'pz:l:easy');
+        tapOption($this->business, 'pz:a:0');
+
+        expect(Order::sole()->files->pluck('original_name')->all())->toBe(['Crucigrama Frutas.pdf'])
+            ->and(sentTexts())->toBe(['Listo, te armé el crucigrama de «Frutas». Enseguida te mando cómo queda y cuánto cuesta.']);
+    });
+
+    it('offers its topics when it does not have the one asked, and lets go at the second', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'crucigrama de física cuántica']]);
+        expect(sentOf('interactive')[0]['interactive']['body']['text'])->toBe('Todavía no tengo ese tema. Elige uno de estos o escribe otro.');
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'de química']]);
+        // Not a topic either: the bot greets instead of insisting.
+        expect(sentOf('interactive')[1]['interactive']['body']['text'])->toStartWith('Hola, soy el asistente de Papelería Gabbana.')
+            ->and(CustomerSearch::query()->pluck('query')->all())->toBe(['física cuántica', 'de química'])
+            ->and(Order::count())->toBe(0);
+    });
+
+    it('lists every topic when asked', function () {
+        tapOption($this->business, 'act:wordsearch', 'list_reply');
+        tapOption($this->business, 'pz:all', 'list_reply');
+
+        expect(sentTexts()[0])->toStartWith("Estos son los temas que tengo:\n\n• Animales\n")
+            ->toEndWith('Escribe el que quieras.');
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Navidad']]);
+        expect(sentOf('interactive')[1]['interactive']['body']['text'])->toStartWith('Sopa de letras de «Navidad».');
+    });
+
+    it('does not make them when the shop turned them off', function () {
+        $this->business->update(['disabled_activities' => [Business::ACTIVITY_WORD_SEARCH, Business::ACTIVITY_CROSSWORD]]);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'sopa de letras de animales']]);
+        tapOption($this->business, 'act:wordsearch', 'list_reply');
+
+        expect(sentOf('interactive')[0]['interactive']['body']['text'])->toStartWith('Hola, soy el asistente')
+            ->and(sentTexts())->toBe(['Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos en PDF o tus fotos.'])
+            ->and(Order::count())->toBe(0);
+    });
+});
+
+it('understands what puzzle and topic are asked for', function (string $text, ?array $asked) {
+    expect(PuzzleConversation::asksForPuzzle($text))->toBe($asked);
+})->with([
+    ['Sopa de letras de animales', ['kind' => 'wordsearch', 'topic' => 'animales']],
+    ['me haces un crucigrama sobre el cuerpo humano?', ['kind' => 'crossword', 'topic' => 'cuerpo humano']],
+    ['sopa de letras', ['kind' => 'wordsearch', 'topic' => null]],
+    ['Crucigramas', ['kind' => 'crossword', 'topic' => null]],
+    ['quiero sopa de pasta', null],
+]);

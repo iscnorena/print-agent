@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
+use App\Services\Bot\PuzzleConversation;
 use App\Services\Bot\TopicConversation;
 use App\Services\Orders\OrderCollector;
 use App\Services\WhatsApp\WhatsAppClient;
@@ -35,7 +36,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -48,7 +49,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -61,7 +62,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $business, $customer, self::input($message)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $business, $customer, self::input($message)),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
@@ -109,21 +110,64 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     public const PRINT_BUTTON = 'print';
 
     /**
+     * Id of the greeting's "Tareas y actividades" button; its options start with "act:".
+     */
+    public const ACTIVITIES_BUTTON = 'activities';
+
+    /**
      * A reply to the bot's questions goes to the conversation; with no order, a greeting.
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
      */
-    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, Business $business, Customer $customer, string $input): ?string
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, Business $business, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
+        $quoting = $order?->status === OrderStatus::Quoting;
+        $activities = self::activities($business, $images);
 
         // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
         if (self::asksForHours($input)) {
             return self::hoursReply($business);
         }
 
+        // "Tareas y actividades": the list of what the shop offers, and each option.
+        if ($input === self::ACTIVITIES_BUTTON) {
+            $whatsApp->sendList($business, $customer, '¿Qué necesitas para tu tarea?', 'Ver actividades', array_combine(
+                array_map(fn (string $key): string => "act:{$key}", array_keys($activities)),
+                $activities,
+            ));
+
+            return null;
+        }
+        if (str_starts_with($input, 'act:')) {
+            $activity = substr($input, 4);
+            if (! isset($activities[$activity])) {
+                return 'Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos en PDF o tus fotos.';
+            }
+            if ($activity === Business::ACTIVITY_TOPICS) {
+                $images->stopWaiting($customer);
+
+                return 'Escribe «monografía de» y el tema. Por ejemplo: monografía de Benito Juárez, o biografía de Leona Vicario.';
+            }
+            if ($activity === Business::ACTIVITY_IMAGES) {
+                $input = ImageSearchConversation::BUTTON;
+            } else {
+                $images->stopWaiting($customer);
+                $puzzles->start($business, $customer, $activity);
+
+                return null;
+            }
+        }
+
+        // "Sopa de letras de animales", "crucigrama", and the answers to their questions.
+        if ($input !== ImageSearchConversation::BUTTON && $puzzles->handle($business, $customer, $input, $quoting)) {
+            $images->stopWaiting($customer);
+
+            return null;
+        }
+
         // "Monografía de Benito Juárez": a sheet with Wikipedia's text and picture joins the order.
-        if ($order?->status !== OrderStatus::Quoting && ($topic = TopicConversation::asksForTopic($input)) !== null) {
+        if (! $quoting && $business->offers(Business::ACTIVITY_TOPICS) && ($topic = TopicConversation::asksForTopic($input)) !== null) {
             $images->stopWaiting($customer);
             $topics->make($business, $customer, $topic);
 
@@ -131,7 +175,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         // "Buscar imagen": its button, its list, or asking for an image of something.
-        if ($images->available() && $images->handle($business, $customer, $input, $order?->status === OrderStatus::Quoting)) {
+        if (isset($activities[Business::ACTIVITY_IMAGES]) && $images->handle($business, $customer, $input, $quoting)) {
             return null;
         }
 
@@ -158,9 +202,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             if (! $business->isOpen() && ($opens = $business->nextOpeningText()) !== null) {
                 $text .= " Ahorita estamos cerrados; abrimos {$opens}, pero puedes mandarme tus archivos y te los tenemos listos.";
             }
-            if ($images->available()) {
-                $buttons[ImageSearchConversation::BUTTON] = 'Buscar imagen';
-                $text .= ' También te busco imágenes y te armo monografías para tus tareas.';
+            if ($activities !== []) {
+                $buttons[self::ACTIVITIES_BUTTON] = 'Tareas y actividades';
+                $text .= ' También te ayudo con tus tareas: '.self::listing(array_intersect_key(self::GREETING_NAMES, $activities)).'.';
             }
             if ($business->humanChatLink() !== null) {
                 $buttons[self::HUMAN_BUTTON] = 'Hablar con alguien';
@@ -191,6 +235,40 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
         // Files are still arriving: the bot answers once they stop.
         return null;
+    }
+
+    /** How the greeting names each extra. */
+    private const GREETING_NAMES = [
+        Business::ACTIVITY_IMAGES => 'imágenes',
+        Business::ACTIVITY_TOPICS => 'monografías',
+        Business::ACTIVITY_WORD_SEARCH => 'sopas de letras',
+        Business::ACTIVITY_CROSSWORD => 'crucigramas',
+    ];
+
+    /**
+     * The extras this shop offers, as [key => name]. Image search also needs the image bank.
+     *
+     * @return array<string, string>
+     */
+    public static function activities(Business $business, ImageSearchConversation $images): array
+    {
+        return array_filter(
+            Business::ACTIVITIES,
+            fn (string $key): bool => $business->offers($key) && ($key !== Business::ACTIVITY_IMAGES || $images->available()),
+            ARRAY_FILTER_USE_KEY,
+        );
+    }
+
+    /**
+     * "a, b y c".
+     *
+     * @param  array<array-key, string>  $items
+     */
+    private static function listing(array $items): string
+    {
+        $items = array_values($items);
+
+        return count($items) > 1 ? implode(', ', array_slice($items, 0, -1)).' y '.end($items) : (string) ($items[0] ?? '');
     }
 
     public const UNAVAILABLE_REPLY = 'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos en PDF o tus fotos.';

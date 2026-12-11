@@ -18,7 +18,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -33,6 +33,24 @@ class Business extends Model
      * White text needs at least this contrast on the primary color (WCAG AA).
      */
     public const MIN_BUTTON_CONTRAST = 4.5;
+
+    public const ACTIVITY_IMAGES = 'images';
+
+    public const ACTIVITY_TOPICS = 'topics';
+
+    public const ACTIVITY_WORD_SEARCH = 'wordsearch';
+
+    public const ACTIVITY_CROSSWORD = 'crossword';
+
+    /**
+     * The bot's extras for homework, which the superadmin turns on or off per shop.
+     */
+    public const ACTIVITIES = [
+        self::ACTIVITY_IMAGES => 'Buscar imagen',
+        self::ACTIVITY_TOPICS => 'Monografías y biografías',
+        self::ACTIVITY_WORD_SEARCH => 'Sopa de letras',
+        self::ACTIVITY_CROSSWORD => 'Crucigrama',
+    ];
 
     /**
      * Validation rules shared by the superadmin form and business:create.
@@ -59,6 +77,8 @@ class Business extends Model
             'human_whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'watermark_text' => ['nullable', 'string', 'max:40'],
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
+            'disabled_activities' => ['sometimes', 'nullable', 'array'],
+            'disabled_activities.*' => [Rule::in(array_keys(self::ACTIVITIES))],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
             'opening_hours' => ['sometimes', 'array'],
@@ -74,6 +94,14 @@ class Business extends Model
     public function humanChatLink(): ?string
     {
         return filled($this->human_whatsapp) ? 'https://wa.me/52'.$this->human_whatsapp : null;
+    }
+
+    /**
+     * Whether the bot offers one of its extras here. New ones start turned on.
+     */
+    public function offers(string $activity): bool
+    {
+        return ! in_array($activity, $this->disabled_activities ?? [], true);
     }
 
     /**
@@ -353,6 +381,7 @@ class Business extends Model
             'price_color_full' => 'decimal:2',
             'price_oficio_extra' => 'decimal:2',
             'file_retention_days' => 'integer',
+            'disabled_activities' => 'array',
             'telegram_chat_ids' => 'array',
             'opening_hours' => 'array',
             'closed_until' => 'datetime',

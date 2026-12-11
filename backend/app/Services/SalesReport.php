@@ -41,6 +41,7 @@ class SalesReport
      *     customers: list<array{customer: Customer, orders: int, sheets: int, charged: float, standing: array{standing: CustomerStanding, pickedUp: int, leftBehind: int}|null}>,
      *     imageSearches: list<array{name: string, count: int}>,
      *     topicSearches: list<array{name: string, count: int}>,
+     *     puzzleSearches: list<array{name: string, count: int}>,
      *     chosenImages: list<array{image: BankImage, count: int}>,
      *     leftBehind: list<array{customer: ?Customer, folio: string, value: float, at: CarbonInterface}>,
      *     leftBehindValue: float,
@@ -93,6 +94,7 @@ class SalesReport
             'customers' => $byCustomer->map(fn (array $row): array => [...$row, 'standing' => $standings[$row['customer']->id] ?? null])->all(),
             'imageSearches' => self::searches($business, CustomerSearch::IMAGE, $between),
             'topicSearches' => self::searches($business, CustomerSearch::TOPIC, $between),
+            'puzzleSearches' => self::searches($business, [CustomerSearch::WORD_SEARCH, CustomerSearch::CROSSWORD], $between),
             'chosenImages' => self::chosenImages($business, $between),
             ...self::leftBehind($ofBusiness(PrintJob::query()), $between),
         ];
@@ -144,14 +146,15 @@ class SalesReport
     /**
      * The most asked-for searches, written the same way or not ("Benito Juárez", "benito juarez").
      *
+     * @param  string|list<string>  $kinds
      * @param  array{CarbonImmutable, CarbonImmutable}  $between
      * @return list<array{name: string, count: int}>
      */
-    private static function searches(Business $business, string $kind, array $between): array
+    private static function searches(Business $business, string|array $kinds, array $between): array
     {
         return CustomerSearch::query()
             ->where('business_id', $business->id)
-            ->where('kind', $kind)
+            ->whereIn('kind', (array) $kinds)
             ->whereBetween('created_at', $between)
             ->pluck('query')
             ->groupBy(fn (string $query): string => Str::of($query)->lower()->ascii()->squish()->toString())
