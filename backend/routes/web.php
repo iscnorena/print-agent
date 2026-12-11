@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\ImageSearchController;
 use App\Http\Controllers\Operator\OrderController;
+use App\Http\Controllers\Operator\PdfToolController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\ReportController;
 use App\Http\Controllers\Operator\WasteController;
@@ -48,6 +49,21 @@ Route::middleware('business')->group(function (): void {
         Route::get('reports', [ReportController::class, 'index'])->name('reports');
         Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
         Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
+    });
+
+    // PDF tools at the counter: join, split and rotate.
+    Route::middleware(['auth', 'operates'])->prefix('print/pdf')->name('operator.pdf-tools.')->group(function (): void {
+        Route::get('/', [PdfToolController::class, 'index'])->name('index');
+        Route::post('merge', [PdfToolController::class, 'merge'])->middleware('throttle:20,1')->name('merge');
+        Route::post('split', [PdfToolController::class, 'split'])->middleware('throttle:20,1')->name('split');
+        Route::post('rotate', [PdfToolController::class, 'rotateUpload'])->middleware('throttle:20,1')->name('rotate.upload');
+        Route::whereUuid('token')->group(function (): void {
+            Route::get('rotate/{token}', [PdfToolController::class, 'rotateEdit'])->name('rotate.edit');
+            Route::post('rotate/{token}', [PdfToolController::class, 'rotate'])->name('rotate');
+            Route::get('{token}/pages/{page}', [PdfToolController::class, 'page'])->whereNumber('page')->name('page');
+            Route::get('{token}', [PdfToolController::class, 'show'])->name('show');
+            Route::get('{token}/download', [PdfToolController::class, 'download'])->name('download');
+        });
     });
 
     // WhatsApp orders at the counter.
