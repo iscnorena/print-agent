@@ -2,6 +2,7 @@
 
 namespace App\Services\Bot;
 
+use App\Enums\QrSource;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
@@ -69,7 +70,7 @@ class TopicConversation
 
         $name = Str::of($article->title)->replaceMatches('/[\\\\\/:*?"<>|]/', '')->limit(80, '')->toString();
         try {
-            $this->collector->addDocument($business, $customer, $this->sheet->render($article, $image, ShopLegend::for($business)), "Monografía {$name}.pdf");
+            $this->collector->addDocument($business, $customer, $this->sheet->render($article, $image, ShopLegend::for($business, QrSource::Monograph)), "Monografía {$name}.pdf");
         } catch (MediaRejected $e) {
             $this->whatsApp->sendText($business, $customer, $e->getMessage());
 

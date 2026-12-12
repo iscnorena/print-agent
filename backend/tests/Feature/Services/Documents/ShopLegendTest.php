@@ -3,6 +3,7 @@
 use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
+use App\Enums\QrSource;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Location;
@@ -17,7 +18,7 @@ function legendText(Business $business): string
 {
     $pdf = new FPDF('P', 'mm', 'Letter');
     $pdf->AddPage();
-    ShopLegend::for($business)->draw($pdf);
+    ShopLegend::for($business, QrSource::WordSearch)->draw($pdf);
     $path = tempnam(sys_get_temp_dir(), 'legend-');
     file_put_contents($path, $pdf->Output('S'));
     $text = Process::run(['pdftotext', $path, '-'])->output();

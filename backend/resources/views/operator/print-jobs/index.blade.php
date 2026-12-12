@@ -267,13 +267,27 @@
                     </section>
                 @endif
 
+                @if ($business->bot_whatsapp !== null)
+                    <form class="card row" style="flex-wrap: nowrap; gap: 14px;" method="POST" action="{{ route('operator.print-jobs.poster') }}">
+                        @csrf
+                        <span style="width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent);"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/></svg>
+                        </span>
+                        <span class="stack" style="gap: 2px; flex-grow: 1;">
+                            <strong style="font-size: 14px;">Cartel de WhatsApp</strong>
+                            <span class="hint">Abre el chat del bot. En Reportes ves cuántos llegan.</span>
+                        </span>
+                        <button type="submit" class="link-btn" style="color: var(--accent); font-weight: 700;">Hacer</button>
+                    </form>
+                @endif
+
                 <section class="card row" style="flex-wrap: nowrap; gap: 14px;">
                     <span style="width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent);"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
                     </span>
                     <span class="stack" style="gap: 2px; flex-grow: 1;">
-                        <strong style="font-size: 14px;">QR para clientes</strong>
-                        <span class="hint">Imprímelo y pégalo en el mostrador</span>
+                        <strong style="font-size: 14px;">QR para subir archivos</strong>
+                        <span class="hint">Para quien no usa WhatsApp</span>
                     </span>
                     <button type="button" class="link-btn" style="color: var(--accent); font-weight: 700;" id="qr-open">Ver</button>
                 </section>

@@ -21,6 +21,8 @@ use App\Models\PrintJob;
 use App\Services\Agent\AgentPackage;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Customers\CustomerStandings;
+use App\Services\Documents\CounterPoster;
+use App\Services\Documents\PdfWorkspace;
 use App\Services\Documents\UploadPreparer;
 use App\Services\Images\ImageBank;
 use App\Services\Orders\OrderQuote;
@@ -258,6 +260,16 @@ class PrintJobController extends Controller
     private function activePrinters(Business $business): Collection
     {
         return $business->printers()->where('printers.status', PrinterStatus::Active)->orderBy('printers.name')->get();
+    }
+
+    /**
+     * The counter's poster that opens the bot's chat, ready to print or download.
+     */
+    public function poster(Business $business, CounterPoster $poster, PdfWorkspace $workspace): RedirectResponse
+    {
+        abort_if($business->bot_whatsapp === null, 404);
+
+        return redirect()->route('operator.pdf-tools.show', $workspace->put($business, $poster->render($business), 'Cartel de WhatsApp.pdf'));
     }
 
     /**

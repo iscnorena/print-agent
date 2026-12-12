@@ -5,6 +5,7 @@ namespace App\Services\Orders;
 use App\Enums\OrderFileKind;
 use App\Enums\PageClass;
 use App\Enums\PaperSize;
+use App\Enums\QrSource;
 use App\Models\Order;
 use App\Models\OrderFile;
 use App\Services\Documents\ImageSheetComposer;
@@ -42,7 +43,7 @@ class OrderPricer
             ImageSheetComposer::layout($images->map(fn (OrderFile $file): string => $disk->path($file->path))->all(), $order->images_per_sheet, max(1, (int) $order->copies)),
             $order->images_per_sheet,
             // Sheets with any photo of the customer's own never get the shop's legend.
-            $images->every(fn (OrderFile $file): bool => $file->from_image_search) ? ShopLegend::for($order->business) : null,
+            $images->every(fn (OrderFile $file): bool => $file->from_image_search) ? ShopLegend::for($order->business, QrSource::Images) : null,
         );
 
         $path = $order->storageDir()."/fotos-{$order->images_per_sheet}-por-hoja.pdf";

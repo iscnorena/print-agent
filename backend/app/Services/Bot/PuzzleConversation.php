@@ -3,6 +3,7 @@
 namespace App\Services\Bot;
 
 use App\Enums\PageClass;
+use App\Enums\QrSource;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
@@ -227,7 +228,7 @@ class PuzzleConversation
         $kind = $state['kind'] ?? self::WORD_SEARCH;
         $level = $state['level'] ?? Crossword::EASY;
         $this->forget($customer);
-        $legend = ShopLegend::for($business);
+        $legend = ShopLegend::for($business, $kind === self::WORD_SEARCH ? QrSource::WordSearch : QrSource::Crossword);
 
         if ($kind === self::WORD_SEARCH) {
             // A word search has no level for preschool: the easy one.

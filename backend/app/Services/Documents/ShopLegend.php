@@ -2,9 +2,8 @@
 
 namespace App\Services\Documents;
 
+use App\Enums\QrSource;
 use App\Models\Business;
-use BaconQrCode\Common\ErrorCorrectionLevel;
-use BaconQrCode\Encoder\Encoder;
 use FPDF;
 
 /**
@@ -25,9 +24,12 @@ final readonly class ShopLegend
 
     public function __construct(private string $shop, private ?string $phone = null, private ?string $link = null) {}
 
-    public static function for(Business $business): self
+    /**
+     * @param  QrSource  $source  what the sheet is, so the reports tell where customers come from
+     */
+    public static function for(Business $business, QrSource $source): self
     {
-        return new self($business->name, $business->bot_whatsapp, $business->botChatLink());
+        return new self($business->name, $business->bot_whatsapp, $business->qrLink($source));
     }
 
     /**
@@ -42,8 +44,7 @@ final readonly class ShopLegend
         $top = self::TOP + 2;
         $x = self::LEFT;
         if ($this->link !== null) {
-            // A greeting already written: the customer only taps send.
-            $this->qr($pdf, $this->link.'?text=Hola', $x, $top);
+            QrDrawing::draw($pdf, $this->link, $x, $top, self::QR_SIZE);
             $x += self::QR_SIZE + 4;
         }
 
@@ -56,23 +57,6 @@ final readonly class ShopLegend
             $pdf->SetTextColor(115, 115, 115);
             $pdf->SetFont('Helvetica', '', 8);
             $pdf->Text($x, $top + 12.7, self::text('Escanea el código para abrir el chat'));
-        }
-    }
-
-    private function qr(FPDF $pdf, string $content, float $x, float $y): void
-    {
-        $matrix = Encoder::encode($content, ErrorCorrectionLevel::M())->getMatrix();
-        $modules = $matrix->getWidth();
-        $size = self::QR_SIZE / $modules;
-
-        $pdf->SetFillColor(0, 0, 0);
-        for ($row = 0; $row < $modules; $row++) {
-            for ($col = 0; $col < $modules; $col++) {
-                if ($matrix->get($col, $row) === 1) {
-                    // A hair wider, so no white lines show between squares.
-                    $pdf->Rect($x + $col * $size, $y + $row * $size, $size + 0.01, $size + 0.01, 'F');
-                }
-            }
         }
     }
 

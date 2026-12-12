@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PageClass;
+use App\Enums\QrSource;
 use App\Support\OpeningHours;
 use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
@@ -103,6 +104,14 @@ class Business extends Model
     public function botChatLink(): ?string
     {
         return filled($this->bot_whatsapp) ? 'https://wa.me/52'.$this->bot_whatsapp : null;
+    }
+
+    /**
+     * Link for a printed QR: counts the scan, then opens the bot's chat. Null when its number is not set.
+     */
+    public function qrLink(QrSource $source): ?string
+    {
+        return filled($this->bot_whatsapp) ? $this->url('/q/'.$source->code()) : null;
     }
 
     /**
