@@ -600,7 +600,7 @@ describe('image search', function () {
 
         $order = Order::with('files')->sole();
         expect($order->status)->toBe(OrderStatus::Collecting)
-            ->and($order->files->sole())->kind->toBe(OrderFileKind::Image)->original_name->toBe('aparato digestivo.jpg')
+            ->and($order->files->sole())->kind->toBe(OrderFileKind::Image)->original_name->toBe('aparato digestivo.jpg')->from_image_search->toBeTrue()
             ->and(BankImage::sole())->source_id->toBe('1002')
             ->and(BankImage::sole()->uses()->sole()->channel)->toBe(Channel::WhatsApp)
             ->and(sentTexts()[1])->toBe('Listo, agregué la imagen 2 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.');

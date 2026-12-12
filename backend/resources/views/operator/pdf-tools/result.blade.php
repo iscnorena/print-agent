@@ -14,7 +14,10 @@
 
         <section class="card tool result" aria-labelledby="result-name" style="max-width: 760px;">
             <div class="result-sheet">
-                <img src="{{ route('operator.pdf-tools.page', [$token, 1]) }}" alt="Primera página">
+                <a href="{{ route('operator.pdf-tools.page', [$token, $shown, 'large' => 1]) }}" target="_blank" rel="noopener">
+                    <img src="{{ route('operator.pdf-tools.page', [$token, $shown]) }}" alt="Página {{ $shown }}">
+                    <span>Ver en grande</span>
+                </a>
             </div>
 
             <div class="stack" style="gap: 18px;">

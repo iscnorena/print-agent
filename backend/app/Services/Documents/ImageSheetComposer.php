@@ -24,18 +24,22 @@ class ImageSheetComposer
     /** Longest side kept, in pixels: 300 dpi on a whole letter sheet. More only makes the PDF heavy. */
     private const MAX_PIXELS = 3300;
 
+    /** Clear space between the photos and the shop's legend. */
+    private const LEGEND_GAP = 2.0;
+
     /** Between photos: just enough to cut them apart. */
     private const GAP = 1.5;
 
     /**
      * @param  list<string>  $imagePaths  local files, JPEG or PNG
+     * @param  ShopLegend|null  $legend  at the foot of each sheet; the photos shrink a little to make room, whole as always
      */
-    public function compose(array $imagePaths, int $perSheet): string
+    public function compose(array $imagePaths, int $perSheet, ?ShopLegend $legend = null): string
     {
         ImageNormalizer::allowMemory();
 
         [$cols] = self::grid($perSheet);
-        [$cellWidth, $cellHeight] = self::cellSize($perSheet);
+        [$cellWidth, $cellHeight] = self::cellSize($perSheet, $legend !== null ? ShopLegend::TOP - self::LEGEND_GAP : self::PAGE_HEIGHT - self::MARGIN);
 
         $pdf = new FPDF('P', 'mm', [self::PAGE_WIDTH, self::PAGE_HEIGHT]);
         $pdf->SetAutoPageBreak(false);
@@ -49,6 +53,7 @@ class ImageSheetComposer
                 $slot = $index % $perSheet;
                 if ($slot === 0) {
                     $pdf->AddPage();
+                    $legend?->draw($pdf);
                 }
 
                 $image = self::load($path);
@@ -95,15 +100,16 @@ class ImageSheetComposer
     /**
      * Size in mm of each photo's space on the sheet, as [width, height].
      *
+     * @param  float  $bottom  where the photos must end
      * @return array{float, float}
      */
-    public static function cellSize(int $perSheet): array
+    public static function cellSize(int $perSheet, float $bottom = self::PAGE_HEIGHT - self::MARGIN): array
     {
         [$cols, $rows] = self::grid($perSheet);
 
         return [
             (self::PAGE_WIDTH - 2 * self::MARGIN - ($cols - 1) * self::GAP) / $cols,
-            (self::PAGE_HEIGHT - 2 * self::MARGIN - ($rows - 1) * self::GAP) / $rows,
+            ($bottom - self::MARGIN - ($rows - 1) * self::GAP) / $rows,
         ];
     }
 

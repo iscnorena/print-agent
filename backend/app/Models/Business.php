@@ -18,7 +18,7 @@ use Illuminate\Validation\Rule;
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
+#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -74,6 +74,7 @@ class Business extends Model
                 'nullable', 'string', 'regex:/^\d{6,32}$/',
                 Rule::unique('businesses', 'whatsapp_phone_number_id')->ignore($ignore),
             ],
+            'bot_whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'human_whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'watermark_text' => ['nullable', 'string', 'max:40'],
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
@@ -94,6 +95,14 @@ class Business extends Model
     public function humanChatLink(): ?string
     {
         return filled($this->human_whatsapp) ? 'https://wa.me/52'.$this->human_whatsapp : null;
+    }
+
+    /**
+     * Link that opens the chat with the bot, or null when its number is not set.
+     */
+    public function botChatLink(): ?string
+    {
+        return filled($this->bot_whatsapp) ? 'https://wa.me/52'.$this->bot_whatsapp : null;
     }
 
     /**

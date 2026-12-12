@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
 /**
- * Joins, cuts and rotates PDFs with qpdf, for the counter's PDF tools.
+ * Joins, cuts, rotates and numbers PDFs with qpdf, for the counter's PDF tools.
  * Text and vectors stay as they are: nothing is redrawn.
  */
 class PdfEditor
@@ -63,6 +63,23 @@ class PdfEditor
         }
 
         return $this->run(fn (string $target): array => [config('documents.qpdf'), $path, $target, ...$options]);
+    }
+
+    /**
+     * The same document with another one's pages drawn over it, page by page.
+     *
+     * @param  string  $overlay  the PDF to put on top, with pages the size of the document's
+     *
+     * @throws MediaRejected
+     */
+    public function stamp(string $path, string $overlay): string
+    {
+        return $this->run(function (string $target) use ($path, $overlay): array {
+            $overlayPath = dirname($target).'/overlay.pdf';
+            File::put($overlayPath, $overlay);
+
+            return [config('documents.qpdf'), $path, '--overlay', $overlayPath, '--', $target];
+        });
     }
 
     /**

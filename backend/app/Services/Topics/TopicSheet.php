@@ -2,6 +2,7 @@
 
 namespace App\Services\Topics;
 
+use App\Services\Documents\ShopLegend;
 use FPDF;
 use GdImage;
 
@@ -18,7 +19,7 @@ class TopicSheet
 
     private const MARGIN = 16.0;
 
-    /** Room for the credit line. */
+    /** Room for the credit line, above the margin or the legend. */
     private const FOOTER = 13.0;
 
     private const BODY_SIZE = 11.0;
@@ -38,6 +39,9 @@ class TopicSheet
 
     private FPDF $pdf;
 
+    /** Where the page's content ends. */
+    private float $bottom;
+
     /** Where the picture beside the text ends, and how wide the text is next to it. */
     private ?float $sideBottom = null;
 
@@ -48,7 +52,7 @@ class TopicSheet
      *
      * @param  string|null  $image  the article's picture, in any format GD reads
      */
-    public function render(TopicArticle $article, ?string $image = null): string
+    public function render(TopicArticle $article, ?string $image = null, ?ShopLegend $legend = null): string
     {
         $this->pdf = new FPDF('P', 'mm', [self::PAGE_WIDTH, self::PAGE_HEIGHT]);
         $this->pdf->SetMargins(self::MARGIN, self::MARGIN);
@@ -56,6 +60,8 @@ class TopicSheet
         $this->pdf->SetTitle(self::text($article->title));
         $this->pdf->AddPage();
         $this->sideBottom = null;
+        $this->bottom = $legend !== null ? ShopLegend::TOP : self::PAGE_HEIGHT - self::MARGIN;
+        $legend?->draw($this->pdf);
 
         $this->pdf->SetTextColor(20, 20, 20);
         $this->pdf->SetFont('Helvetica', 'B', 22);
@@ -109,7 +115,7 @@ class TopicSheet
      */
     private function body(array $blocks, float $y): void
     {
-        $bottom = self::PAGE_HEIGHT - self::MARGIN - self::FOOTER;
+        $bottom = $this->bottom - self::FOOTER;
         $heading = null;
 
         foreach ($blocks as [$kind, $text]) {
@@ -207,7 +213,7 @@ class TopicSheet
     {
         $this->pdf->SetFont('Helvetica', '', 7.5);
         $this->pdf->SetTextColor(110, 110, 110);
-        $this->pdf->SetXY(self::MARGIN, self::PAGE_HEIGHT - self::MARGIN - self::FOOTER + 4);
+        $this->pdf->SetXY(self::MARGIN, $this->bottom - self::FOOTER + 2);
         $this->pdf->MultiCell(self::fullWidth(), 3.4, self::text($credits), 0, 'L');
     }
 

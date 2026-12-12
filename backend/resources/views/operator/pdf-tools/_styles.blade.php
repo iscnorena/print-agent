@@ -23,6 +23,14 @@
         .choice b { display: block; font-size: 15px; }
         .choice span span { color: var(--muted); font-size: 14px; }
 
+        /* Where the number goes, drawn on a small sheet. */
+        .positions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; padding: 0; margin: 0; }
+        .positions label { position: relative; display: grid; justify-items: center; align-content: start; gap: 10px; padding: 14px 8px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.25; }
+        .positions label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+        .positions label:has(input:focus-visible) { outline: 3px solid var(--accent-line); outline-offset: 2px; }
+        .positions input { position: absolute; opacity: 0; }
+        .positions svg { display: block; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(20, 24, 33, .14), 0 3px 8px rgba(20, 24, 33, .12); }
+
         /* Pages as sheets of paper: what you see is what prints. */
         .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 22px 16px; }
         .sheet { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
@@ -40,6 +48,8 @@
         .result { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 22px; align-items: start; }
         .result-sheet { display: grid; place-items: center; padding: 18px; border-radius: 16px; background: var(--subtle); }
         .result-sheet img { display: block; max-width: 140px; max-height: 180px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(20, 24, 33, .14), 0 6px 16px rgba(20, 24, 33, .14); }
+        .result-sheet a { display: grid; justify-items: center; gap: 12px; color: var(--ink-2); font-weight: 700; font-size: 14px; }
+        .result-sheet a:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 4px; border-radius: 8px; }
         .result-name { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; line-height: 1.25; }
         @media (max-width: 620px) {
             .result { grid-template-columns: 1fr; }

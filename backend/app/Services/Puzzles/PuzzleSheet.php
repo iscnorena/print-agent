@@ -2,6 +2,7 @@
 
 namespace App\Services\Puzzles;
 
+use App\Services\Documents\ShopLegend;
 use FPDF;
 
 /**
@@ -21,11 +22,11 @@ class PuzzleSheet
 
     private float $fontSize = 12.0;
 
-    public function wordSearch(WordSearchPuzzle $puzzle, string $topic, string $shop, bool $answers = false): string
+    public function wordSearch(WordSearchPuzzle $puzzle, string $topic, ShopLegend $legend, bool $answers = false): string
     {
-        $y = $this->start('Sopa de letras', $topic, $shop, $answers);
+        $y = $this->start('Sopa de letras', $topic, $legend, $answers);
 
-        $cell = min(self::fullWidth() / $puzzle->size, $puzzle->size > 12 ? 11.0 : 13.5);
+        $cell = min(self::fullWidth() / $puzzle->size, $puzzle->size > 12 ? 10.2 : 13.0);
         $width = $cell * $puzzle->size;
         $left = (self::PAGE_WIDTH - $width) / 2;
         $solution = $answers ? $puzzle->answerCells() : [];
@@ -74,11 +75,26 @@ class PuzzleSheet
     /**
      * @param  bool  $wordBank  list the words to place, for children who are learning to read
      */
-    public function crossword(CrosswordPuzzle $puzzle, string $topic, string $shop, bool $answers = false, bool $wordBank = false): string
+    public function crossword(CrosswordPuzzle $puzzle, string $topic, ShopLegend $legend, bool $answers = false, bool $wordBank = false): string
     {
-        $y = $this->start('Crucigrama', $topic, $shop, $answers);
-
         $cell = min(self::fullWidth() / max(1, $puzzle->cols), ($wordBank ? 130 : 145) / max(1, $puzzle->rows), $wordBank ? 18.0 : 13.0);
+        $bottom = $this->drawCrossword($puzzle, $topic, $legend, $answers, $wordBank, $cell);
+
+        // Long clues: a smaller grid, so they end above the legend.
+        $over = $bottom - (ShopLegend::TOP - 2);
+        if ($over > 0) {
+            $this->drawCrossword($puzzle, $topic, $legend, $answers, $wordBank, $cell - $over / max(1, $puzzle->rows));
+        }
+
+        return $this->pdf->Output('S');
+    }
+
+    /**
+     * A new sheet with the crossword, its squares this many mm wide. Returns where the last text ends.
+     */
+    private function drawCrossword(CrosswordPuzzle $puzzle, string $topic, ShopLegend $legend, bool $answers, bool $wordBank, float $cell): float
+    {
+        $y = $this->start('Crucigrama', $topic, $legend, $answers);
         $left = (self::PAGE_WIDTH - $cell * $puzzle->cols) / 2;
         $numbers = $puzzle->numbers();
 
@@ -113,16 +129,16 @@ class PuzzleSheet
         );
 
         if ($wordBank && ! $answers) {
-            $this->bank($puzzle, $bottom + 6);
+            return $this->bank($puzzle, $bottom + 6);
         }
 
-        return $this->pdf->Output('S');
+        return $bottom;
     }
 
     /**
-     * The words to place, in boxes, in alphabetical order.
+     * The words to place, in boxes, in alphabetical order. Returns where they end.
      */
-    private function bank(CrosswordPuzzle $puzzle, float $y): void
+    private function bank(CrosswordPuzzle $puzzle, float $y): float
     {
         $words = array_map(fn (CrosswordEntry $entry): string => $entry->word, $puzzle->entries);
         sort($words);
@@ -145,6 +161,8 @@ class PuzzleSheet
             $this->centered(self::text($word), $x, $y, $width, 10);
             $x += $width + 5;
         }
+
+        return $y + 10;
     }
 
     /**
@@ -172,7 +190,7 @@ class PuzzleSheet
     /**
      * A new sheet with the heading and the name and date lines. Returns where the puzzle starts.
      */
-    private function start(string $kind, string $topic, string $shop, bool $answers): float
+    private function start(string $kind, string $topic, ShopLegend $legend, bool $answers): float
     {
         $this->pdf = new FPDF('P', 'mm', [self::PAGE_WIDTH, self::PAGE_HEIGHT]);
         $this->pdf->SetMargins(self::MARGIN, self::MARGIN);
@@ -199,9 +217,7 @@ class PuzzleSheet
             $this->pdf->Line(self::MARGIN + 140, $y + 0.8, self::PAGE_WIDTH - self::MARGIN, $y + 0.8);
         }
 
-        $this->font('', 8);
-        $this->pdf->SetTextColor(130, 130, 130);
-        $this->centered(self::text($shop), 0, self::PAGE_HEIGHT - self::MARGIN + 2, self::PAGE_WIDTH, 0);
+        $legend->draw($this->pdf);
 
         return $y + 12;
     }

@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderFile;
 use App\Services\Documents\ImageSheetComposer;
 use App\Services\Documents\PdfTools;
+use App\Services\Documents\ShopLegend;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -40,6 +41,8 @@ class OrderPricer
         $pdf = $this->composer->compose(
             ImageSheetComposer::layout($images->map(fn (OrderFile $file): string => $disk->path($file->path))->all(), $order->images_per_sheet, max(1, (int) $order->copies)),
             $order->images_per_sheet,
+            // Sheets with any photo of the customer's own never get the shop's legend.
+            $images->every(fn (OrderFile $file): bool => $file->from_image_search) ? ShopLegend::for($order->business) : null,
         );
 
         $path = $order->storageDir()."/fotos-{$order->images_per_sheet}-por-hoja.pdf";

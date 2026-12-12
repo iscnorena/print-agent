@@ -83,15 +83,15 @@ class OrderCollector
         $location = $business->locationForCustomerUploads() ?? throw MediaRejected::businessNotReady();
         $contents = (string) Storage::disk(config('printing.disk'))->get($image->path);
 
-        return $this->add($business, $customer, $location, $this->files->prepare($contents, 'image/jpeg', $filename), $filename, null);
+        return $this->add($business, $customer, $location, $this->files->prepare($contents, 'image/jpeg', $filename), $filename, null, fromImageSearch: true);
     }
 
     /**
      * Keep a prepared file in the customer's open order (or a new one) and answer once files stop arriving.
      */
-    private function add(Business $business, Customer $customer, Location $location, PreparedFile $prepared, ?string $filename, ?string $mediaId): OrderFile
+    private function add(Business $business, Customer $customer, Location $location, PreparedFile $prepared, ?string $filename, ?string $mediaId, bool $fromImageSearch = false): OrderFile
     {
-        $file = DB::transaction(function () use ($business, $customer, $location, $prepared, $filename, $mediaId): OrderFile {
+        $file = DB::transaction(function () use ($business, $customer, $location, $prepared, $filename, $mediaId, $fromImageSearch): OrderFile {
             $order = Order::openFor($customer) ?? Order::create([
                 'business_id' => $business->id,
                 'location_id' => $location->id,
@@ -122,6 +122,7 @@ class OrderCollector
 
             return $order->files()->create([
                 'kind' => $prepared->kind,
+                'from_image_search' => $fromImageSearch,
                 'original_name' => $filename !== null ? mb_substr(basename($filename), 0, 255) : null,
                 'mime' => mb_substr($prepared->mime, 0, 100),
                 'size_bytes' => strlen($prepared->contents),

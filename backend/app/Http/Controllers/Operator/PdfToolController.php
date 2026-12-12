@@ -7,6 +7,7 @@ use App\Exceptions\MediaRejected;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\PrintJob;
+use App\Services\Documents\PageNumbering;
 use App\Services\Documents\PdfEditor;
 use App\Services\Documents\PdfTools;
 use App\Services\Documents\PdfWorkspace;
@@ -23,12 +24,12 @@ use Symfony\Component\HttpFoundation\Response;
 use ZipArchive;
 
 /**
- * The counter's PDF tools: join several PDFs, take or split out pages, and
- * rotate pages. The result is downloaded or printed like any other file.
+ * The counter's PDF tools: join several PDFs, take or split out pages,
+ * rotate pages and number them. The result is downloaded or printed like any other file.
  */
 class PdfToolController extends Controller
 {
-    public const TOOLS = ['merge' => 'Unir', 'split' => 'Separar', 'rotate' => 'Girar'];
+    public const TOOLS = ['merge' => 'Unir', 'split' => 'Separar', 'rotate' => 'Girar', 'number' => 'Numerar'];
 
     /** More pages than this are not shown one by one to rotate. */
     public const MAX_ROTATE_PAGES = 120;
@@ -155,16 +156,46 @@ class PdfToolController extends Controller
         return $this->result($business, $pdf, $this->workspace->name($business, $token));
     }
 
+    public function number(Request $request, Business $business): RedirectResponse
+    {
+        $request->validate([
+            'file' => self::pdfRule(),
+            'position' => ['required', Rule::in(array_keys(PageNumbering::POSITIONS))],
+            'format' => ['required', Rule::in(array_keys(PageNumbering::FORMATS))],
+            'first' => ['required', 'integer', 'min:1', 'max:9999'],
+        ], self::messages() + ['first.*' => 'Escribe desde qué número empezar, por ejemplo: 1.']);
+
+        /** @var UploadedFile $file */
+        $file = $request->file('file');
+        $path = $file->getRealPath();
+        $pages = $this->edit(fn (): int => $this->tools->pageCount($path));
+        $skipCover = $request->boolean('skip_cover');
+        if ($skipCover && $pages === 1) {
+            throw ValidationException::withMessages(['skip_cover' => 'El archivo solo tiene 1 página: si es la portada, no queda nada que numerar.']);
+        }
+
+        $numbering = new PageNumbering($request->string('position')->toString(), $request->string('format')->toString(), $request->integer('first'), $skipCover);
+        $pdf = $this->edit(function () use ($path, $pages, $numbering): string {
+            $sizes = $this->tools->turnedPageSizes($path, $pages);
+
+            return count($sizes) === $pages ? $this->editor->stamp($path, $numbering->overlay($sizes)) : throw MediaRejected::damaged();
+        });
+        $name = Str::beforeLast(PdfWorkspace::cleanName($file->getClientOriginalName()), '.pdf').' (numerado).pdf';
+
+        // Show a page that has a number.
+        return $this->result($business, $pdf, $name, $skipCover ? 2 : 1);
+    }
+
     /**
-     * A page of a kept PDF, small, for choosing what to rotate.
+     * A page of a kept PDF, small for choosing what to rotate, or large enough to read.
      */
-    public function page(Business $business, string $token, int $page): Response
+    public function page(Request $request, Business $business, string $token, int $page): Response
     {
         $path = $this->workspace->path($business, $token);
         abort_if($path === null || $page < 1 || $page > self::MAX_ROTATE_PAGES, 404);
 
         try {
-            $jpeg = $this->tools->renderPage($path, $page, 36);
+            $jpeg = $this->tools->renderPage($path, $page, $request->boolean('large') ? 110 : 36);
         } catch (\RuntimeException) {
             abort(404);
         }
@@ -172,14 +203,17 @@ class PdfToolController extends Controller
         return response($jpeg, 200, ['Content-Type' => 'image/jpeg', 'Cache-Control' => 'private, max-age=3600']);
     }
 
-    public function show(Business $business, string $token): View|RedirectResponse
+    public function show(Request $request, Business $business, string $token): View|RedirectResponse
     {
         $path = $this->workspace->path($business, $token) ?? $this->gone();
+
+        $pages = $this->tools->pageCount($path);
 
         return view('operator.pdf-tools.result', [
             'token' => $token,
             'name' => $this->workspace->name($business, $token),
-            'pages' => $this->tools->pageCount($path),
+            'pages' => $pages,
+            'shown' => max(1, min($pages, $request->integer('page', 1))),
             'printers' => $business->printers()->where('printers.status', PrinterStatus::Active)->orderBy('printers.name')->get(),
         ]);
     }
@@ -192,9 +226,9 @@ class PdfToolController extends Controller
         return response()->download($path, $this->workspace->name($business, $token), ['Content-Type' => 'application/pdf']);
     }
 
-    private function result(Business $business, string $pdf, string $name): RedirectResponse
+    private function result(Business $business, string $pdf, string $name, int $shown = 1): RedirectResponse
     {
-        return redirect()->route('operator.pdf-tools.show', $this->workspace->put($business, $pdf, $name));
+        return redirect()->route('operator.pdf-tools.show', [$this->workspace->put($business, $pdf, $name), ...($shown > 1 ? ['page' => $shown] : [])]);
     }
 
     /**
