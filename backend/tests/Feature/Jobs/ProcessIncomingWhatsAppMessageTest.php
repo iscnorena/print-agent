@@ -753,6 +753,18 @@ describe('monographs', function () {
     });
 });
 
+it('does not say a topic was not found when Wikipedia is busy', function () {
+    fakeMeta();
+    Sleep::fake();
+    Http::fake(['es.wikipedia.org/*' => Http::response('Too many requests', 429)]);
+
+    receive($this->business, ['type' => 'text', 'text' => ['body' => 'biografía de Frida Kahlo']]);
+
+    expect(sentTexts())->toBe(['Ahorita no pude buscar «Frida Kahlo». Vuelve a escribírmelo en unos minutos, por favor.'])
+        ->and(Order::count())->toBe(0);
+    expect(Http::recorded(fn (Request $request): bool => str_contains($request->url(), 'wikipedia.org')))->toHaveCount(4);
+});
+
 it('says so when Wikipedia has nothing for the monograph', function () {
     fakeMeta();
     fakeWikipedia(found: false);

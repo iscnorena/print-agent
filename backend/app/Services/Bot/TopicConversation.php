@@ -13,6 +13,7 @@ use App\Services\Images\WikimediaClient;
 use App\Services\Orders\OrderCollector;
 use App\Services\Topics\TopicSheet;
 use App\Services\Topics\WikipediaClient;
+use App\Services\Topics\WikipediaUnavailable;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Support\Str;
 
@@ -52,7 +53,13 @@ class TopicConversation
     public function make(Business $business, Customer $customer, string $topic): void
     {
         CustomerSearch::record($business, $customer, CustomerSearch::TOPIC, $topic);
-        $article = $this->wikipedia->article($topic);
+        try {
+            $article = $this->wikipedia->article($topic);
+        } catch (WikipediaUnavailable) {
+            $this->whatsApp->sendText($business, $customer, "Ahorita no pude buscar «{$topic}». Vuelve a escribírmelo en unos minutos, por favor.");
+
+            return;
+        }
         if ($article === null) {
             $this->whatsApp->sendText($business, $customer, "No encontré información de «{$topic}». Escribe el tema de otra forma, por ejemplo: monografía de Benito Juárez.");
 
