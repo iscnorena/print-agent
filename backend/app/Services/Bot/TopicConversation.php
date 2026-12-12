@@ -64,6 +64,7 @@ class TopicConversation
             return;
         }
 
+        $saved->increment('times_used');
         $article = $saved->article();
         $image = $saved->picture();
 

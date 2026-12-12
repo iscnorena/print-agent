@@ -5,6 +5,7 @@ namespace App\Services\Topics;
 use App\Exceptions\MediaRejected;
 use App\Models\SavedTopic;
 use App\Models\SavedTopicQuery;
+use App\Services\Images\ImageBank;
 use App\Services\Images\WikimediaClient;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,7 +22,7 @@ class TopicBank
     ) {}
 
     /**
-     * Null when there is no article for it.
+     * Null when there is no article for it, or it was hidden from the admin.
      *
      * @throws WikipediaUnavailable when it is not saved and Wikipedia does not answer
      */
@@ -29,6 +30,9 @@ class TopicBank
     {
         $saved = $this->saved($query);
         if ($saved !== null) {
+            if ($saved->hidden_at !== null) {
+                return null;
+            }
             if ($saved->image_path === null && $saved->image_url !== null) {
                 $this->keepPicture($saved, $saved->image_url, $saved->image_credit);
             }
@@ -42,13 +46,17 @@ class TopicBank
         }
 
         // Another way of asking for one already saved leaves it as it is.
-        $topic = SavedTopic::query()->firstOrCreate(['title' => $article->title], [
+        $topic = SavedTopic::query()->firstOrCreate(['source_title' => $article->title], [
+            'title' => $article->title,
             'url' => $article->url,
             'blocks' => $article->blocks,
             'image_url' => $article->imageUrl,
             'image_credit' => $article->imageCredit,
         ]);
         SavedTopicQuery::query()->updateOrCreate(['query' => self::key($query)], ['saved_topic_id' => $topic->id]);
+        if ($topic->hidden_at !== null) {
+            return null;
+        }
 
         if ($topic->image_path === null && $topic->image_url !== null) {
             $this->keepPicture($topic, $topic->image_url, $topic->image_credit);
@@ -59,7 +67,54 @@ class TopicBank
 
     public function has(string $query): bool
     {
-        return $this->saved($query)?->image_path !== null;
+        $saved = $this->saved($query);
+
+        return $saved !== null && ($saved->image_path !== null || $saved->hidden_at !== null);
+    }
+
+    /**
+     * Wikipedia's article again, as it is today, in place of what was edited.
+     *
+     * @return bool false when Wikipedia no longer has it
+     *
+     * @throws WikipediaUnavailable
+     */
+    public function refetch(SavedTopic $topic): bool
+    {
+        $this->wikipedia->forget((string) $topic->source_title);
+        $article = $this->wikipedia->article((string) $topic->source_title);
+        if ($article === null) {
+            return false;
+        }
+
+        $topic->update(['title' => $article->title, 'url' => $article->url, 'blocks' => $article->blocks, 'edited_at' => null]);
+        if ($article->imageUrl !== null) {
+            $this->keepPicture($topic, $article->imageUrl, $article->imageCredit);
+        }
+
+        return true;
+    }
+
+    public function storePicture(SavedTopic $topic, string $contents): void
+    {
+        $disk = Storage::disk(config('printing.disk'));
+        $path = "topics/{$topic->id}";
+        $disk->put($path, $contents);
+        try {
+            $disk->put("{$path}-thumb.jpg", ImageBank::thumbnail($contents));
+        } catch (MediaRejected) {
+            $disk->delete("{$path}-thumb.jpg");
+        }
+        $topic->update(['image_path' => $path]);
+        $topic->touch(); // The admin's addresses carry the date, so browsers show the new one.
+    }
+
+    public function deletePicture(SavedTopic $topic): void
+    {
+        if ($topic->image_path !== null) {
+            Storage::disk(config('printing.disk'))->delete([$topic->image_path, "{$topic->image_path}-thumb.jpg"]);
+        }
+        $topic->update(['image_path' => null]);
     }
 
     private function saved(string $query): ?SavedTopic
@@ -86,8 +141,7 @@ class TopicBank
             return;
         }
 
-        $path = "topics/{$topic->id}";
-        Storage::disk(config('printing.disk'))->put($path, $contents);
-        $topic->update(['image_url' => $url, 'image_credit' => $credit, 'image_path' => $path]);
+        $this->storePicture($topic, $contents);
+        $topic->update(['image_url' => $url, 'image_credit' => $credit]);
     }
 }

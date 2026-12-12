@@ -118,7 +118,7 @@ class ImageNormalizer
     /**
      * EXIF orientation of a JPEG (1 = upright).
      */
-    private static function orientation(string $jpeg): int
+    public static function orientation(string $jpeg): int
     {
         if (! function_exists('exif_read_data')) {
             return 1;

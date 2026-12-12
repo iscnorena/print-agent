@@ -61,6 +61,14 @@ class WikipediaClient
     }
 
     /**
+     * Ask again next time instead of using the copy of the last 24 hours.
+     */
+    public function forget(string $query): void
+    {
+        Cache::forget('wikipedia:article2:'.md5(mb_strtolower(Str::of($query)->squish()->limit(100, '')->toString())));
+    }
+
+    /**
      * Headings and paragraphs of an article's plain text, without the source lists.
      *
      * @return list<array{0: 'p'|'h2'|'h3', 1: string}>
