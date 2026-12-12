@@ -125,7 +125,7 @@ fi
 
 paso "Herramientas para PDF e imágenes (contar páginas, medir color, vista previa)"
 # Si ya están instaladas no hace nada; en un servidor ya preparado solo agrega lo que falte.
-apt-get install -y poppler-utils "php$PHP_VER-gd"
+apt-get install -y poppler-utils qpdf "php$PHP_VER-gd"
 # Word, Excel, PowerPoint y Publisher a PDF, con fuentes compatibles con Arial y Calibri.
 apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
     libreoffice-draw-nogui fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \

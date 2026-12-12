@@ -7,6 +7,7 @@ use App\Enums\PrinterStatus;
 use App\Http\Requests\PrintOptionsRequest;
 use App\Models\Business;
 use App\Models\Printer;
+use App\Services\Documents\PdfWorkspace;
 use App\Services\Images\ImageBank;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\UploadedFile;
@@ -34,8 +35,9 @@ class StorePrintJobRequest extends PrintOptionsRequest
         return [
             ...parent::rules(),
             ...$this->fileRules(),
-            // Or images found with "Buscar imagen", printed as photos.
-            'files' => ['required_without:images', 'array', 'max:'.self::MAX_FILES],
+            // Or images found with "Buscar imagen", printed as photos, or the result of the PDF tools.
+            'files' => ['required_without_all:images,pdf_token', 'array', 'max:'.self::MAX_FILES],
+            'pdf_token' => ['nullable', 'uuid'],
             'images' => ['nullable', 'array', 'max:'.self::MAX_FILES],
             'images.*' => ['string', 'distinct', 'regex:/^[bpw]\d+$/'],
             'image_query' => ['nullable', 'string', 'max:100'],
@@ -54,7 +56,7 @@ class StorePrintJobRequest extends PrintOptionsRequest
             ...parent::messages(),
             ...$this->fileMessages(),
             'printer_id.exists' => 'Elige una impresora activa.',
-            'files.required_without' => 'Elige un archivo o tus fotos, o busca una imagen.',
+            'files.required_without_all' => 'Elige un archivo o tus fotos, o busca una imagen.',
             'images.max' => 'Elige máximo '.self::MAX_FILES.' imágenes a la vez.',
         ];
     }
@@ -67,6 +69,13 @@ class StorePrintJobRequest extends PrintOptionsRequest
     protected function uploads(): array
     {
         $uploads = array_values($this->file('files') ?? []);
+        if ($this->filled('pdf_token')) {
+            $workspace = app(PdfWorkspace::class);
+            $business = app(Business::class);
+            $path = $workspace->path($business, (string) $this->input('pdf_token'))
+                ?? throw ValidationException::withMessages(['files' => 'Ese PDF ya se borró (se guardan '.PdfWorkspace::HOURS.' horas). Hazlo otra vez.']);
+            $uploads[] = new UploadedFile($path, $workspace->name($business, (string) $this->input('pdf_token')), 'application/pdf', null, true);
+        }
         $keys = array_values((array) $this->input('images', []));
         if (count($uploads) + count($keys) > self::MAX_FILES) {
             throw ValidationException::withMessages(['files' => 'Elige máximo '.self::MAX_FILES.' fotos o imágenes a la vez.']);

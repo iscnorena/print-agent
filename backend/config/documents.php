@@ -19,6 +19,11 @@ return [
     'pdftocairo' => env('PDFTOCAIRO_PATH', 'pdftocairo'),
 
     /*
+    | Joins, splits and rotates PDFs for the counter's PDF tools (apt install qpdf).
+    */
+    'qpdf' => env('QPDF_PATH', 'qpdf'),
+
+    /*
     | Seconds fitting a PDF to letter may take; after that it prints as it came
     | and the agent's "fit to page" takes care of the size.
     */
