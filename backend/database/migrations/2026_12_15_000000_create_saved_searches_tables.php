@@ -30,7 +30,6 @@ return new class extends Migration
             $table->text('image_url')->nullable();
             $table->string('image_credit')->nullable();
             $table->string('image_path')->nullable();
-            $table->timestamp('checked_at');
             $table->timestamps();
         });
 
