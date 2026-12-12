@@ -9,10 +9,9 @@ use App\Models\Customer;
 use App\Models\CustomerSearch;
 use App\Services\Documents\ShopLegend;
 use App\Services\Images\ImageBank;
-use App\Services\Images\WikimediaClient;
 use App\Services\Orders\OrderCollector;
+use App\Services\Topics\TopicBank;
 use App\Services\Topics\TopicSheet;
-use App\Services\Topics\WikipediaClient;
 use App\Services\Topics\WikipediaUnavailable;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Support\Str;
@@ -25,8 +24,7 @@ use Illuminate\Support\Str;
 class TopicConversation
 {
     public function __construct(
-        private WikipediaClient $wikipedia,
-        private WikimediaClient $wikimedia,
+        private TopicBank $bank,
         private TopicSheet $sheet,
         private OrderCollector $collector,
         private WhatsAppClient $whatsApp,
@@ -54,26 +52,20 @@ class TopicConversation
     {
         CustomerSearch::record($business, $customer, CustomerSearch::TOPIC, $topic);
         try {
-            $article = $this->wikipedia->article($topic);
+            $saved = $this->bank->find($topic);
         } catch (WikipediaUnavailable) {
             $this->whatsApp->sendText($business, $customer, "Ahorita no pude buscar «{$topic}». Vuelve a escribírmelo en unos minutos, por favor.");
 
             return;
         }
-        if ($article === null) {
+        if ($saved === null) {
             $this->whatsApp->sendText($business, $customer, "No encontré información de «{$topic}». Escribe el tema de otra forma, por ejemplo: monografía de Benito Juárez.");
 
             return;
         }
 
-        $image = null;
-        if ($article->imageUrl !== null) {
-            try {
-                $image = $this->wikimedia->fetch($article->imageUrl);
-            } catch (MediaRejected) {
-                // The sheet goes with text only.
-            }
-        }
+        $article = $saved->article();
+        $image = $saved->picture();
 
         $name = Str::of($article->title)->replaceMatches('/[\\\\\/:*?"<>|]/', '')->limit(80, '')->toString();
         try {

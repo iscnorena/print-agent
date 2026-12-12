@@ -6,6 +6,7 @@ use App\Enums\Channel;
 use App\Exceptions\MediaRejected;
 use App\Models\BankImage;
 use App\Models\Business;
+use App\Models\ImageSearch;
 use App\Services\Documents\ImageNormalizer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -14,8 +15,8 @@ use Illuminate\Support\Str;
 /**
  * Image search for homework and the like, for the counter and the bot: images
  * already in the bank come first (the ones this shop used least lately first, so
- * classmates do not all take the same), then Pixabay. Whatever gets printed or
- * chosen stays in the bank, with the words it was found with.
+ * classmates do not all take the same), then Pixabay. Whatever is chosen, or
+ * shown by the bot, stays in the bank, and so does what each search showed.
  */
 class ImageBank
 {
@@ -151,7 +152,12 @@ class ImageBank
             return [];
         }
 
+        if ($exclude === [] && ($saved = $this->savedSearch($business, $words, $type)) !== null) {
+            return $saved;
+        }
+
         $choices = [];
+        $exclude = self::withBanked($exclude);
         $taken = array_flip($exclude);
 
         $local = BankImage::query()
@@ -239,8 +245,8 @@ class ImageBank
     {
         $image = match (true) {
             preg_match('/^b(\d+)$/', $key, $match) === 1 => BankImage::find((int) $match[1]),
-            preg_match('/^p(\d+)$/', $key, $match) === 1 => $this->download('pixabay', $this->pixabay->hit((int) $match[1]), $query),
-            preg_match('/^w(\d+)$/', $key, $match) === 1 => $this->download('wikimedia', $this->wikimedia->hit((int) $match[1]), $query),
+            preg_match('/^p(\d+)$/', $key, $match) === 1 => $this->download('pixabay', (int) $match[1], $query),
+            preg_match('/^w(\d+)$/', $key, $match) === 1 => $this->download('wikimedia', (int) $match[1], $query),
             default => null,
         } ?? throw new MediaRejected('Esa imagen ya no está disponible. Vuelve a buscarla.');
 
@@ -253,6 +259,85 @@ class ImageBank
         $image->uses()->create(['business_id' => $business->id, 'channel' => $channel]);
 
         return $image;
+    }
+
+    /**
+     * Keep the images a search showed and, for its first full page, which ones they were.
+     *
+     * The words of the search are not added to each image: some results have
+     * little to do with it, and only the chosen ones proved they do.
+     *
+     * @param  list<string>  $keys
+     */
+    public function keepShown(string $query, string $type, array $keys, bool $first): void
+    {
+        $ids = [];
+        foreach ($keys as $key) {
+            try {
+                $ids[] = preg_match('/^b(\d+)$/', $key, $match) === 1
+                    ? (int) $match[1]
+                    : $this->download(str_starts_with($key, 'w') ? 'wikimedia' : 'pixabay', (int) substr($key, 1), null)->id;
+            } catch (MediaRejected) {
+                // That one will come from outside again.
+            }
+        }
+
+        if ($first && count($ids) === self::RESULTS) {
+            ImageSearch::query()->updateOrCreate(['words' => self::searchKey(self::words($query)), 'type' => $type], ['bank_image_ids' => $ids]);
+        }
+    }
+
+    /**
+     * What this search showed before, the least used by this shop first.
+     *
+     * @param  list<string>  $words
+     * @return list<ImageChoice>|null
+     */
+    private function savedSearch(Business $business, array $words, string $type): ?array
+    {
+        $ids = ImageSearch::query()->where('words', self::searchKey($words))->where('type', $type)->first()?->bank_image_ids;
+        if ($ids === null) {
+            return null;
+        }
+        $images = BankImage::query()->whereIn('id', $ids)->get()->keyBy('id');
+        if ($images->count() < self::RESULTS) {
+            return null;
+        }
+
+        return collect($ids)
+            ->map(fn (int $id): ImageChoice => new ImageChoice("b{$id}", $images[$id]->tags, $this->recentUses($business, $images[$id]), $images[$id]))
+            ->sortBy('recentUses')->values()->all();
+    }
+
+    /**
+     * "ciclo agua" and "agua ciclo" are the same search.
+     *
+     * @param  list<string>  $words
+     */
+    private static function searchKey(array $words): string
+    {
+        sort($words);
+
+        return Str::limit(implode(' ', $words), 150, '');
+    }
+
+    /**
+     * The keys shown, plus the bank's key of those that were kept since.
+     *
+     * @param  list<string>  $keys
+     * @return list<string>
+     */
+    private static function withBanked(array $keys): array
+    {
+        foreach (['p' => 'pixabay', 'w' => 'wikimedia'] as $letter => $source) {
+            $ids = array_map(fn (string $key): string => substr($key, 1), array_filter($keys, fn (string $key): bool => str_starts_with($key, $letter)));
+            if ($ids !== []) {
+                $kept = BankImage::query()->where('source', $source)->whereIn('source_id', array_values($ids))->pluck('id');
+                $keys = [...$keys, ...$kept->map(fn (int $id): string => "b{$id}")->all()];
+            }
+        }
+
+        return array_values(array_unique($keys));
     }
 
     /**
@@ -332,16 +417,16 @@ class ImageBank
     }
 
     /**
-     * @param  array{id: int, type: string, thumb: string, image: string, width: int, height: int, tags: string, user: string, page: string}|null  $hit
+     * @throws MediaRejected
      */
-    private function download(string $source, ?array $hit, ?string $query): BankImage
+    private function download(string $source, int $id, ?string $query): BankImage
     {
-        $hit ?? throw new MediaRejected('Esa imagen ya no está en la búsqueda. Vuelve a buscarla.');
-        $id = $hit['id'];
         $existing = BankImage::query()->where('source', $source)->where('source_id', (string) $id)->first();
         if ($existing !== null) {
             return $existing;
         }
+        $hit = ($source === 'wikimedia' ? $this->wikimedia->hit($id) : $this->pixabay->hit($id))
+            ?? throw new MediaRejected('Esa imagen ya no está en la búsqueda. Vuelve a buscarla.');
 
         $contents = $source === 'wikimedia' ? $this->wikimedia->fetch($hit['image']) : $this->pixabay->fetch($hit['image']);
         [$width, $height] = @getimagesizefromstring($contents) ?: throw MediaRejected::damaged();

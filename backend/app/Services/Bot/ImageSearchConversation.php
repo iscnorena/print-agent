@@ -4,6 +4,7 @@ namespace App\Services\Bot;
 
 use App\Enums\Channel;
 use App\Exceptions\MediaRejected;
+use App\Jobs\KeepShownImages;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\CustomerSearch;
@@ -32,6 +33,9 @@ class ImageSearchConversation
 
     /** WhatsApp may deliver two messages sent together in any order: the list waits for the picture. */
     private const LIST_DELAY_SECONDS = 3;
+
+    /** The images are kept once the customer has had time to answer. */
+    private const KEEP_DELAY_SECONDS = 30;
 
     public function __construct(
         private ImageBank $bank,
@@ -159,6 +163,8 @@ class ImageSearchConversation
 
             return;
         }
+
+        KeepShownImages::dispatch($query, 'all', array_values($options), ! $more)->delay(now()->addSeconds(self::KEEP_DELAY_SECONDS));
 
         $rows = [];
         foreach (array_keys($options) as $number) {
