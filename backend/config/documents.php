@@ -53,6 +53,14 @@ return [
     'min_color_area' => (float) env('DOCUMENTS_MIN_COLOR_AREA', 0.002),
 
     /*
+    | Soft color (the frame and seals of a birth certificate, a pastel background) is not
+    | vivid, but the customer sees it: a page with this much of it is a color page too.
+    | The paper's own tint, as in a scan, is taken out first.
+    */
+    'pale_threshold' => (int) env('DOCUMENTS_PALE_THRESHOLD', 16),
+    'min_pale_area' => (float) env('DOCUMENTS_MIN_PALE_AREA', 0.03),
+
+    /*
     | Up to this share of the page in color it is "half page" color.
     */
     'half_page_area' => (float) env('DOCUMENTS_HALF_PAGE_AREA', 0.5),

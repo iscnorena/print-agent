@@ -62,6 +62,23 @@ function ppm(array $pixels): string
     return 'P6 '.count($pixels)." 1 255\n".implode('', array_map(fn (array $rgb): string => implode('', array_map(chr(...), $rgb)), $pixels));
 }
 
+it('tells soft color on white paper from the tint of a scan', function (array $parts, float $share) {
+    $pixels = [];
+    foreach ($parts as [$count, $rgb]) {
+        array_push($pixels, ...array_fill(0, $count, $rgb));
+    }
+
+    expect(PdfTools::colorShare(ppm($pixels)))->toBe($share);
+})->with([
+    // Birth certificate: muted green frame and seal, black text, white paper.
+    'certificate' => [[[700, [255, 255, 255]], [100, [20, 20, 20]], [200, [176, 200, 182]]], 0.2],
+    'gray certificate' => [[[700, [255, 255, 255]], [100, [20, 20, 20]], [200, [185, 188, 186]]], 0.0],
+    'a soft dot is not enough' => [[[980, [255, 255, 255]], [20, [176, 200, 182]]], 0.0],
+    // Black text on yellowish paper, with a shadow: the whole sheet has the same tint.
+    'yellowish scan' => [[[700, [236, 228, 204]], [200, [200, 193, 173]], [100, [40, 38, 34]]], 0.0],
+    'soft color on a yellowish scan' => [[[800, [236, 228, 204]], [100, [40, 38, 34]], [100, [170, 200, 200]]], 0.1],
+]);
+
 it('measures how much of a page takes ink, once it has color', function (array $pixels, float $share) {
     expect(PdfTools::colorShare(ppm($pixels)))->toBe($share);
 })->with([
