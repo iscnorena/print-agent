@@ -53,7 +53,7 @@ it('shows the four tools to the operator, and only to them', function () {
         ->assertSee('Unir varios PDF en uno')
         ->assertSee('Separar')
         ->assertSee('Girar')
-        ->assertSee('Numerar');
+        ->assertSee('Números de página');
     $this->actingAs($this->operator)->get(route('operator.pdf-tools.index', ['tool' => 'split']))->assertSee('Sacar o separar páginas');
 });
 

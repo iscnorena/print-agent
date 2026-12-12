@@ -29,7 +29,7 @@ use ZipArchive;
  */
 class PdfToolController extends Controller
 {
-    public const TOOLS = ['merge' => 'Unir', 'split' => 'Separar', 'rotate' => 'Girar', 'number' => 'Numerar'];
+    public const TOOLS = ['merge' => 'Unir', 'split' => 'Separar', 'rotate' => 'Girar', 'number' => 'Números de página'];
 
     /** More pages than this are not shown one by one to rotate. */
     public const MAX_ROTATE_PAGES = 120;
