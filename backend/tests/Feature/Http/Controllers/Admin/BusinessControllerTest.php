@@ -128,6 +128,19 @@ it('saves the WhatsApp of a person at the shop as 10 digits, however it is writt
     expect($business->fresh()->humanChatLink())->toBeNull();
 });
 
+it('saves the bot\'s WhatsApp number, printed on what the bot makes', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    $save = fn (string $phone) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'bot_whatsapp' => $phone,
+    ]);
+
+    $save('+52 741 137 0495')->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->bot_whatsapp)->toBe('7411370495')
+        ->and($business->fresh()->botChatLink())->toBe('https://wa.me/527411370495');
+
+    $save('123')->assertSessionHasErrors('bot_whatsapp');
+});
+
 it('keeps customers\' files 7 days unless the business sets otherwise', function () {
     $business = Business::factory()->create(['subdomain' => 'gabbana']);
     expect($business->fresh()->file_retention_days)->toBe(7);

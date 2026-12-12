@@ -51,12 +51,13 @@ Route::middleware('business')->group(function (): void {
         Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
     });
 
-    // PDF tools at the counter: join, split and rotate.
+    // PDF tools at the counter: join, split, rotate and number.
     Route::middleware(['auth', 'operates'])->prefix('print/pdf')->name('operator.pdf-tools.')->group(function (): void {
         Route::get('/', [PdfToolController::class, 'index'])->name('index');
         Route::post('merge', [PdfToolController::class, 'merge'])->middleware('throttle:20,1')->name('merge');
         Route::post('split', [PdfToolController::class, 'split'])->middleware('throttle:20,1')->name('split');
         Route::post('rotate', [PdfToolController::class, 'rotateUpload'])->middleware('throttle:20,1')->name('rotate.upload');
+        Route::post('number', [PdfToolController::class, 'number'])->middleware('throttle:20,1')->name('number');
         Route::whereUuid('token')->group(function (): void {
             Route::get('rotate/{token}', [PdfToolController::class, 'rotateEdit'])->name('rotate.edit');
             Route::post('rotate/{token}', [PdfToolController::class, 'rotate'])->name('rotate');

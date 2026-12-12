@@ -6,6 +6,7 @@ use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\CustomerSearch;
+use App\Services\Documents\ShopLegend;
 use App\Services\Images\ImageBank;
 use App\Services\Images\WikimediaClient;
 use App\Services\Orders\OrderCollector;
@@ -68,7 +69,7 @@ class TopicConversation
 
         $name = Str::of($article->title)->replaceMatches('/[\\\\\/:*?"<>|]/', '')->limit(80, '')->toString();
         try {
-            $this->collector->addDocument($business, $customer, $this->sheet->render($article, $image), "Monografía {$name}.pdf");
+            $this->collector->addDocument($business, $customer, $this->sheet->render($article, $image, ShopLegend::for($business)), "Monografía {$name}.pdf");
         } catch (MediaRejected $e) {
             $this->whatsApp->sendText($business, $customer, $e->getMessage());
 

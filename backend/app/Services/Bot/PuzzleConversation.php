@@ -7,6 +7,7 @@ use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\CustomerSearch;
+use App\Services\Documents\ShopLegend;
 use App\Services\Orders\OrderCollector;
 use App\Services\Orders\OrderQuote;
 use App\Services\Puzzles\Crossword;
@@ -226,19 +227,20 @@ class PuzzleConversation
         $kind = $state['kind'] ?? self::WORD_SEARCH;
         $level = $state['level'] ?? Crossword::EASY;
         $this->forget($customer);
+        $legend = ShopLegend::for($business);
 
         if ($kind === self::WORD_SEARCH) {
             // A word search has no level for preschool: the easy one.
             $puzzle = $this->wordSearch->make(array_keys($topic['words']), $level === Crossword::HARD);
-            $sheets = [$this->sheet->wordSearch($puzzle, $topic['name'], $business->name)];
+            $sheets = [$this->sheet->wordSearch($puzzle, $topic['name'], $legend)];
             if ($answers) {
-                $sheets[] = $this->sheet->wordSearch($puzzle, $topic['name'], $business->name, answers: true);
+                $sheets[] = $this->sheet->wordSearch($puzzle, $topic['name'], $legend, answers: true);
             }
         } else {
             $puzzle = $this->crossword->make($topic['words'], $level);
-            $sheets = [$this->sheet->crossword($puzzle, $topic['name'], $business->name, wordBank: $level === Crossword::KIDS)];
+            $sheets = [$this->sheet->crossword($puzzle, $topic['name'], $legend, wordBank: $level === Crossword::KIDS)];
             if ($answers) {
-                $sheets[] = $this->sheet->crossword($puzzle, $topic['name'], $business->name, answers: true);
+                $sheets[] = $this->sheet->crossword($puzzle, $topic['name'], $legend, answers: true);
             }
         }
 

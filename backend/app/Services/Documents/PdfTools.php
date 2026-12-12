@@ -59,6 +59,21 @@ class PdfTools
     }
 
     /**
+     * Width and height of each page with its own turn applied, in points.
+     *
+     * @return list<array{float, float}>
+     */
+    public function turnedPageSizes(string $pdfPath, int $pages): array
+    {
+        $result = Process::timeout(30)->run([config('documents.pdfinfo'), '-f', '1', '-l', (string) $pages, $pdfPath]);
+        preg_match_all('/^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+) pts.*\R^Page\s+\d+ rot:\s+(\d+)/m', $result->output(), $matches, PREG_SET_ORDER);
+
+        return array_map(fn (array $match): array => (int) $match[3] % 180 === 0
+            ? [(float) $match[1], (float) $match[2]]
+            : [(float) $match[2], (float) $match[1]], $matches);
+    }
+
+    /**
      * The same document with every page whole and centered on a letter sheet
      * (portrait or landscape, as each page is), still text and vectors. Null when it could not be done.
      */

@@ -1,11 +1,13 @@
 <?php
 
+use App\Services\Documents\ShopLegend;
 use App\Services\Puzzles\Crossword;
 use App\Services\Puzzles\CrosswordEntry;
 use App\Services\Puzzles\CrosswordPuzzle;
 use App\Services\Puzzles\PuzzleSheet;
 use App\Services\Puzzles\PuzzleTopics;
 use App\Services\Puzzles\WordSearch;
+use Illuminate\Support\Facades\Process;
 
 it('finds the topic however it is asked', function (string $text, ?string $topic) {
     expect(app(PuzzleTopics::class)->find($text))->toBe($topic);
@@ -107,18 +109,33 @@ function crosswordIsConnected(CrosswordPuzzle $puzzle): bool
 it('prints each puzzle and its answers on one letter page', function () {
     $topic = app(PuzzleTopics::class)->get('independencia');
     $sheet = app(PuzzleSheet::class);
+    $legend = new ShopLegend('Papelería Gabbana', '7411370495', 'https://wa.me/527411370495');
     $search = app(WordSearch::class)->make(array_keys($topic['words']), true, seed: 1);
     $crossword = app(Crossword::class)->make($topic['words'], Crossword::HARD, seed: 1);
     $kids = app(Crossword::class)->make($topic['words'], Crossword::KIDS, seed: 1);
 
     foreach ([
-        $sheet->wordSearch($search, $topic['name'], 'Papelería Gabbana'),
-        $sheet->wordSearch($search, $topic['name'], 'Papelería Gabbana', answers: true),
-        $sheet->crossword($crossword, $topic['name'], 'Papelería Gabbana'),
-        $sheet->crossword($crossword, $topic['name'], 'Papelería Gabbana', answers: true),
-        $sheet->crossword($kids, $topic['name'], 'Papelería Gabbana', wordBank: true),
+        $sheet->wordSearch($search, $topic['name'], $legend),
+        $sheet->wordSearch($search, $topic['name'], $legend, answers: true),
+        $sheet->crossword($crossword, $topic['name'], $legend),
+        $sheet->crossword($crossword, $topic['name'], $legend, answers: true),
+        $sheet->crossword($kids, $topic['name'], $legend, wordBank: true),
     ] as $pdf) {
         expect($pdf)->toStartWith('%PDF')
             ->and(preg_match_all('#/Type /Page\b#', $pdf))->toBe(1);
     }
+});
+
+it('keeps the longest crossword clues above the legend', function () {
+    $topic = app(PuzzleTopics::class)->get('revolucion');
+    $puzzle = app(Crossword::class)->make($topic['words'], Crossword::HARD, seed: 2);
+    $path = tempnam(sys_get_temp_dir(), 'crossword-');
+    file_put_contents($path, app(PuzzleSheet::class)->crossword($puzzle, $topic['name'], new ShopLegend('Gabbana'), answers: true));
+
+    $words = Process::run(['pdftotext', '-bbox', $path, '-'])->output();
+    unlink($path);
+    preg_match_all('/yMax="([\d.]+)">([^<]+)</', $words, $matches, PREG_SET_ORDER);
+    $clues = array_filter($matches, fn (array $match): bool => ! in_array($match[2], ['Hecho', 'en', 'Gabbana'], true));
+
+    expect(max(array_map(fn (array $match): float => (float) $match[1] * 25.4 / 72, $clues)))->toBeLessThan(ShopLegend::TOP);
 });

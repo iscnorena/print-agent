@@ -14,6 +14,7 @@
             'merge' => '<path d="M4 4h6v8H4zM14 4h6v8h-6z"/><path d="M7 12v3a3 3 0 0 0 3 3h4a3 3 0 0 0 3-3v-3"/><path d="M12 18v3"/>',
             'split' => '<path d="M9 3h6v8H9z"/><path d="M12 11v3"/><path d="M12 14 6 18M12 14l6 4"/><path d="M3 18h6v3H3zM15 18h6v3h-6z"/>',
             'rotate' => '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+            'number' => '<path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/>',
         ];
         $maxMb = intdiv(config('printing.max_upload_kb'), 1024);
     @endphp
@@ -82,6 +83,54 @@
                     </label>
                 </fieldset>
                 <button type="submit" class="btn btn-dark">Separar</button>
+            </form>
+        @elseif ($tool === 'number')
+            <form class="card stack tool" method="POST" action="{{ route('operator.pdf-tools.number') }}" enctype="multipart/form-data" data-once>
+                @csrf
+                <div class="stack" style="gap: 4px;">
+                    <h2>Poner números de página</h2>
+                    <p class="hint">Para trabajos y tesis. El número se escribe sobre la hoja; lo demás queda igual.</p>
+                </div>
+                <label class="dropzone" data-single>
+                    <input type="file" name="file" accept=".pdf,application/pdf" required>
+                    <strong data-label>Elegir el PDF</strong>
+                    <span class="hint">Máximo {{ $maxMb }} MB</span>
+                </label>
+                <fieldset class="positions">
+                    <legend class="label" style="margin-bottom: 8px;">¿Dónde va el número?</legend>
+                    @foreach (\App\Services\Documents\PageNumbering::POSITIONS as $value => $label)
+                        @php([$x, $y] = ['bottom-center' => [26, 61], 'bottom-right' => [43, 61], 'top-right' => [43, 7]][$value])
+                        <label>
+                            <input type="radio" name="position" value="{{ $value }}" @checked(old('position', 'bottom-center') === $value)>
+                            <svg width="52" height="68" viewBox="0 0 52 68" aria-hidden="true">
+                                <path d="M9 17h34M9 24h34M9 31h34M9 38h34M9 45h22" stroke="#D5D9E0" stroke-width="2.5" stroke-linecap="round"/>
+                                <circle cx="{{ $x }}" cy="{{ $y }}" r="4" fill="var(--accent)"/>
+                            </svg>
+                            {{ $label }}
+                        </label>
+                    @endforeach
+                </fieldset>
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="number-format">Cómo se escribe</label>
+                        <select id="number-format" name="format" class="input">
+                            @foreach (\App\Services\Documents\PageNumbering::FORMATS as $value => $label)
+                                <option value="{{ $value }}" @selected(old('format') === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="number-first">Empezar en</label>
+                        <input id="number-first" class="input" type="number" name="first" min="1" max="9999" value="{{ old('first', 1) }}" inputmode="numeric" required>
+                    </div>
+                </div>
+                <div class="choice">
+                    <label>
+                        <input type="checkbox" name="skip_cover" value="1" @checked(old('skip_cover'))>
+                        <span><b>La primera hoja es portada</b><span>Se queda sin número y se empieza a contar en la segunda.</span></span>
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-dark">Poner números</button>
             </form>
         @else
             <form class="card stack tool" method="POST" action="{{ route('operator.pdf-tools.rotate.upload') }}" enctype="multipart/form-data" data-once>

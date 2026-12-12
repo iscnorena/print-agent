@@ -45,14 +45,15 @@ function withoutQpdf(): bool
     return (new ExecutableFinder)->find(config('documents.qpdf')) === null;
 }
 
-it('shows the three tools to the operator, and only to them', function () {
+it('shows the four tools to the operator, and only to them', function () {
     $this->get(route('operator.pdf-tools.index'))->assertRedirect(route('login'));
 
     $this->actingAs($this->operator)->get(route('operator.pdf-tools.index'))
         ->assertOk()
         ->assertSee('Unir varios PDF en uno')
         ->assertSee('Separar')
-        ->assertSee('Girar');
+        ->assertSee('Girar')
+        ->assertSee('Numerar');
     $this->actingAs($this->operator)->get(route('operator.pdf-tools.index', ['tool' => 'split']))->assertSee('Sacar o separar páginas');
 });
 
@@ -141,6 +142,51 @@ it('shows each page to rotate, then rotates the chosen ones', function () {
     expect(array_map(intval(...), $matches[2]))->toBe([0, 90, 180])
         ->and(file_get_contents(storage_path("app/pdf-tools/{$this->business->id}/{$result}/name.txt")))->toBe('Escaneo.pdf');
 })->skip(withoutQpdf(...), 'qpdf is not installed here');
+
+it('numbers the pages, leaving the cover without one', function () {
+    $response = $this->actingAs($this->operator)->post(route('operator.pdf-tools.number'), [
+        'file' => pagesPdf(3, 'Tesis.pdf'), 'position' => 'bottom-right', 'format' => 'total', 'first' => 5, 'skip_cover' => '1',
+    ]);
+
+    $dir = glob(storage_path("app/pdf-tools/{$this->business->id}/*"))[0];
+    $response->assertRedirect(route('operator.pdf-tools.show', [basename($dir), 'page' => 2]));
+    $text = fn (int $page): string => Process::run(['pdftotext', '-f', (string) $page, '-l', (string) $page, "{$dir}/file.pdf", '-'])->output();
+    expect($text(1))->toContain('Pagina 1')->not->toContain('de 6')
+        ->and($text(2))->toContain('Pagina 2')->toContain('Página 5 de 6')
+        ->and($text(3))->toContain('Página 6 de 6')
+        ->and(file_get_contents("{$dir}/name.txt"))->toBe('Tesis (numerado).pdf');
+
+    $this->actingAs($this->operator)->get(route('operator.pdf-tools.show', [basename($dir), 'page' => 2]))->assertOk()->assertSee('alt="Página 2"', false);
+})->skip(withoutQpdf(...), 'qpdf is not installed here');
+
+it('puts the number upright at the foot of turned and wide pages', function () {
+    $pdf = new FPDF('P', 'mm', 'Letter');
+    $pdf->AddPage();
+    $pdf->AddPage('L');
+    $pdf->AddPage('P', 'Letter', 90);
+
+    $this->actingAs($this->operator)->post(route('operator.pdf-tools.number'), [
+        'file' => UploadedFile::fake()->createWithContent('mixto.pdf', $pdf->Output('S')), 'position' => 'bottom-center', 'format' => 'number', 'first' => 1,
+    ])->assertRedirect();
+
+    $path = glob(storage_path("app/pdf-tools/{$this->business->id}/*/file.pdf"))[0];
+    $output = Process::run(['pdftotext', '-bbox', $path, '-'])->output();
+    preg_match_all('/<page width="([\d.]+)" height="([\d.]+)">\s*<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(\d)</', $output, $pages, PREG_SET_ORDER);
+    expect($pages)->toHaveCount(3);
+    foreach ($pages as $i => [, $width, $height, $left, , $right, $bottom, $number]) {
+        // pdftotext gives a turned page's size before turning it.
+        [$width, $height] = $i === 2 ? [$height, $width] : [$width, $height];
+        expect((int) $number)->toBe($i + 1)
+            ->and(abs(((float) $left + (float) $right) / 2 - (float) $width / 2))->toBeLessThan(3.0)
+            ->and((float) $height - (float) $bottom)->toBeBetween(20.0, 40.0);
+    }
+})->skip(withoutQpdf(...), 'qpdf is not installed here');
+
+it('does not number a file that is only a cover', function () {
+    $this->actingAs($this->operator)->from(route('operator.pdf-tools.index', ['tool' => 'number']))
+        ->post(route('operator.pdf-tools.number'), ['file' => pagesPdf(1), 'position' => 'bottom-center', 'format' => 'number', 'first' => 1, 'skip_cover' => '1'])
+        ->assertSessionHasErrors(['skip_cover']);
+});
 
 it('prints the result like any file from the counter', function () {
     $token = app(PdfWorkspace::class)->put($this->business, pagesPdf(2)->getContent(), 'Unido.pdf');
