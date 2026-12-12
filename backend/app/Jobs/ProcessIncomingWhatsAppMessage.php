@@ -142,7 +142,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         if (str_starts_with($input, 'act:')) {
             $activity = substr($input, 4);
             if (! isset($activities[$activity])) {
-                return 'Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos en PDF o tus fotos.';
+                return 'Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos o tus fotos.';
             }
             if ($activity === Business::ACTIVITY_TOPICS) {
                 $images->stopWaiting($customer);
@@ -271,7 +271,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         return count($items) > 1 ? implode(', ', array_slice($items, 0, -1)).' y '.end($items) : (string) ($items[0] ?? '');
     }
 
-    public const UNAVAILABLE_REPLY = 'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos en PDF o tus fotos.';
+    public const UNAVAILABLE_REPLY = 'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos o tus fotos.';
 
     /**
      * Meta could not hand over the message's content ("This message is
@@ -287,10 +287,10 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public static function greeting(Business $business): string
     {
-        return "Hola, soy el asistente de {$business->name}. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.";
+        return "Hola, soy el asistente de {$business->name}. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.";
     }
 
-    public const PRINT_REPLY = 'Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.';
+    public const PRINT_REPLY = 'Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.';
 
     /**
      * Words of someone who wants to print: the bot's job, so it asks for the files.

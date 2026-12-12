@@ -169,7 +169,7 @@ it('greets a customer without an open order with a button to print', function ()
 
     Http::assertSent(fn (Request $request): bool => ($request['to'] ?? null) === '527441234567'
         && ($request['type'] ?? null) === 'interactive'
-        && $request['interactive']['body']['text'] === 'Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos en PDF o tus fotos y te digo cuánto cuesta imprimirlos.'
+        && $request['interactive']['body']['text'] === 'Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.'
         && $request['interactive']['action']['buttons'] === [['type' => 'reply', 'reply' => ['id' => 'print', 'title' => 'Quiero imprimir']]]);
     expect(sentTexts())->toBe([]);
 });
@@ -180,7 +180,7 @@ it('asks for the files when the customer wants to print', function (array $messa
 
     receive($this->business, $message);
 
-    expect(sentTexts())->toBe(['Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
+    expect(sentTexts())->toBe(['Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
 })->with([
     'button' => [['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'print', 'title' => 'Quiero imprimir']]]],
     'typed' => [['type' => 'text', 'text' => ['body' => 'Quiero imprimir']]],
@@ -280,7 +280,7 @@ it('explains what it cannot receive', function (array $message, array $media, st
     'message Meta could not hand over' => [
         ['type' => 'unsupported', 'unsupported' => ['type' => 'unknown'], 'errors' => [['code' => 131060, 'title' => 'This message is unavailable.']]],
         [],
-        'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos en PDF o tus fotos.',
+        'No alcancé a ver tu mensaje. ¿Me lo vuelves a mandar? Si quieres imprimir, mándame tus archivos o tus fotos.',
     ],
     'message type WhatsApp does not support' => [
         ['type' => 'unsupported', 'unsupported' => ['type' => 'poll'], 'errors' => [['code' => 131051, 'title' => 'Message type unknown']]],
@@ -644,7 +644,7 @@ describe('image search', function () {
     it('leaves "quiero imprimir una imagen" to printing', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Quiero imprimir una imagen']]);
 
-        expect(sentTexts())->toBe(['Va. Mándame tus archivos en PDF o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
+        expect(sentTexts())->toBe(['Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.']);
     });
 });
 
@@ -837,7 +837,7 @@ describe('word searches and crosswords', function () {
         tapOption($this->business, 'act:wordsearch', 'list_reply');
 
         expect(sentOf('interactive')[0]['interactive']['body']['text'])->toStartWith('Hola, soy el asistente')
-            ->and(sentTexts())->toBe(['Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos en PDF o tus fotos.'])
+            ->and(sentTexts())->toBe(['Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos o tus fotos.'])
             ->and(Order::count())->toBe(0);
     });
 });
