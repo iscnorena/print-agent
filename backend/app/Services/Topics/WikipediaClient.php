@@ -2,6 +2,7 @@
 
 namespace App\Services\Topics;
 
+use App\Services\Images\WikimediaClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -39,7 +40,7 @@ class WikipediaClient
             return null;
         }
 
-        $cached = Cache::get($key = 'wikipedia:article:'.md5(mb_strtolower($query)));
+        $cached = Cache::get($key = 'wikipedia:article2:'.md5(mb_strtolower($query)));
         if ($cached instanceof TopicArticle) {
             return $cached;
         }
@@ -130,7 +131,7 @@ class WikipediaClient
             'titles' => $title,
             'prop' => 'extracts|pageimages|info', 'inprop' => 'url',
             'explaintext' => 1, 'exsectionformat' => 'wiki',
-            'piprop' => 'thumbnail|name', 'pithumbsize' => 1000,
+            'piprop' => 'thumbnail|name|original', 'pithumbsize' => 1000,
         ])->throw()->json('query.pages.0') ?? [];
 
         $blocks = self::blocks((string) ($page['extract'] ?? ''));
@@ -145,7 +146,7 @@ class WikipediaClient
             title: (string) ($page['title'] ?? $title),
             url: (string) ($page['fullurl'] ?? 'https://es.wikipedia.org/wiki/'.rawurlencode(str_replace(' ', '_', $title))),
             blocks: $blocks,
-            imageUrl: is_string($image) ? $image : null,
+            imageUrl: is_string($image) ? WikimediaClient::standardCopy($image, (int) ($page['original']['width'] ?? 0)) : null,
             imageCredit: is_string($image) && is_string($file) ? $this->credit($file) : null,
         );
     }
