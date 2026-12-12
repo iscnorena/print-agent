@@ -8,6 +8,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -110,29 +111,28 @@ class WikipediaClient
     }
 
     /**
-     * @throws ConnectionException|RequestException
+     * @throws ConnectionException|RequestException|WikipediaUnavailable
      */
     private function find(string $query): ?TopicArticle
     {
         // The best match that is an article, not a list of meanings.
-        $pages = $this->http()->get(self::API, [
-            'action' => 'query', 'format' => 'json', 'formatversion' => 2,
+        $pages = $this->ask([
             'generator' => 'search', 'gsrsearch' => $query, 'gsrlimit' => 5, 'gsrnamespace' => 0,
             'prop' => 'pageprops', 'ppprop' => 'disambiguation',
-        ])->throw()->json('query.pages') ?? [];
+        ]);
         usort($pages, fn (array $a, array $b): int => ($a['index'] ?? 0) <=> ($b['index'] ?? 0));
         $title = collect($pages)->first(fn (array $page): bool => ! isset($page['pageprops']['disambiguation']))['title'] ?? null;
         if (! is_string($title)) {
             return null;
         }
 
-        $page = $this->http()->get(self::API, [
-            'action' => 'query', 'format' => 'json', 'formatversion' => 2, 'redirects' => 1,
+        $page = $this->ask([
+            'redirects' => 1,
             'titles' => $title,
             'prop' => 'extracts|pageimages|info', 'inprop' => 'url',
             'explaintext' => 1, 'exsectionformat' => 'wiki',
             'piprop' => 'thumbnail|name|original', 'pithumbsize' => 1000,
-        ])->throw()->json('query.pages.0') ?? [];
+        ], needs: 'extract')[0] ?? [];
 
         $blocks = self::blocks((string) ($page['extract'] ?? ''));
         if (($blocks[0][0] ?? null) !== 'p') {
@@ -149,6 +149,34 @@ class WikipediaClient
             imageUrl: is_string($image) ? WikimediaClient::standardCopy($image, (int) ($page['original']['width'] ?? 0)) : null,
             imageCredit: is_string($image) && is_string($file) ? $this->credit($file) : null,
         );
+    }
+
+    /**
+     * The pages of a query. Wikipedia also says it is busy inside a normal
+     * answer (an "error", or a page without the text asked for): ask again,
+     * so it is never taken as "there is no such topic".
+     *
+     * @param  array<string, mixed>  $query
+     * @param  string|null  $needs  what every page must bring
+     * @return list<array<string, mixed>>
+     *
+     * @throws ConnectionException|RequestException|WikipediaUnavailable
+     */
+    private function ask(array $query, ?string $needs = null): array
+    {
+        foreach ([1, 3, 0] as $wait) {
+            $answer = $this->http()->get(self::API, ['action' => 'query', 'format' => 'json', 'formatversion' => 2, ...$query])->throw()->json();
+            $pages = $answer['query']['pages'] ?? [];
+            $incomplete = $needs !== null && collect($pages)->contains(fn (array $page): bool => ! isset($page[$needs]) && ! isset($page['missing']));
+            if (is_array($answer) && ! isset($answer['error']) && ! $incomplete) {
+                return $pages;
+            }
+            Sleep::for($wait)->seconds();
+        }
+
+        logger()->warning('Wikipedia: incomplete answer', ['error' => $answer['error']['code'] ?? null]);
+
+        throw new WikipediaUnavailable('Wikipedia did not answer in full.');
     }
 
     /**

@@ -4,8 +4,10 @@ use App\Services\Bot\TopicConversation;
 use App\Services\Topics\TopicArticle;
 use App\Services\Topics\TopicSheet;
 use App\Services\Topics\WikipediaClient;
+use App\Services\Topics\WikipediaUnavailable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 
 it('finds the article, not the list of meanings, with its text and picture credit', function () {
     fakeWikipedia();
@@ -29,6 +31,16 @@ it('says when nothing was found', function () {
 
     expect(app(WikipediaClient::class)->article('xyzzy'))->toBeNull();
 });
+
+it('does not take a busy answer as a topic that does not exist', function (array $answer) {
+    Sleep::fake();
+    Http::fake(['es.wikipedia.org/*' => Http::response($answer)]);
+
+    expect(fn () => app(WikipediaClient::class)->article('Emiliano Zapata'))->toThrow(WikipediaUnavailable::class);
+})->with([
+    'an error inside a 200' => [['error' => ['code' => 'cirrussearch-too-busy-error']]],
+    'an article without its text' => [['query' => ['pages' => [['title' => 'Emiliano Zapata', 'index' => 1]]]]],
+]);
 
 it('remembers articles for a day', function () {
     fakeWikipedia();
