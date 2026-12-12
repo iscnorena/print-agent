@@ -132,7 +132,7 @@ it('goes from the files to a confirmed order with a folio', function () {
         ->and((float) $order->total)->toBe(28.0)
         ->and($review['header'])->toBe(['type' => 'image', 'image' => ['id' => 'media-preview']])
         ->and($review['body']['text'])->toBe(
-            "• tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 B/N) — \$26\n".
+            "• tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 sin color) — \$26\n".
             "• 3 fotos × 2, 4 por hoja · 2 págs. — \$2\n".
             "Color · 2 copias\n\n*Total: \$28*"
         )
@@ -147,13 +147,12 @@ it('goes from the files to a confirmed order with a folio', function () {
         ->and(lastBotMessage()['text']['body'])
         ->toBe("Listo. Tu folio es *{$order->id}-4567*. Tu pedido está guardado; se imprime cuando pases a Papelería Gabbana.");
 
-    // The black-text page prints apart, in grayscale; photos have no color either.
+    // Each file prints whole in color, as chosen, though a page without color costs less.
     $jobs = PrintJob::where('order_id', $order->id)->orderBy('id')->get();
     expect($jobs->map(fn (PrintJob $job) => [$job->original_name, $job->page_range, $job->color, (float) $job->price, $job->copies, $job->status])->all())
         ->toBe([
-            ['tarea.pdf', '1-2', true, 24.0, 2, PrintJobStatus::Ready],
-            ['tarea.pdf', '3', false, 2.0, 2, PrintJobStatus::Ready],
-            ['3 fotos × 2, 4 por hoja', null, false, 2.0, 1, PrintJobStatus::Ready],
+            ['tarea.pdf', null, true, 26.0, 2, PrintJobStatus::Ready],
+            ['3 fotos × 2, 4 por hoja', null, true, 2.0, 1, PrintJobStatus::Ready],
         ])
         ->and($jobs->pluck('folio')->filter()->all())->toBe([]);
     $jobs->each(fn (PrintJob $job) => Storage::disk(config('printing.disk'))->assertExists($job->pdf_path));

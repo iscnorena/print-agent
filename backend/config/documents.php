@@ -47,8 +47,8 @@ return [
     'color_threshold' => (int) env('DOCUMENTS_COLOR_THRESHOLD', 48),
 
     /*
-    | Below this share of the page in color, the page prints in grayscale and is
-    | charged as black and white (a colored dot or logo corner does not count).
+    | Below this share of the page in color, the page is
+    | charged as one without color (a colored dot or logo corner does not count).
     */
     'min_color_area' => (float) env('DOCUMENTS_MIN_COLOR_AREA', 0.002),
 

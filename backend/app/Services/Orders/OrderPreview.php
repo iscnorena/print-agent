@@ -2,7 +2,6 @@
 
 namespace App\Services\Orders;
 
-use App\Enums\PageClass;
 use App\Models\Order;
 use App\Services\Documents\PdfTools;
 use GdImage;
@@ -34,7 +33,7 @@ class OrderPreview
             foreach ($printable->areas as $index => $area) {
                 $total++;
                 if (count($sheets) < self::MAX_SHEETS) {
-                    $sheets[] = [$disk->path($printable->path), $index + 1, ! PageClass::of($area, (bool) $order->color)->printsInColor()];
+                    $sheets[] = [$disk->path($printable->path), $index + 1, ! $order->color];
                 }
             }
         }

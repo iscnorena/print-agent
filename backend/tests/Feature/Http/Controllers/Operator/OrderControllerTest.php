@@ -54,8 +54,8 @@ function confirmedOrder(int $photos = 0, ?Business $business = null): Order
 
     $service = app(PrintJobService::class);
     $order->load(['location', 'customer']);
-    $service->submitForOrder($order, $order->storageDir().'/a1.pdf', 'Tarea de inglés.pdf', 2, '1', true, 7);
-    $service->submitForOrder($order, $order->storageDir().'/a1.pdf', 'Tarea de inglés.pdf', 2, '2', false, 1);
+    $service->submitForOrder($order, $order->storageDir().'/a1.pdf', 'Tarea de inglés.pdf', 2, true, 7)->update(['page_range' => '1']);
+    $service->submitForOrder($order, $order->storageDir().'/a1.pdf', 'Tarea de inglés.pdf', 2, false, 1)->update(['page_range' => '2']);
 
     return $order->fresh();
 }

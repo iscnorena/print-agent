@@ -18,8 +18,8 @@ class OrderSubmission
 
     /**
      * Turn the order into print jobs following the location's print mode. Each
-     * PDF becomes up to two jobs: its color pages, and its gray pages printed in
-     * grayscale so black stays black.
+     * PDF is one job, printed whole as the customer chose: all in color or all in
+     * black and white. Pages without color only cost less.
      */
     public function confirm(Order $order): Order
     {
@@ -28,33 +28,21 @@ class OrderSubmission
         DB::transaction(function () use ($order, $quote): void {
             foreach ($this->pricer->printables($order) as $printable) {
                 $copies = $printable->copiesFor((int) $order->copies);
-                $pages = [1 => [], 0 => []];
-                $amounts = [1 => 0.0, 0 => 0.0];
+                $amount = array_sum(array_map(
+                    fn (float $area): float => $this->pricer->price($order, PageClass::of($area, (bool) $order->color), $printable),
+                    $printable->areas,
+                ));
 
-                foreach ($printable->areas as $index => $area) {
-                    $class = PageClass::of($area, (bool) $order->color);
-                    $inColor = (int) $class->printsInColor();
-                    $pages[$inColor][] = $index + 1;
-                    $amounts[$inColor] += $this->pricer->price($order, $class, $printable);
-                }
-
-                foreach ([1, 0] as $inColor) {
-                    if ($pages[$inColor] === []) {
-                        continue;
-                    }
-
-                    $this->jobs->submitForOrder(
-                        $order,
-                        $printable->path,
-                        $printable->name,
-                        $printable->pages(),
-                        count($pages[$inColor]) === $printable->pages() ? null : self::ranges($pages[$inColor]),
-                        (bool) $inColor,
-                        round($amounts[$inColor] * $copies, 2),
-                        $printable->pageSize,
-                        $copies,
-                    );
-                }
+                $this->jobs->submitForOrder(
+                    $order,
+                    $printable->path,
+                    $printable->name,
+                    $printable->pages(),
+                    (bool) $order->color,
+                    round($amount * $copies, 2),
+                    $printable->pageSize,
+                    $copies,
+                )->update(['page_color_areas' => $printable->areas]);
             }
 
             $phone = $order->customer->phone;

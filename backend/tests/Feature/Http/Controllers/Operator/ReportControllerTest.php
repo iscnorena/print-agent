@@ -102,14 +102,14 @@ describe('reports page', function () {
         $ana = shopCustomer($this->business, 'Ana');
         customerOrder($ana, $this->location, 'picked', [0.0, 0.0, 0.0], copies: 2, total: 6);       // 6 B/N pages, $6
         $luis = shopCustomer($this->business, 'Luis');
-        customerOrder($luis, $this->location, 'picked', [0.9, 0.0], color: true, total: 8);         // 1 full color $7 + 1 gray $1
+        customerOrder($luis, $this->location, 'picked', [0.9, 0.0], color: true, total: 8);         // all in color: 1 full $7 + 1 without color $1
         customerOrder($luis, $this->location, 'expired', [0.0], total: 1);
 
         $this->actingAs($this->operator)
             ->get(route('operator.print-jobs.reports'))
             ->assertOk()
             ->assertSeeInOrder(['8', 'hojas impresas', '$14', 'cobrado', '2', 'pedidos'])
-            ->assertSeeInOrder(['88% B/N', '7 páginas', '$7', '13% color', '1 página', '$7'])
+            ->assertSeeInOrder(['75% B/N', '6 páginas', '$6', '25% color', '2 páginas', '$8'])
             ->assertSeeInOrder(['Quién imprime más', 'Ana', 'Sí pasa', '6', '$6', 'Luis', 'A veces', '2', '$8'])
             ->assertSeeInOrder(['Pedidos sin recoger', '1 pedido venció', '$1', 'Luis']);
     });
