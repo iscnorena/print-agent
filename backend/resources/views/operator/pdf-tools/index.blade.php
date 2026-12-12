@@ -47,9 +47,10 @@
                 <label class="dropzone">
                     <input id="merge-files" type="file" name="files[]" accept=".pdf,application/pdf" multiple required>
                     <strong>Elegir los PDF</strong>
-                    <span class="hint">De 2 a 20 archivos, máximo {{ $maxMb }} MB cada uno</span>
+                    <span class="hint">De 2 a 20 archivos, máximo {{ config('printing.max_request_mb') }} MB entre todos</span>
                 </label>
                 <ol class="file-list" id="merge-list" aria-label="Orden de los archivos" hidden></ol>
+                <div class="alert alert-error" id="merge-too-big" role="alert" data-max-mb="{{ config('printing.max_request_mb') }}" hidden></div>
                 <button type="submit" class="btn btn-dark">Unir PDF</button>
             </form>
         @elseif ($tool === 'split')
@@ -118,13 +119,25 @@
             const input = document.getElementById('merge-files');
             const list = document.getElementById('merge-list');
             if (!input) return;
+            const tooBig = document.getElementById('merge-too-big');
+            const submit = input.form.querySelector('button[type=submit]');
+            const megabytes = (bytes) => (bytes / 1048576).toLocaleString('es-MX', { maximumFractionDigits: 1 });
             let files = [];
+            // The server refuses a bigger request with a bare error page: warn before sending.
+            const checkSize = () => {
+                const total = files.reduce((sum, file) => sum + file.size, 0);
+                const over = total > Number(tooBig.dataset.maxMb) * 1048576;
+                tooBig.hidden = !over;
+                tooBig.textContent = over ? `Juntos pesan ${megabytes(total)} MB y el máximo es ${tooBig.dataset.maxMb} MB. Quita alguno y únelos en dos partes.` : '';
+                submit.disabled = over;
+            };
             const arrow = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
             const sync = () => {
                 const transfer = new DataTransfer();
                 files.forEach((file) => transfer.items.add(file));
                 input.files = transfer.files;
                 list.hidden = files.length === 0;
+                checkSize();
                 list.innerHTML = '';
                 files.forEach((file, i) => {
                     const item = document.createElement('li');

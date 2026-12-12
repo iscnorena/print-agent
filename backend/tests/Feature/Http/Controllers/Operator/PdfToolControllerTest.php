@@ -76,6 +76,18 @@ it('asks for at least two PDFs to join, and only PDFs', function () {
         ->assertSessionHasErrors(['files.1' => 'Todos los archivos deben ser PDF.']);
 });
 
+it('says when the PDFs to join are too big together', function () {
+    config(['printing.max_request_mb' => 1]);
+
+    $this->actingAs($this->operator)->get(route('operator.pdf-tools.index'))->assertSee('máximo 1 MB entre todos');
+    $this->actingAs($this->operator)->from(route('operator.pdf-tools.index'))
+        ->post(route('operator.pdf-tools.merge'), ['files' => [
+            UploadedFile::fake()->create('a.pdf', 600, 'application/pdf'),
+            UploadedFile::fake()->create('b.pdf', 600, 'application/pdf'),
+        ]])
+        ->assertSessionHasErrors(['files' => 'Juntos pesan más de 1 MB. Quita alguno y únelos en dos partes.']);
+});
+
 it('takes out some pages into one PDF', function () {
     $response = $this->actingAs($this->operator)
         ->post(route('operator.pdf-tools.split'), ['file' => pagesPdf(10), 'pages' => '1-3, 8', 'mode' => 'extract']);
