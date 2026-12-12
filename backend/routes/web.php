@@ -9,6 +9,7 @@ use App\Http\Controllers\Operator\PdfToolController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\ReportController;
 use App\Http\Controllers\Operator\WasteController;
+use App\Http\Controllers\QrController;
 use App\Models\Business;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,9 @@ Route::post('logout', [LoginController::class, 'destroy'])->middleware('auth')->
 | Pages on a business's own host: <subdomain>.<base domain> or its custom domain.
 */
 Route::middleware('business')->group(function (): void {
+    // Printed QR codes: short, because it goes inside the code. Never change it, it is on paper.
+    Route::get('q/{code}', QrController::class)->where('code', '[a-z]')->middleware('throttle:120,1')->name('qr');
+
     Route::get('subir', [UploadController::class, 'create'])->name('customer.uploads.create');
     Route::post('subir', [UploadController::class, 'store'])->middleware('throttle:10,1')->name('customer.uploads.store');
 
@@ -40,6 +44,7 @@ Route::middleware('business')->group(function (): void {
         Route::post('jobs/{printJob}/queue', [PrintJobController::class, 'queue'])->whereNumber('printJob')->name('queue');
         Route::post('jobs/{printJob}/reprint', [PrintJobController::class, 'reprint'])->whereNumber('printJob')->name('reprint');
         Route::get('jobs/{printJob}/download', [PrintJobController::class, 'download'])->whereNumber('printJob')->name('download');
+        Route::post('poster', [PrintJobController::class, 'poster'])->middleware('throttle:20,1')->name('poster');
         Route::get('qr.svg', [PrintJobController::class, 'qr'])->name('qr');
         Route::post('telegram/off', [PrintJobController::class, 'telegramOff'])->name('telegram-off');
         Route::post('close-today', [PrintJobController::class, 'closeToday'])->name('close-today');

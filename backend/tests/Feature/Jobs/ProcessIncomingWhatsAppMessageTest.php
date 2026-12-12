@@ -4,6 +4,7 @@ use App\Enums\Channel;
 use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
+use App\Enums\QrSource;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
 use App\Models\BankImage;
@@ -12,6 +13,7 @@ use App\Models\Customer;
 use App\Models\CustomerSearch;
 use App\Models\Location;
 use App\Models\Order;
+use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\PuzzleConversation;
@@ -172,6 +174,19 @@ it('greets a customer without an open order with a button to print', function ()
         && $request['interactive']['body']['text'] === 'Hola, soy el asistente de Papelería Gabbana. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.'
         && $request['interactive']['action']['buttons'] === [['type' => 'reply', 'reply' => ['id' => 'print', 'title' => 'Quiero imprimir']]]);
     expect(sentTexts())->toBe([]);
+});
+
+it('greets who comes from a printed code and notes where it was', function () {
+    fakeMeta();
+    $fromCode = ['type' => 'text', 'text' => ['body' => 'Hola, vi su código en una sopa de letras']];
+
+    receive($this->business, $fromCode);
+    receive($this->business, $fromCode);
+
+    expect(QrArrival::orderBy('id')->get()->map(fn (QrArrival $arrival): array => [$arrival->source, $arrival->is_new_customer])->all())
+        ->toBe([[QrSource::WordSearch, true], [QrSource::WordSearch, false]]);
+    // The greeting, not the questions to make a word search.
+    Http::assertSent(fn (Request $request): bool => str_starts_with($request['interactive']['body']['text'] ?? '', 'Hola, soy el asistente de Papelería Gabbana'));
 });
 
 it('asks for the files when the customer wants to print', function (array $message) {

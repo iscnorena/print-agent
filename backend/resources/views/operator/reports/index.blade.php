@@ -71,6 +71,13 @@
             .figure:nth-child(2) { border-left: 0; }
             .chosen { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .rank .orders { display: none; }
+            /* Five figures do not fit in a row: each place with its figures under it. */
+            .qr-table, .qr-table tbody { display: block; }
+            .qr-table thead { display: none; }
+            .qr-table tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+            .qr-table td { display: flex; flex-direction: column; padding: 0; border: 0; text-align: left; }
+            .qr-table td:first-child { grid-column: 1 / -1; font-weight: 700; }
+            .qr-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 500; }
         }
     </style>
 @endpush
@@ -223,6 +230,41 @@
                 </div>
             </section>
         </div>
+
+        <section class="card panel" aria-labelledby="qr-title">
+            <h2 id="qr-title">Quién llega por los códigos QR</h2>
+            @if (collect($qr)->every(fn (array $row): bool => $row['scans'] + $row['wrote'] + $row['orders'] === 0))
+                <p class="empty">Nadie ha llegado por un código en este periodo. Imprime el cartel de WhatsApp desde el mostrador y pégalo donde se vea.</p>
+            @else
+                <div class="table-wrap">
+                    <table class="qr-table">
+                        <thead>
+                            <tr>
+                                <th>Dónde está el código</th>
+                                <th class="num money">Escaneos</th>
+                                <th class="num money">Escribieron</th>
+                                <th class="num money">Nuevos</th>
+                                <th class="num money">Pedidos</th>
+                                <th class="num money">Cobrado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($qr as $row)
+                                <tr>
+                                    <td>{{ $row['source']->label() }}</td>
+                                    <td class="num money" data-label="Escaneos">{{ number_format($row['scans']) }}</td>
+                                    <td class="num money" data-label="Escribieron">{{ number_format($row['wrote']) }}</td>
+                                    <td class="num money" data-label="Nuevos">{{ number_format($row['new']) }}</td>
+                                    <td class="num money" data-label="Pedidos">{{ number_format($row['orders']) }}</td>
+                                    <td class="num money" data-label="Cobrado">{{ $money($row['charged']) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <p class="hint">«Escribieron» son clientes distintos y «Nuevos», los que nunca habían escrito al bot. Se cuentan los pedidos cobrados que empezaron en los {{ \App\Models\QrArrival::ORDER_DAYS }} días después de llegar por el código.</p>
+            @endif
+        </section>
 
         <section class="stack" style="gap: 10px;" aria-labelledby="left-title">
             <div class="row" style="gap: 10px; align-items: baseline; flex-wrap: wrap;">

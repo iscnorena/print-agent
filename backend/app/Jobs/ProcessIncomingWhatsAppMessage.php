@@ -3,10 +3,12 @@
 namespace App\Jobs;
 
 use App\Enums\OrderStatus;
+use App\Enums\QrSource;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
@@ -62,7 +64,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = match ($message['type'] ?? null) {
                 'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
                 'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $business, $customer, self::input($message)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
@@ -83,6 +85,29 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             'message_id' => $this->messageId,
             'error' => $e?->getMessage(),
         ]);
+    }
+
+    /**
+     * Someone who comes from a printed QR ("Hola, vi su código en una sopa de letras"):
+     * noted for the reports, and from there like anyone who says hello. Without this,
+     * "sopa de letras" would read as asking for one. Returns what is left to answer.
+     */
+    private static function arrival(Business $business, Customer $customer, WhatsAppMessage $record, string $input): string
+    {
+        $found = QrSource::inMessage($input);
+        if ($found === null) {
+            return $input;
+        }
+        [$source, $rest] = $found;
+
+        $isNew = WhatsAppMessage::query()
+            ->where('customer_id', $customer->id)
+            ->where('direction', 'in')
+            ->where('id', '<', $record->id)
+            ->doesntExist();
+        QrArrival::record($business, $customer, $source, $isNew);
+
+        return $rest !== '' ? $rest : 'Hola';
     }
 
     /**

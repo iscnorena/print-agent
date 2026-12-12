@@ -40,6 +40,7 @@
             <li>Tu número de celular y el nombre de tu perfil de WhatsApp o el que escribas.</li>
             <li>Los archivos que nos mandas para imprimir y los mensajes de la conversación con nuestro asistente.</li>
             <li>Los datos de tu pedido: folio, número de páginas, copias, color o blanco y negro, tipo de papel, precio y fechas.</li>
+            <li>Si nos escribes desde uno de nuestros códigos QR, en qué material lo viste.</li>
         </ul>
         <p>No te pedimos datos sensibles ni datos bancarios. Aun así, tus archivos pueden contenerlos; solo los usamos para imprimirlos.</p>
     </section>

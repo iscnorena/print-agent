@@ -7,12 +7,16 @@ use App\Enums\PageClass;
 use App\Enums\Paper;
 use App\Enums\PaperSize;
 use App\Enums\PrintJobStatus;
+use App\Enums\QrSource;
 use App\Models\BankImage;
 use App\Models\BankImageUse;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\CustomerSearch;
+use App\Models\Order;
 use App\Models\PrintJob;
+use App\Models\QrArrival;
+use App\Models\QrScan;
 use App\Services\Customers\CustomerStandings;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -43,6 +47,7 @@ class SalesReport
      *     topicSearches: list<array{name: string, count: int}>,
      *     puzzleSearches: list<array{name: string, count: int}>,
      *     chosenImages: list<array{image: BankImage, count: int}>,
+     *     qr: list<array{source: QrSource, scans: int, wrote: int, new: int, orders: int, charged: float}>,
      *     leftBehind: list<array{customer: ?Customer, folio: string, value: float, at: CarbonInterface}>,
      *     leftBehindValue: float,
      * }
@@ -96,6 +101,7 @@ class SalesReport
             'topicSearches' => self::searches($business, CustomerSearch::TOPIC, $between),
             'puzzleSearches' => self::searches($business, [CustomerSearch::WORD_SEARCH, CustomerSearch::CROSSWORD], $between),
             'chosenImages' => self::chosenImages($business, $between),
+            'qr' => self::qr($business, $between, $units, $charged),
             ...self::leftBehind($ofBusiness(PrintJob::query()), $between),
         ];
     }
@@ -188,6 +194,52 @@ class SalesReport
             ->map(fn (int $count, int $id): array => ['image' => $images[$id], 'count' => $count])
             ->values()
             ->all();
+    }
+
+    /**
+     * What each printed QR brought in: times opened, customers who wrote, how many had
+     * never written, and the orders charged in the period that they started within a few
+     * days of arriving (each order goes to the last QR the customer came from).
+     *
+     * @param  array{CarbonImmutable, CarbonImmutable}  $between
+     * @param  Collection<string, Collection<int, PrintJob>>  $units
+     * @param  Collection<string, float>  $charged
+     * @return list<array{source: QrSource, scans: int, wrote: int, new: int, orders: int, charged: float}>
+     */
+    private static function qr(Business $business, array $between, Collection $units, Collection $charged): array
+    {
+        $scans = QrScan::query()->where('business_id', $business->id)->whereBetween('created_at', $between)
+            ->toBase()->selectRaw('source, count(*) as total')->groupBy('source')->pluck('total', 'source');
+        $arrivals = QrArrival::query()->where('business_id', $business->id)->whereBetween('created_at', $between)->get()
+            ->groupBy(fn (QrArrival $arrival): string => $arrival->source->value);
+
+        $orders = $units->filter(fn (Collection $jobs): bool => $jobs->first()->order !== null)
+            ->map(fn (Collection $jobs): Order => $jobs->first()->order);
+        $history = QrArrival::query()->where('business_id', $business->id)
+            ->whereIn('customer_id', $orders->pluck('customer_id')->unique())
+            ->oldest()->orderBy('id')->get()->groupBy('customer_id');
+        $cameFrom = function (Order $order) use ($history): string {
+            $last = $history->get($order->customer_id, collect())->last(
+                fn (QrArrival $arrival): bool => $arrival->created_at->betweenIncluded($order->created_at->copy()->subDays(QrArrival::ORDER_DAYS), $order->created_at),
+            );
+
+            return $last?->source->value ?? '';
+        };
+        $bySource = $orders->groupBy($cameFrom, preserveKeys: true);
+
+        return array_map(function (QrSource $source) use ($scans, $arrivals, $bySource, $charged): array {
+            $came = $arrivals->get($source->value, collect());
+            $ordered = $bySource->get($source->value, collect());
+
+            return [
+                'source' => $source,
+                'scans' => (int) ($scans[$source->value] ?? 0),
+                'wrote' => $came->unique('customer_id')->count(),
+                'new' => $came->where('is_new_customer', true)->unique('customer_id')->count(),
+                'orders' => $ordered->count(),
+                'charged' => round((float) $ordered->keys()->sum(fn (string $unit): float => $charged[$unit]), 2),
+            ];
+        }, QrSource::cases());
     }
 
     /**
