@@ -11,12 +11,10 @@ use Illuminate\Support\Str;
 
 /**
  * Articles already asked for, with their pictures. Wikipedia is only asked for
- * new topics and, every few months, to bring the saved ones up to date.
+ * new topics: the saved ones stay as they are.
  */
 class TopicBank
 {
-    private const REFRESH_MONTHS = 3;
-
     public function __construct(
         private WikipediaClient $wikipedia,
         private WikimediaClient $wikimedia,
@@ -30,7 +28,7 @@ class TopicBank
     public function find(string $query): ?SavedTopic
     {
         $saved = $this->saved($query);
-        if ($saved !== null && $saved->checked_at->isAfter(now()->subMonths(self::REFRESH_MONTHS))) {
+        if ($saved !== null) {
             if ($saved->image_path === null && $saved->image_url !== null) {
                 $this->keepPicture($saved, $saved->image_url, $saved->image_credit);
             }
@@ -38,25 +36,22 @@ class TopicBank
             return $saved;
         }
 
-        try {
-            $article = $this->wikipedia->article($query);
-        } catch (WikipediaUnavailable $e) {
-            return $saved ?? throw $e;
-        }
+        $article = $this->wikipedia->article($query);
         if ($article === null) {
-            return $saved;
+            return null;
         }
 
-        $topic = SavedTopic::query()->firstOrNew(['title' => $article->title]);
-        $topic->fill(['url' => $article->url, 'blocks' => $article->blocks, 'checked_at' => now()]);
-        if ($topic->image_path === null) {
-            $topic->fill(['image_url' => $article->imageUrl, 'image_credit' => $article->imageCredit]);
-        }
-        $topic->save();
+        // Another way of asking for one already saved leaves it as it is.
+        $topic = SavedTopic::query()->firstOrCreate(['title' => $article->title], [
+            'url' => $article->url,
+            'blocks' => $article->blocks,
+            'image_url' => $article->imageUrl,
+            'image_credit' => $article->imageCredit,
+        ]);
         SavedTopicQuery::query()->updateOrCreate(['query' => self::key($query)], ['saved_topic_id' => $topic->id]);
 
-        if ($article->imageUrl !== null && ($topic->image_path === null || $topic->image_url !== $article->imageUrl)) {
-            $this->keepPicture($topic, $article->imageUrl, $article->imageCredit);
+        if ($topic->image_path === null && $topic->image_url !== null) {
+            $this->keepPicture($topic, $topic->image_url, $topic->image_credit);
         }
 
         return $topic;
@@ -81,7 +76,7 @@ class TopicBank
     }
 
     /**
-     * When it cannot be downloaded the sheet goes with the picture it had, or none, and the next request tries again.
+     * When it cannot be downloaded the sheet goes without it and the next request tries again.
      */
     private function keepPicture(SavedTopic $topic, string $url, ?string $credit): void
     {

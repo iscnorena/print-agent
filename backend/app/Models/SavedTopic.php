@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 /**
  * A Wikipedia article kept with its picture, to make its sheet again without asking Wikipedia.
  */
-#[Fillable(['title', 'url', 'blocks', 'image_url', 'image_credit', 'image_path', 'checked_at'])]
+#[Fillable(['title', 'url', 'blocks', 'image_url', 'image_credit', 'image_path'])]
 class SavedTopic extends Model
 {
     /**
@@ -39,6 +39,6 @@ class SavedTopic extends Model
 
     protected function casts(): array
     {
-        return ['blocks' => 'array', 'checked_at' => 'datetime'];
+        return ['blocks' => 'array'];
     }
 }

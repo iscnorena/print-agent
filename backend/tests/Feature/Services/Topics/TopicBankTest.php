@@ -38,11 +38,11 @@ it('keeps the article with its picture and does not ask again', function () {
     Http::assertNothingSent();
 });
 
-it('uses the saved one when it is time to update and Wikipedia does not answer', function () {
+it('keeps the saved one for good, whether Wikipedia answers or not', function () {
     fakeWikipedia();
     app(TopicBank::class)->find('Benito Juárez');
     everythingIsBusy();
-    $this->travel(4)->months();
+    $this->travel(2)->years();
 
     expect(app(TopicBank::class)->find('Benito Juárez')->title)->toBe('Benito Juárez');
     expect(fn () => app(TopicBank::class)->find('Frida Kahlo'))->toThrow(WikipediaUnavailable::class);
