@@ -616,8 +616,9 @@ describe('image search', function () {
         $order = Order::with('files')->sole();
         expect($order->status)->toBe(OrderStatus::Collecting)
             ->and($order->files->sole())->kind->toBe(OrderFileKind::Image)->original_name->toBe('aparato digestivo.jpg')->from_image_search->toBeTrue()
-            ->and(BankImage::sole())->source_id->toBe('1002')
-            ->and(BankImage::sole()->uses()->sole()->channel)->toBe(Channel::WhatsApp)
+            ->and(BankImage::pluck('source_id')->all())->toBe(['1001', '1002', '1003', '1004', '1005', '1006'])
+            ->and(BankImage::has('uses')->sole())->source_id->toBe('1002')
+            ->and(BankImage::has('uses')->sole()->uses()->sole()->channel)->toBe(Channel::WhatsApp)
             ->and(sentTexts()[1])->toBe('Listo, agregué la imagen 2 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.');
     });
 
@@ -633,12 +634,24 @@ describe('image search', function () {
             ->and(CustomerSearch::query()->get(['kind', 'query'])->toArray())->toBe([['kind' => 'image', 'query' => 'aparato digestivo']]);
     });
 
+    it('answers a repeated search from the bank, even when Pixabay is down', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del cuerpo por dentro']]);
+        Cache::flush();
+        $asked = fn (): int => Http::recorded(fn (Request $request): bool => str_contains($request->url(), 'pixabay.com'))->count();
+        $before = $asked();
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Necesito un dibujo del cuerpo por dentro']]);
+
+        expect(sentOf('image'))->toHaveCount(2)
+            ->and($asked())->toBe($before);
+    });
+
     it('takes several images written as numbers', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'La 2 y la 5']]);
 
         expect(Order::with('files')->sole()->files)->toHaveCount(2)
-            ->and(BankImage::pluck('source_id')->sort()->values()->all())->toBe(['1002', '1005'])
+            ->and(BankImage::has('uses')->pluck('source_id')->sort()->values()->all())->toBe(['1002', '1005'])
             ->and(sentTexts())->toBe(['Listo, agregué las imágenes 2 y 5 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => '9']]);
