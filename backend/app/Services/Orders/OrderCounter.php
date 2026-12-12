@@ -97,8 +97,8 @@ class OrderCounter
 
     /**
      * The order's documents as the counter sees them: each file (or the photo
-     * sheets) with the pages printed of it and the jobs that print them. A PDF
-     * split in color and grayscale pages is one document.
+     * sheets) with the pages printed of it and the jobs that print them. Older
+     * orders may have a PDF split in color and grayscale jobs: it is one document.
      *
      * @return list<array{name: string, pages: list<int>, jobs: Collection<int, PrintJob>}>
      */

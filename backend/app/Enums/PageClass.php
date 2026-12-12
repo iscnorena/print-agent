@@ -3,11 +3,11 @@
 namespace App\Enums;
 
 /**
- * How a page prints and is charged.
+ * How a page is charged. The whole file prints as the customer chose, color or not.
  */
 enum PageClass: string
 {
-    /** Black and white, or no real color on it: printed in grayscale. */
+    /** Black and white order, or a page with no real color on it. */
     case Gray = 'gray';
 
     /** Color on half the page or less. */
@@ -26,10 +26,5 @@ enum PageClass: string
             $area <= config('documents.half_page_area') => self::ColorHalf,
             default => self::ColorFull,
         };
-    }
-
-    public function printsInColor(): bool
-    {
-        return $this !== self::Gray;
     }
 }

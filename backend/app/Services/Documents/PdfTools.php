@@ -19,6 +19,12 @@ class PdfTools
     /** A pixel lighter than this in every channel is bare paper. */
     private const PAPER_WHITE = 235;
 
+    /** Lightest channel of what can still be bare paper, in a dim scan. */
+    private const PAPER_LIGHT = 140;
+
+    /** With this share of pure white on the page, the paper is white. */
+    private const WHITE_SHARE = 0.05;
+
     /**
      * @throws MediaRejected when the PDF is damaged or asks for a password
      */
@@ -117,6 +123,9 @@ class PdfTools
      * A page with color counts every inked pixel, as a photo's whites, grays and
      * shadows also take ink: a sheet of photos is charged as full.
      *
+     * Without vivid color, enough soft color (documents.min_pale_area) also makes it a
+     * color page, and only that soft color is counted.
+     *
      * The image is a binary PPM (P6).
      */
     public static function colorShare(string $ppm): float
@@ -149,9 +158,70 @@ class PdfTools
             }
         }
 
-        $share = $colored / $pixels < config('documents.min_color_area') ? $colored : max($colored, $inked);
+        if ($colored / $pixels >= config('documents.min_color_area')) {
+            return round(max($colored, $inked) / $pixels, 4);
+        }
 
-        return round($share / $pixels, 4);
+        $pale = self::palePixels($ppm, $offset, $end, $pixels);
+
+        return round(($pale / $pixels >= config('documents.min_pale_area') ? max($pale, $colored) : $colored) / $pixels, 4);
+    }
+
+    /**
+     * Pixels with soft color, once the paper's tint is taken out: a scan on yellowish
+     * paper, or a photo of a sheet under warm light, has no color of its own.
+     */
+    private static function palePixels(string $ppm, int $offset, int $end, int $pixels): int
+    {
+        [$red, $green, $blue] = self::paperTint($ppm, $offset, $end, $pixels);
+        $white = max($red, $green, $blue);
+        [$scaleR, $scaleG, $scaleB] = [$white / $red, $white / $green, $white / $blue];
+        $threshold = config('documents.pale_threshold');
+        $pale = 0;
+
+        for ($i = $offset; $i + 2 < $end; $i += 3) {
+            $r = ord($ppm[$i]) * $scaleR;
+            $g = ord($ppm[$i + 1]) * $scaleG;
+            $b = ord($ppm[$i + 2]) * $scaleB;
+            if (max($r, $g, $b) - min($r, $g, $b) > $threshold) {
+                $pale++;
+            }
+        }
+
+        return $pale;
+    }
+
+    /**
+     * The color of the bare paper: white when the page has real white on it (a digital
+     * document), otherwise its most common light color.
+     *
+     * @return array{int, int, int}
+     */
+    private static function paperTint(string $ppm, int $offset, int $end, int $pixels): array
+    {
+        $whites = 0;
+        $lights = [];
+        for ($i = $offset; $i + 2 < $end; $i += 3) {
+            $r = ord($ppm[$i]);
+            $g = ord($ppm[$i + 1]);
+            $b = ord($ppm[$i + 2]);
+            $min = min($r, $g, $b);
+            if ($min >= self::PAPER_WHITE && max($r, $g, $b) - $min <= 6) {
+                $whites++;
+            }
+            if ($min >= self::PAPER_LIGHT) {
+                // Groups of 8 levels, so noise does not split the paper's color.
+                $key = ($r >> 3) << 10 | ($g >> 3) << 5 | $b >> 3;
+                $lights[$key] = ($lights[$key] ?? 0) + 1;
+            }
+        }
+
+        if ($lights === [] || $whites / $pixels >= self::WHITE_SHARE) {
+            return [255, 255, 255];
+        }
+        $key = array_search(max($lights), $lights, true);
+
+        return [(($key >> 10) << 3) + 4, (($key >> 5 & 31) << 3) + 4, (($key & 31) << 3) + 4];
     }
 
     /**

@@ -114,7 +114,7 @@ class SalesReport
             $class = $job->page_color_areas !== null
                 ? PageClass::of((float) ($job->page_color_areas[$page - 1] ?? 0), (bool) $job->color)
                 : ($job->color ? PageClass::ColorHalf : PageClass::Gray);
-            $pages[] = [$class->printsInColor(), $copies, $business->pagePrice($class, $oficio) * $copies];
+            $pages[] = [(bool) $job->color, $copies, $business->pagePrice($class, $oficio) * $copies];
         }
 
         return $pages;

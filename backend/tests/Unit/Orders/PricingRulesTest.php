@@ -40,5 +40,5 @@ it('describes a line by its kinds of pages', function (array $counts, string $te
     'black and white' => [['gray' => 3], 'tarea.pdf · 3 págs.'],
     'one page' => [['gray' => 1], 'tarea.pdf · 1 pág.'],
     'all color' => [['color_full' => 2], 'tarea.pdf · 2 págs. (2 color)'],
-    'mixed' => [['color_full' => 1, 'color_half' => 1, 'gray' => 1], 'tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 B/N)'],
+    'mixed' => [['color_full' => 1, 'color_half' => 1, 'gray' => 1], 'tarea.pdf · 3 págs. (1 color, 1 media hoja color, 1 sin color)'],
 ]);

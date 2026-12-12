@@ -54,7 +54,7 @@ function orderOfSizes(array $sizes): Order
         $path = $order->storageDir()."/{$i}.pdf";
         Storage::disk('local')->put($path, '%PDF-x');
         $order->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => "{$i}.pdf", 'mime' => 'application/pdf', 'size_bytes' => 1, 'path' => $path, 'pages' => 1, 'page_color_areas' => [0], 'page_size' => $size]);
-        app(PrintJobService::class)->submitForOrder($order, $path, "{$i}.pdf", 1, null, false, 1, $size);
+        app(PrintJobService::class)->submitForOrder($order, $path, "{$i}.pdf", 1, false, 1, $size);
     }
 
     return $order->fresh();

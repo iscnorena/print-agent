@@ -27,7 +27,7 @@ function orderConfirmedDaysAgo(int $days): Order
     ]);
     test()->disk->put($order->storageDir().'/a.pdf', '%PDF-');
     $order->files()->create(['kind' => OrderFileKind::Pdf, 'original_name' => 'a.pdf', 'mime' => 'application/pdf', 'size_bytes' => 5, 'path' => $order->storageDir().'/a.pdf', 'pages' => 1, 'page_color_areas' => [0.0]]);
-    app(PrintJobService::class)->submitForOrder($order->load(['location', 'customer']), $order->storageDir().'/a.pdf', 'a.pdf', 1, null, false, 1);
+    app(PrintJobService::class)->submitForOrder($order->load(['location', 'customer']), $order->storageDir().'/a.pdf', 'a.pdf', 1, false, 1);
 
     return $order->fresh('printJobs');
 }

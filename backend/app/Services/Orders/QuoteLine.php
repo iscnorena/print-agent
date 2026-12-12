@@ -35,7 +35,7 @@ final readonly class QuoteLine
         $parts = array_filter([
             ($n = $this->counts[PageClass::ColorFull->value] ?? 0) > 0 ? "{$n} color" : null,
             ($n = $this->counts[PageClass::ColorHalf->value] ?? 0) > 0 ? "{$n} media hoja color" : null,
-            ($n = $this->counts[PageClass::Gray->value] ?? 0) > 0 ? "{$n} B/N" : null,
+            ($n = $this->counts[PageClass::Gray->value] ?? 0) > 0 ? "{$n} sin color" : null,
         ]);
 
         $detail = count($parts) > 1 || ! isset($this->counts[PageClass::Gray->value]) ? ' ('.implode(', ', $parts).')' : '';
