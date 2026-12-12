@@ -5,7 +5,7 @@ namespace App\Services\Documents;
 use FPDF;
 
 /**
- * Where and how the counter's "Numerar" tool writes the page numbers.
+ * Where and how the counter's "Números de página" tool writes the page numbers.
  */
 final readonly class PageNumbering
 {
