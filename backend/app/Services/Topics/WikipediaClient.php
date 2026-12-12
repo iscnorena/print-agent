@@ -28,7 +28,9 @@ class WikipediaClient
     private const SKIP = '/^(referencias|notas|notas y referencias|v[eé]ase tambi[eé]n|enlaces externos|bibliograf[ií]a|fuentes|galer[ií]a|lecturas adicionales|obras|filmograf[ií]a|discograf[ií]a)$/iu';
 
     /**
-     * Null when Wikipedia has no article for it (or cannot be reached).
+     * Null when Wikipedia has no article for it.
+     *
+     * @throws WikipediaUnavailable
      */
     public function article(string $query): ?TopicArticle
     {
@@ -47,7 +49,7 @@ class WikipediaClient
         } catch (ConnectionException|RequestException $e) {
             logger()->warning('Wikipedia: request failed', ['error' => $e->getMessage()]);
 
-            return null;
+            throw new WikipediaUnavailable('Wikipedia did not answer.', previous: $e);
         }
         if ($article !== null) {
             Cache::put($key, $article, now()->addHours(self::CACHE_HOURS));
@@ -177,6 +179,8 @@ class WikipediaClient
     {
         // Wikipedia asks every client to say who it is.
         return Http::withUserAgent('PrintShopImageSearch/1.0')->timeout(15)
-            ->retry(3, 500, fn (Throwable $e): bool => $e instanceof ConnectionException, throw: false);
+            // Several customers at once can get "429 too many requests": wait and ask again.
+            ->retry([1000, 3000, 6000], when: fn (Throwable $e): bool => $e instanceof ConnectionException
+                || ($e instanceof RequestException && ($e->response->status() === 429 || $e->response->serverError())), throw: false);
     }
 }
