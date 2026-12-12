@@ -20,6 +20,13 @@ return [
     'max_upload_kb' => (int) env('PRINTING_MAX_UPLOAD_KB', 20480),
 
     /*
+    | Largest sum of the files sent together, in megabytes. A bit under the server's
+    | post_max_size and Nginx's client_max_body_size (25 MB), which answer with a bare
+    | error page.
+    */
+    'max_request_mb' => (int) env('PRINTING_MAX_REQUEST_MB', 24),
+
+    /*
     | A printer whose agent has not sent a heartbeat for this many seconds is
     | shown as offline. The agent sends one every 60 seconds.
     */

@@ -53,6 +53,10 @@ class PdfToolController extends Controller
 
         /** @var list<UploadedFile> $files */
         $files = array_values($request->file('files'));
+        $maxMb = config('printing.max_request_mb');
+        if (array_sum(array_map(fn (UploadedFile $file): int => (int) $file->getSize(), $files)) > $maxMb * 1024 * 1024) {
+            throw ValidationException::withMessages(['files' => "Juntos pesan más de {$maxMb} MB. Quita alguno y únelos en dos partes."]);
+        }
         $pdf = $this->edit(fn (): string => $this->editor->merge(array_map(fn (UploadedFile $file): string => $file->getRealPath(), $files)));
         $first = PdfWorkspace::cleanName($files[0]->getClientOriginalName());
         $name = Str::beforeLast($first, '.pdf').' y '.(count($files) - 1).' más.pdf';
