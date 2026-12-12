@@ -161,6 +161,7 @@ class ImageBank
         $taken = array_flip($exclude);
 
         $local = BankImage::query()
+            ->whereNull('hidden_at')
             ->when($type !== 'all', fn ($builder) => $builder->where('kind', $type))
             ->where(function ($builder) use ($words): void {
                 foreach ($words as $word) {
@@ -185,7 +186,7 @@ class ImageBank
             foreach ($hits as $hit) {
                 $image = $banked->get((string) $hit['id']);
                 $key = $image !== null ? "b{$image->id}" : "w{$hit['id']}";
-                if (isset($taken[$key]) || count($choices) >= self::RESULTS) {
+                if (isset($taken[$key]) || $image?->hidden_at !== null || count($choices) >= self::RESULTS) {
                     continue;
                 }
                 $choices[] = $image !== null ? new ImageChoice($key, $image->tags, $this->recentUses($business, $image), $image) : new ImageChoice($key, $hit['tags'], hit: $hit);
@@ -219,7 +220,7 @@ class ImageBank
                 foreach ($hits as $hit) {
                     $image = $banked->get((string) $hit['id']);
                     $key = $image !== null ? "b{$image->id}" : "p{$hit['id']}";
-                    if (isset($taken[$key]) || count($choices) >= self::RESULTS) {
+                    if (isset($taken[$key]) || $image?->hidden_at !== null || count($choices) >= self::RESULTS) {
                         continue;
                     }
                     $choices[] = $image !== null ? new ImageChoice($key, $image->tags, $this->recentUses($business, $image), $image) : new ImageChoice($key, $hit['tags'], hit: $hit);
@@ -282,8 +283,13 @@ class ImageBank
             }
         }
 
-        if ($first && count($ids) === self::RESULTS) {
-            ImageSearch::query()->updateOrCreate(['words' => self::searchKey(self::words($query)), 'type' => $type], ['bank_image_ids' => $ids]);
+        if (! $first || count($ids) < self::RESULTS) {
+            return;
+        }
+        $search = ImageSearch::query()->firstOrNew(['words' => self::searchKey(self::words($query)), 'type' => $type]);
+        // What was chosen in the admin stays.
+        if ($search->edited_at === null) {
+            $search->fill(['label' => Str::limit(self::topic($query), 150, ''), 'bank_image_ids' => $ids])->save();
         }
     }
 
@@ -295,16 +301,18 @@ class ImageBank
      */
     private function savedSearch(Business $business, array $words, string $type): ?array
     {
-        $ids = ImageSearch::query()->where('words', self::searchKey($words))->where('type', $type)->first()?->bank_image_ids;
-        if ($ids === null) {
+        $search = ImageSearch::query()->where('words', self::searchKey($words))->where('type', $type)->first();
+        if ($search === null) {
             return null;
         }
-        $images = BankImage::query()->whereIn('id', $ids)->get()->keyBy('id');
-        if ($images->count() < self::RESULTS) {
+        $images = BankImage::query()->whereIn('id', $search->bank_image_ids)->whereNull('hidden_at')->get()->keyBy('id');
+        // A list chosen in the admin may be shorter; the others are searched again when one was hidden.
+        if ($images->count() < ($search->edited_at !== null ? 1 : self::RESULTS)) {
             return null;
         }
 
-        return collect($ids)
+        return collect($search->bank_image_ids)
+            ->filter(fn (int $id): bool => isset($images[$id]))
             ->map(fn (int $id): ImageChoice => new ImageChoice("b{$id}", $images[$id]->tags, $this->recentUses($business, $images[$id]), $images[$id]))
             ->sortBy('recentUses')->values()->all();
     }
@@ -314,7 +322,7 @@ class ImageBank
      *
      * @param  list<string>  $words
      */
-    private static function searchKey(array $words): string
+    public static function searchKey(array $words): string
     {
         sort($words);
 
@@ -452,7 +460,10 @@ class ImageBank
         ));
     }
 
-    private static function thumbnail(string $contents): string
+    /**
+     * The small copy to show, whole.
+     */
+    public static function thumbnail(string $contents): string
     {
         ImageNormalizer::allowMemory();
         $image = @imagecreatefromstring($contents) ?: throw MediaRejected::damaged();

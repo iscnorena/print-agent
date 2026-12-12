@@ -17,6 +17,7 @@ final readonly class TopicArticle
         public array $blocks,
         public ?string $imageUrl = null,
         public ?string $imageCredit = null,
+        public bool $edited = false,
     ) {}
 
     /**
@@ -24,9 +25,11 @@ final readonly class TopicArticle
      */
     public function credits(): string
     {
-        $credits = "Texto: «{$this->title}», Wikipedia en español, licencia CC BY-SA 4.0 (".rawurldecode($this->url).').';
+        $credits = ($this->edited ? 'Texto adaptado de' : 'Texto:')." «{$this->title}», Wikipedia en español, licencia CC BY-SA 4.0 (".rawurldecode($this->url).').';
         if ($this->imageUrl !== null) {
             $credits .= ' Imagen: '.($this->imageCredit !== null && $this->imageCredit !== '' ? $this->imageCredit.', ' : '').'vía Wikimedia Commons.';
+        } elseif ($this->imageCredit !== null && $this->imageCredit !== '') {
+            $credits .= " Imagen: {$this->imageCredit}.";
         }
 
         return $credits;

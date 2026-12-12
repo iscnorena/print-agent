@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\BankController;
+use App\Http\Controllers\Admin\BankImageController;
+use App\Http\Controllers\Admin\BankSearchController;
+use App\Http\Controllers\Admin\BankTopicController;
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
@@ -86,4 +90,25 @@ Route::middleware('business')->group(function (): void {
 Route::middleware(['central', 'auth', 'superadmin'])->prefix('admin')->name('admin.')->group(function (): void {
     Route::get('/', fn () => redirect()->route('admin.businesses.index'));
     Route::resource('businesses', BusinessController::class)->except(['show', 'destroy']);
+
+    Route::prefix('bank')->name('bank.')->group(function (): void {
+        Route::get('/', [BankController::class, 'index'])->name('index');
+        Route::post('images', [BankImageController::class, 'store'])->name('images.store');
+        Route::patch('images', [BankController::class, 'reviewImages'])->name('images.review');
+        Route::get('images/{bankImage}', [BankImageController::class, 'edit'])->name('images.edit');
+        Route::put('images/{bankImage}', [BankImageController::class, 'update'])->name('images.update');
+        Route::patch('images/{bankImage}', [BankController::class, 'image'])->name('images.mark');
+        Route::get('images/{bankImage}/{size}', [BankImageController::class, 'file'])->whereIn('size', ['thumb', 'full'])->name('images.file');
+        Route::post('topics', [BankTopicController::class, 'store'])->name('topics.store');
+        Route::get('topics/{savedTopic}', [BankTopicController::class, 'edit'])->name('topics.edit');
+        Route::put('topics/{savedTopic}', [BankTopicController::class, 'update'])->name('topics.update');
+        Route::patch('topics/{savedTopic}', [BankController::class, 'topic'])->name('topics.mark');
+        Route::post('topics/{savedTopic}/preview', [BankTopicController::class, 'preview'])->name('topics.preview');
+        Route::post('topics/{savedTopic}/refetch', [BankTopicController::class, 'refetch'])->name('topics.refetch');
+        Route::get('topics/{savedTopic}/{size}', [BankTopicController::class, 'picture'])->whereIn('size', ['thumb', 'full'])->name('topics.picture');
+        Route::post('searches', [BankSearchController::class, 'store'])->name('searches.store');
+        Route::get('searches/{imageSearch}', [BankSearchController::class, 'edit'])->name('searches.edit');
+        Route::put('searches/{imageSearch}', [BankSearchController::class, 'update'])->name('searches.update');
+        Route::delete('searches/{imageSearch}', [BankSearchController::class, 'destroy'])->name('searches.destroy');
+    });
 });

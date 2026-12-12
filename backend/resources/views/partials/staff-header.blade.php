@@ -1,4 +1,4 @@
-{{-- Header for logged-in staff. $active: "counter" | "pdf" | "reports" | "waste" | "admin". --}}
+{{-- Header for logged-in staff. $active: "counter" | "pdf" | "reports" | "waste" | "admin" | "bank". --}}
 <header class="topbar">
     <div class="topbar-inner">
         <span class="brand">
@@ -16,6 +16,7 @@
                 @endif
             @else
                 <a href="{{ route('admin.businesses.index') }}" @if ($active === 'admin') aria-current="page" @endif>Negocios</a>
+                <a href="{{ route('admin.bank.index') }}" @if ($active === 'bank') aria-current="page" @endif>Banco</a>
             @endif
         </nav>
         <div class="account">
