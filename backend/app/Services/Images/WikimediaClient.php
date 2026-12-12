@@ -31,10 +31,16 @@ class WikimediaClient
     /** Commons only serves standard widths (480 answers 400). */
     private const THUMB_WIDTH = 500;
 
+    /** The copies Commons keeps ready. It stops serving clients that take the original files. */
+    private const STANDARD_WIDTHS = [1280, 960, 500, 330, 250];
+
     /** Where Commons serves its files from. */
     private const FILE_HOSTS = ['upload.wikimedia.org', 'thumb.wikimedia.org'];
 
     private const CACHE_HOURS = 24;
+
+    /** Copies of files with longer names are called something else. */
+    private const LONGEST_NAME = 160;
 
     /** Files named after the person that are not about them: signatures, streets, schools, stations… */
     private const NOT_PORTRAIT = '/signature|firma|autograph|\bav(\.|enida)|\bcalle\b|\bcolonia\b|municipio|\bescuela|primaria|secundaria|estaci[oó]n|\bmetro\b|metrob[uú]s|mexib[uú]s|aeropuerto|hospital|\bplaza\b|mercado|placa|\bmarker\b|billete|banknote|\bmoneda|\bcoin\b|\bstamp\b|timbre|\bmap\b|mapa/iu';
@@ -49,7 +55,7 @@ class WikimediaClient
      */
     public function search(string $query): array
     {
-        return Cache::remember('wikimedia:search:'.md5(mb_strtolower($query)), now()->addHours(self::CACHE_HOURS), function () use ($query): array {
+        return Cache::remember('wikimedia:search2:'.md5(mb_strtolower($query)), now()->addHours(self::CACHE_HOURS), function () use ($query): array {
             try {
                 $response = $this->http()->get(self::API, [
                     'action' => 'query',
@@ -116,6 +122,20 @@ class WikimediaClient
     }
 
     /**
+     * The address of a small original's largest standard copy. Any other address comes back as it is.
+     */
+    public static function standardCopy(string $url, int $originalWidth): string
+    {
+        $width = array_find(self::STANDARD_WIDTHS, fn (int $width): bool => $width < $originalWidth);
+        if ($width === null || preg_match('~^https://upload\.wikimedia\.org/wikipedia/(?<wiki>[a-z]+)/(?<dir>\w/\w\w)/(?<name>[^/?]+\.(jpe?g|png))(\?|$)~i', $url, $match) !== 1
+            || strlen(rawurldecode($match['name'])) > self::LONGEST_NAME) {
+            return $url;
+        }
+
+        return "https://thumb.wikimedia.org/wikipedia/{$match['wiki']}/thumb/{$match['dir']}/{$match['name']}/{$width}px-{$match['name']}";
+    }
+
+    /**
      * @param  array<string, mixed>  $page
      * @return array{id: int, type: string, thumb: string, image: string, width: int, height: int, tags: string, user: string, page: string}|null
      */
@@ -130,13 +150,14 @@ class WikimediaClient
             return null;
         }
 
-        $image = (string) ($info['thumburl'] ?? $info['url'] ?? '');
+        // Files narrower than the print width come as the original.
+        $image = self::standardCopy((string) ($info['thumburl'] ?? $info['url'] ?? ''), (int) $info['width']);
 
         return [
             'id' => (int) $page['pageid'],
             'type' => 'photo',
             // ".../1280px-x.jpg" or ".../lossy-page1-1280px-x.tiff.jpg" → the 500 px copy.
-            'thumb' => (string) preg_replace('~([/-])'.self::PRINT_WIDTH.'px-~', '${1}'.self::THUMB_WIDTH.'px-', $image, 1),
+            'thumb' => (string) preg_replace_callback('~([/-])(\d+)px-~', fn (array $size): string => $size[1].min((int) $size[2], self::THUMB_WIDTH).'px-', $image, 1),
             'image' => $image,
             'width' => (int) $info['width'],
             'height' => (int) $info['height'],
