@@ -78,6 +78,33 @@ class ImageNormalizer
     }
 
     /**
+     * Any photo as an upright JPEG on white, whole, its longer side at most that many pixels.
+     *
+     * @throws MediaRejected when it is not a photo or cannot be read
+     */
+    public function jpeg(string $contents, int $maxPixels): string
+    {
+        self::allowMemory();
+        $contents = $this->normalize($contents)['contents'];
+        $source = @imagecreatefromstring($contents) ?: throw MediaRejected::damaged();
+        $turn = [3 => 180, 6 => 270, 8 => 90][self::orientation($contents)] ?? 0;
+        if ($turn !== 0) {
+            $source = imagerotate($source, $turn, 0) ?: $source;
+        }
+
+        $scale = min(1, $maxPixels / max(imagesx($source), imagesy($source)));
+        $width = max(1, (int) round(imagesx($source) * $scale));
+        $height = max(1, (int) round(imagesy($source) * $scale));
+        $canvas = imagecreatetruecolor($width, $height);
+        imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 255, 255, 255));
+        imagecopyresampled($canvas, $source, 0, 0, 0, 0, $width, $height, imagesx($source), imagesy($source));
+        ob_start();
+        imagejpeg($canvas, null, 90);
+
+        return (string) ob_get_clean();
+    }
+
+    /**
      * Opening a 48-megapixel phone photo takes about 250 MB, more than PHP's usual limit.
      */
     public static function allowMemory(): void

@@ -13,6 +13,7 @@ use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
 use App\Services\Bot\PuzzleConversation;
+use App\Services\Bot\RaffleConversation;
 use App\Services\Bot\TopicConversation;
 use App\Services\Orders\OrderCollector;
 use App\Services\WhatsApp\WhatsAppClient;
@@ -38,7 +39,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -51,7 +52,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -61,10 +62,13 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
             $whatsApp->markAsRead($business, $record->wa_message_id);
 
-            $reply = match ($message['type'] ?? null) {
-                'document' => $this->addFile($collector, $business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null),
-                'image' => $this->addFile($collector, $business, $customer, $message['image']['id'] ?? '', null),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
+            $photo = self::photoId($message);
+            // The prize of the raffle being made goes on its sheet, not in the order.
+            $forRaffle = $photo !== null && $raffles->isWaiting($customer, Order::openFor($customer)?->status === OrderStatus::Quoting);
+            $reply = $forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match ($message['type'] ?? null) {
+                'document' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null)),
+                'image' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($business, $customer, $message['image']['id'] ?? '', null)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
@@ -144,7 +148,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
      */
-    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, Business $business, Customer $customer, string $input): ?string
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, Business $business, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
         $quoting = $order?->status === OrderStatus::Quoting;
@@ -157,7 +161,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
         // "Tareas y actividades": the list of what the shop offers, and each option.
         if ($input === self::ACTIVITIES_BUTTON) {
-            $whatsApp->sendList($business, $customer, '¿Qué necesitas para tu tarea?', 'Ver actividades', array_combine(
+            $whatsApp->sendList($business, $customer, '¿Qué necesitas?', 'Ver actividades', array_combine(
                 array_map(fn (string $key): string => "act:{$key}", array_keys($activities)),
                 $activities,
             ));
@@ -168,6 +172,14 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $activity = substr($input, 4);
             if (! isset($activities[$activity])) {
                 return 'Esa opción ya no está disponible. Si quieres imprimir, mándame tus archivos o tus fotos.';
+            }
+            $raffles->forget($customer);
+            if ($activity === Business::ACTIVITY_RAFFLE) {
+                $images->stopWaiting($customer);
+                $puzzles->forget($customer);
+                $raffles->start($business, $customer, overOrder: $quoting);
+
+                return null;
             }
             if ($activity === Business::ACTIVITY_TOPICS) {
                 $images->stopWaiting($customer);
@@ -182,6 +194,14 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
                 return null;
             }
+        }
+
+        // "Lista de rifa", and the answers to its questions.
+        if ($raffles->handle($business, $customer, $input, $quoting)) {
+            $images->stopWaiting($customer);
+            $puzzles->forget($customer);
+
+            return null;
         }
 
         // "Sopa de letras de animales", "crucigrama", and the answers to their questions.
@@ -229,7 +249,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             }
             if ($activities !== []) {
                 $buttons[self::ACTIVITIES_BUTTON] = 'Tareas y actividades';
-                $text .= ' También te ayudo con tus tareas: '.self::listing(array_intersect_key(self::GREETING_NAMES, $activities)).'.';
+                $homework = array_intersect_key(self::GREETING_NAMES, $activities);
+                $text .= $homework !== [] ? ' También te ayudo con tus tareas: '.self::listing($homework).'.' : '';
+                $text .= isset($activities[Business::ACTIVITY_RAFFLE]) ? ' Si vas a hacer una rifa, te armo la lista.' : '';
             }
             if ($business->humanChatLink() !== null) {
                 $buttons[self::HUMAN_BUTTON] = 'Hablar con alguien';
@@ -262,7 +284,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         return null;
     }
 
-    /** How the greeting names each extra. */
+    /** How the greeting names each extra for homework. */
     private const GREETING_NAMES = [
         Business::ACTIVITY_IMAGES => 'imágenes',
         Business::ACTIVITY_TOPICS => 'monografías',
@@ -423,13 +445,28 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     }
 
     /**
-     * Add a file to the customer's order. Returns a reply only when it was rejected;
-     * accepted files are answered together once they stop arriving.
+     * The media id of a photo, also one sent as a document. Null when it is another thing.
+     *
+     * @param  array<string, mixed>  $message
      */
-    private function addFile(OrderCollector $collector, Business $business, Customer $customer, string $mediaId, ?string $filename): ?string
+    private static function photoId(array $message): ?string
+    {
+        $type = $message['type'] ?? null;
+        $isPhoto = $type === 'image' || ($type === 'document' && str_starts_with((string) ($message['document']['mime_type'] ?? ''), 'image/'));
+
+        return $isPhoto ? (string) ($message[$type]['id'] ?? '') : null;
+    }
+
+    /**
+     * Take a file the customer sent. Returns a reply only when it was rejected;
+     * accepted files are answered together once they stop arriving.
+     *
+     * @param  callable(): mixed  $take
+     */
+    private function takeFile(Business $business, callable $take): ?string
     {
         try {
-            $collector->addWhatsAppFile($business, $customer, $mediaId, $filename);
+            $take();
 
             return null;
         } catch (MediaRejected $e) {

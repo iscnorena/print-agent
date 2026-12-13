@@ -5,6 +5,7 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\QrSource;
+use App\Jobs\AskAboutRafflePhotos;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Jobs\SummarizeOrder;
 use App\Models\BankImage;
@@ -17,10 +18,12 @@ use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\PuzzleConversation;
+use App\Services\Bot\RaffleConversation;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -39,7 +42,7 @@ beforeEach(function () {
     ]);
     Storage::fake(config('printing.disk'));
     // Only the delayed summary is faked; the message job itself runs for real.
-    Queue::fake([SummarizeOrder::class]);
+    Queue::fake([SummarizeOrder::class, AskAboutRafflePhotos::class]);
 
     $this->business = Business::factory()->create(['name' => 'Papelería Gabbana', 'whatsapp_phone_number_id' => '100200300']);
     $this->location = Location::factory()->create(['business_id' => $this->business->id]);
@@ -573,7 +576,7 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
         $greeting = sentOf('interactive')[0]['interactive'];
-        expect($greeting['body']['text'])->toEndWith('También te ayudo con tus tareas: imágenes, monografías, sopas de letras y crucigramas.')
+        expect($greeting['body']['text'])->toEndWith('También te ayudo con tus tareas: imágenes, monografías, sopas de letras y crucigramas. Si vas a hacer una rifa, te armo la lista.')
             ->and(array_column($greeting['action']['buttons'], 'reply'))->toBe([['id' => 'print', 'title' => 'Quiero imprimir'], ['id' => 'activities', 'title' => 'Tareas y actividades']]);
     });
 
@@ -585,6 +588,7 @@ describe('image search', function () {
             'act:topics' => 'Monografías y biografías',
             'act:wordsearch' => 'Sopa de letras',
             'act:crossword' => 'Crucigrama',
+            'act:raffle' => 'Lista de rifa',
         ]);
 
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'act:images', 'title' => 'Buscar imagen']]]);
@@ -597,7 +601,7 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del sistema solar']]);
 
         expect(sentOf('image'))->toBe([])
-            ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toEndWith('También te ayudo con tus tareas: monografías, sopas de letras y crucigramas.');
+            ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toEndWith('También te ayudo con tus tareas: monografías, sopas de letras y crucigramas. Si vas a hacer una rifa, te armo la lista.');
     });
 
     it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {
@@ -881,6 +885,120 @@ describe('word searches and crosswords', function () {
             ->and(Order::count())->toBe(0);
     });
 });
+
+describe('raffle lists', function () {
+    beforeEach(function () {
+        fakeMeta([
+            'media-1' => ['mime' => 'image/jpeg', 'body' => photoJpeg(200, 90, 20, 1600, 900)],
+            'media-2' => ['mime' => 'image/jpeg', 'body' => photoJpeg(20, 90, 200, 600, 900)],
+            'media-pdf' => ['mime' => 'application/pdf', 'body' => $this->pdf],
+        ]);
+        $this->say = fn (string $text) => receive($this->business, ['type' => 'text', 'text' => ['body' => $text]]);
+        $this->lastQuestion = fn (): string => (string) collect([...sentOf('interactive')])->last()['interactive']['body']['text'];
+    });
+
+    /** The delayed question after the last photo. */
+    function photosStopped(): void
+    {
+        $job = Queue::pushed(AskAboutRafflePhotos::class)->last();
+        app()->call([$job, 'handle']);
+    }
+
+    it('asks one thing at a time and adds the sheets to the order', function () {
+        ($this->say)('Buenas, quiero una lista de rifa');
+        expect(sentTexts())->toBe(['Te armo la lista de números de tu rifa, lista para apuntar nombres. ¿Qué se rifa? Por ejemplo: Canasta básica.']);
+
+        ($this->say)('una canasta básica');
+        ($this->say)('ayudemos a Carmen Nayeli Hernández');
+        ($this->say)('$50 pesos');
+        expect(($this->lastQuestion)())->toBe('¿Cuántos números van a ser? Elige o escribe la cantidad.');
+        tapOption($this->business, 'rf:numbers:150', 'list_reply');
+        expect(($this->lastQuestion)())->toStartWith('Mándame la foto del premio.');
+
+        receive($this->business, ['type' => 'image', 'image' => ['id' => 'media-1', 'mime_type' => 'image/jpeg']]);
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-2', 'mime_type' => 'image/jpeg', 'filename' => 'premio.jpg']]);
+        expect(Order::count())->toBe(0); // They go on the sheet, not in the order.
+        photosStopped();
+        expect(($this->lastQuestion)())->toBe('Ya tengo 2 fotos. ¿Armo la lista?');
+
+        tapOption($this->business, 'rf:make:1');
+        $file = Order::sole()->files->sole();
+        expect($file->original_name)->toBe('Rifa Canasta basica.pdf')
+            ->and($file->pages)->toBe(5)
+            ->and(last(sentTexts()))->toBe('Listo, te armé la lista de tu rifa «Canasta básica» con 150 números en 5 hojas. Enseguida te mando cómo queda y cuánto cuesta.')
+            ->and(Storage::disk(config('printing.disk'))->allFiles('raffles'))->toBe([]);
+
+        $pdf = tempnam(sys_get_temp_dir(), 'raffle');
+        file_put_contents($pdf, Storage::disk(config('printing.disk'))->get($file->path));
+        $text = Process::run(['pdftotext', '-layout', $pdf, '-'])->output();
+        expect($text)->toContain('Rifa con causa "Canasta básica"')->toContain('Ayudemos a Carmen Nayeli Hernández')
+            ->toContain('Costo del boleto $50 pesos')->toContain('Número telefónico')->toContain('Hecho en Papelería Gabbana')->toContain('150');
+    });
+
+    it('makes it without a cause, a price or photos', function () {
+        ($this->say)('lista de rifa de un pastel');
+        tapOption($this->business, 'rf:cause:none');
+        ($this->say)('lo que gusten dar');
+        tapOption($this->business, 'rf:price:none');
+        ($this->say)('del 1 al 100');
+        ($this->say)('sin foto');
+
+        expect(Order::sole()->files->sole())->original_name->toBe('Rifa Pastel.pdf')->pages->toBe(2);
+    });
+
+    it('takes a photo sent early and repeats the question', function () {
+        tapOption($this->business, 'act:raffle', 'list_reply');
+        receive($this->business, ['type' => 'image', 'image' => ['id' => 'media-1', 'mime_type' => 'image/jpeg']]);
+        photosStopped();
+        expect(last(sentTexts()))->toBe('Ya tengo la foto. ¿Qué se rifa? Por ejemplo: Canasta básica.');
+
+        // A PDF is something to print, not the prize.
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'mime_type' => 'application/pdf', 'filename' => 'tarea.pdf']]);
+        expect(Order::sole()->files->sole()->original_name)->toBe('tarea.pdf');
+    });
+
+    it('can be cancelled, and gives way to other requests', function () {
+        ($this->say)('rifa');
+        ($this->say)('cancelar');
+        expect(last(sentTexts()))->toStartWith('Va, ya no hago la lista de rifa.');
+
+        ($this->say)('rifa');
+        ($this->say)('sopa de letras de animales');
+        expect(($this->lastQuestion)())->toStartWith('Sopa de letras de «Animales».');
+    });
+
+    it('leaves the questions of an order first, unless it was started after them', function () {
+        receive($this->business, ['type' => 'document', 'document' => ['id' => 'media-pdf', 'mime_type' => 'application/pdf', 'filename' => 'tarea.pdf']]);
+        ($this->say)('lista de rifa');
+        $order = Order::sole();
+        $order->update(['status' => OrderStatus::Quoting]);
+        receive($this->business, ['type' => 'image', 'image' => ['id' => 'media-1', 'mime_type' => 'image/jpeg']]);
+        expect($order->files()->count())->toBe(2);
+
+        $order->update(['status' => OrderStatus::Quoting]);
+        tapOption($this->business, 'act:raffle', 'list_reply');
+        ($this->say)('Canasta');
+        expect(($this->lastQuestion)())->toStartWith('¿A quién van a ayudar con la rifa?');
+    });
+
+    it('is not offered when the shop turned it off', function () {
+        $this->business->update(['disabled_activities' => [Business::ACTIVITY_RAFFLE]]);
+        ($this->say)('lista de rifa');
+
+        expect(($this->lastQuestion)())->toStartWith('Hola, soy el asistente')->not->toContain('rifa');
+    });
+});
+
+it('understands what raffle is asked for', function (string $text, ?array $asked) {
+    expect(RaffleConversation::asksForRaffle($text))->toBe($asked);
+})->with([
+    ['Quiero hacer una rifa', ['prize' => null]],
+    ['lista para rifa de una canasta básica 🎁', ['prize' => 'Canasta básica']],
+    ['rifa con causa de "Postre a elegir"', ['prize' => 'Postre a elegir']],
+    ['una rifa de 100 números', ['prize' => null]],
+    ['imagen de una rifa', null],
+    ['tarifas de impresión', null],
+]);
 
 it('understands what puzzle and topic are asked for', function (string $text, ?array $asked) {
     expect(PuzzleConversation::asksForPuzzle($text))->toBe($asked);
