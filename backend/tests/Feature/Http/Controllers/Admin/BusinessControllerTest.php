@@ -214,7 +214,7 @@ it('turns the bot activities on and off, all on by default', function () {
 
     $put([Business::ACTIVITY_IMAGES, Business::ACTIVITY_TOPICS]);
     $business->refresh();
-    expect($business->disabled_activities)->toBe([Business::ACTIVITY_WORD_SEARCH, Business::ACTIVITY_CROSSWORD])
+    expect($business->disabled_activities)->toBe([Business::ACTIVITY_WORD_SEARCH, Business::ACTIVITY_CROSSWORD, Business::ACTIVITY_RAFFLE])
         ->and($business->offers(Business::ACTIVITY_IMAGES))->toBeTrue()
         ->and($business->offers(Business::ACTIVITY_CROSSWORD))->toBeFalse();
 

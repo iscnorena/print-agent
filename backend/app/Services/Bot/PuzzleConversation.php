@@ -305,7 +305,7 @@ class PuzzleConversation
         Cache::put("puzzle:{$customer->id}", [...$this->state($customer), ...$state], now()->addHours(self::STATE_HOURS));
     }
 
-    private function forget(Customer $customer): void
+    public function forget(Customer $customer): void
     {
         Cache::forget("puzzle:{$customer->id}");
     }

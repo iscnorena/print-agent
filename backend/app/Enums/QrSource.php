@@ -15,6 +15,7 @@ enum QrSource: string
     case Crossword = 'crossword';
     case Monograph = 'monograph';
     case Images = 'images';
+    case Raffle = 'raffle';
 
     public function label(): string
     {
@@ -24,6 +25,7 @@ enum QrSource: string
             self::Crossword => 'Crucigramas',
             self::Monograph => 'Monografías',
             self::Images => 'Hojas de imágenes',
+            self::Raffle => 'Listas de rifa',
         };
     }
 
@@ -39,6 +41,7 @@ enum QrSource: string
             self::Crossword => 'c',
             self::Monograph => 'b',
             self::Images => 'i',
+            self::Raffle => 'r',
         };
     }
 
@@ -82,6 +85,7 @@ enum QrSource: string
             self::Crossword => 'un crucigrama',
             self::Monograph => 'una monografía',
             self::Images => 'una hoja de imágenes',
+            self::Raffle => 'una lista de rifa',
         };
     }
 }

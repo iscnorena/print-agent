@@ -7,6 +7,7 @@ use App\Enums\PrintJobStatus;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\PrintJob;
+use App\Services\Bot\RaffleConversation;
 use App\Services\PrintJobService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -69,6 +70,13 @@ class PurgeOldFiles extends Command
                     $printJobs++;
                 });
         });
+
+        // Photos of raffles the customers left halfway: the bot forgets those in a day.
+        foreach ($disk->allFiles(RaffleConversation::PHOTOS_DIR) as $path) {
+            if ($disk->lastModified($path) < now()->subDays(2)->timestamp) {
+                $disk->delete($path);
+            }
+        }
 
         $this->info("Deleted the files of {$orders} order(s) and {$printJobs} job(s).");
 

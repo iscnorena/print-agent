@@ -107,23 +107,6 @@ class BankCurator
      */
     public function jpeg(string $contents): string
     {
-        ImageNormalizer::allowMemory();
-        $contents = $this->normalizer->normalize($contents)['contents'];
-        $source = @imagecreatefromstring($contents) ?: throw MediaRejected::damaged();
-        $turn = [3 => 180, 6 => 270, 8 => 90][ImageNormalizer::orientation($contents)] ?? 0;
-        if ($turn !== 0) {
-            $source = imagerotate($source, $turn, 0) ?: $source;
-        }
-
-        $scale = min(1, self::MAX_PIXELS / max(imagesx($source), imagesy($source)));
-        $width = max(1, (int) round(imagesx($source) * $scale));
-        $height = max(1, (int) round(imagesy($source) * $scale));
-        $canvas = imagecreatetruecolor($width, $height);
-        imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 255, 255, 255));
-        imagecopyresampled($canvas, $source, 0, 0, 0, 0, $width, $height, imagesx($source), imagesy($source));
-        ob_start();
-        imagejpeg($canvas, null, 90);
-
-        return (string) ob_get_clean();
+        return $this->normalizer->jpeg($contents, self::MAX_PIXELS);
     }
 }

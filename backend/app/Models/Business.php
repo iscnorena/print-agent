@@ -43,14 +43,17 @@ class Business extends Model
 
     public const ACTIVITY_CROSSWORD = 'crossword';
 
+    public const ACTIVITY_RAFFLE = 'raffle';
+
     /**
-     * The bot's extras for homework, which the superadmin turns on or off per shop.
+     * The bot's extras (homework, raffles), which the superadmin turns on or off per shop.
      */
     public const ACTIVITIES = [
         self::ACTIVITY_IMAGES => 'Buscar imagen',
         self::ACTIVITY_TOPICS => 'Monografías y biografías',
         self::ACTIVITY_WORD_SEARCH => 'Sopa de letras',
         self::ACTIVITY_CROSSWORD => 'Crucigrama',
+        self::ACTIVITY_RAFFLE => 'Lista de rifa',
     ];
 
     /**
