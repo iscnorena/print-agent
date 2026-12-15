@@ -78,6 +78,20 @@ class ImageSearchConversation
     }
 
     /**
+     * "Todas", "las quiero todas", "todas las imágenes": every image shown.
+     */
+    public static function wantsAll(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()
+            ->replaceMatches('/\b(las|los|y|imagen|imagenes|quiero|dame|mandame|porfa|por favor|me|gustan|sirven|de una vez)\b/', ' ')
+            ->replaceMatches('/[^a-z ]/', ' ')
+            ->squish()
+            ->toString();
+
+        return in_array($text, ['todas', 'todos', 'todas todas'], true);
+    }
+
+    /**
      * Take the message when it belongs to an image search. False leaves it to the rest of the bot.
      */
     public function handle(Business $business, Customer $customer, string $input, bool $orderIsQuoting): bool
@@ -90,6 +104,8 @@ class ImageSearchConversation
             $this->ask($business, $customer);
         } elseif ($state['awaiting'] ?? false) {
             $this->search($business, $customer, $input);
+        } elseif (! $orderIsQuoting && isset($state['options']) && self::wantsAll($input)) {
+            $this->choose($business, $customer, array_keys($state['options']));
         } elseif (! $orderIsQuoting && isset($state['options']) && ($numbers = self::numbers($input)) !== null) {
             $this->choose($business, $customer, $numbers);
         } elseif (! $orderIsQuoting && self::asksForImage($input)) {
@@ -166,7 +182,8 @@ class ImageSearchConversation
 
         KeepShownImages::dispatch($query, 'all', array_values($options), ! $more)->delay(now()->addSeconds(self::KEEP_DELAY_SECONDS));
 
-        $rows = [];
+        // "Todas" first, when there is more than one.
+        $rows = count($options) > 1 ? ['img:all' => 'Todas las imágenes'] : [];
         foreach (array_keys($options) as $number) {
             $rows["img:{$number}"] = "Imagen {$number}";
         }
@@ -176,12 +193,13 @@ class ImageSearchConversation
         $rows['img:more'] = 'Buscar más';
         $rows['img:new'] = 'Otra búsqueda';
         Sleep::for(self::LIST_DELAY_SECONDS)->seconds();
-        $this->whatsApp->sendList($business, $customer, '¿Cuáles quieres imprimir? Escribe sus números, por ejemplo: 2 y 5. O elige aquí una por una.', 'Elegir imagen', $rows);
+        $this->whatsApp->sendList($business, $customer, '¿Cuáles quieres imprimir? Escribe sus números, por ejemplo: 2 y 5. O elige aquí todas, o una por una.', 'Elegir imagen', $rows);
     }
 
     private function chooseFromList(Business $business, Customer $customer, string $choice): void
     {
         match ($choice) {
+            'all' => $this->choose($business, $customer, array_keys($this->state($customer)['options'] ?? [])),
             'more' => $this->search($business, $customer, '', more: true),
             'new' => $this->ask($business, $customer),
             'sheet' => ! $business->offers(Business::ACTIVITY_TOPICS) ? null : $this->topics->make($business, $customer, (string) ($this->state($customer)['query'] ?? '')),
@@ -223,9 +241,11 @@ class ImageSearchConversation
             return;
         }
 
-        $which = count($added) === 1
-            ? "la imagen {$added[0]}"
-            : 'las imágenes '.implode(', ', array_slice($added, 0, -1)).' y '.end($added);
+        $which = match (true) {
+            count($added) === 1 => "la imagen {$added[0]}",
+            count($added) === count($options) => 'las '.count($added).' imágenes',
+            default => 'las imágenes '.implode(', ', array_slice($added, 0, -1)).' y '.end($added),
+        };
         $this->whatsApp->sendText($business, $customer, "Listo, agregué {$which} a tu pedido. Si quieres más, escribe sus números; si no, enseguida ".($business->showsPrices() ? 'te digo cuánto cuesta.' : 'te mando cómo queda.'));
     }
 
