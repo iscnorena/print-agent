@@ -32,7 +32,15 @@ class SaveBusinessRequest extends FormRequest
             'watermark_text' => trim((string) $this->input('watermark_text')) ?: null,
             'primary_color' => strtoupper(trim((string) $this->input('primary_color'))),
             'is_active' => $this->boolean('is_active'),
+            'plan' => $this->input('plan') ?: 'package',
+            'host_business_id' => $this->input('host_business_id') ?: null,
+            'address' => trim((string) $this->input('address')) ?: null,
         ]);
+
+        // A shop another bot serves talks through that bot's number.
+        if ($this->input('host_business_id') !== null) {
+            $this->merge(['whatsapp_phone_number_id' => null, 'bot_whatsapp' => null]);
+        }
 
         // The form sends the activities left on; what is stored is the ones turned off.
         if ($this->has('activities_shown')) {
@@ -58,6 +66,11 @@ class SaveBusinessRequest extends FormRequest
     public function after(): array
     {
         return [function ($validator): void {
+            /** @var Business|null $business */
+            $business = $this->route('business');
+            if ($this->input('host_business_id') !== null && $business?->hostedShops()->exists()) {
+                $validator->errors()->add('host_business_id', 'Este negocio atiende a otras papelerías con su bot; no puede atenderlo otro.');
+            }
             foreach ((array) $this->input('opening_hours', []) as $day => $hours) {
                 if (is_array($hours) && OpeningHours::isTime($hours[0] ?? null) && OpeningHours::isTime($hours[1] ?? null) && $hours[0] >= $hours[1]) {
                     $validator->errors()->add("opening_hours.{$day}", 'El '.(OpeningHours::DAY_NAMES[$day] ?? $day).' cierra antes de abrir. Revisa las horas.');
@@ -109,6 +122,10 @@ class SaveBusinessRequest extends FormRequest
             'whatsapp_phone_number_id.unique' => 'Ese número de WhatsApp ya está en otro negocio.',
             'bot_whatsapp.regex' => 'Escribe el WhatsApp del bot a 10 dígitos, por ejemplo 741 137 0495.',
             'human_whatsapp.regex' => 'Escribe el WhatsApp a 10 dígitos, por ejemplo 741 137 0495.',
+            'host_business_id.required' => 'En Apoyo, elige qué bot atiende a sus clientes.',
+            'host_business_id.exists' => 'Ese negocio no tiene un bot propio para atender a otros.',
+            'host_business_id.not_in' => 'Un negocio no se puede atender a sí mismo.',
+            'address.max' => 'La dirección puede tener máximo 160 caracteres.',
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
             'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
             'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',

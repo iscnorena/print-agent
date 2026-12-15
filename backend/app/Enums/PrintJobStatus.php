@@ -48,7 +48,8 @@ enum PrintJobStatus: string
             self::Processing => [self::Quoted, self::Failed, self::Cancelled],
             self::Quoted => [self::Confirmed, self::Cancelled, self::Expired],
             self::Confirmed => [self::Ready, self::Queued, self::Cancelled],
-            self::Ready => [self::Queued, self::Cancelled, self::Expired],
+            // Printed: by hand at a counter without a printer on the platform.
+            self::Ready => [self::Queued, self::Printed, self::Cancelled, self::Expired],
             self::Queued => [self::Printing, self::Cancelled],
             self::Printing => [self::Printed, self::Failed],
             self::Printed, self::Failed, self::Cancelled, self::Expired => [],

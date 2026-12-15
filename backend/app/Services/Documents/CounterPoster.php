@@ -55,7 +55,7 @@ class CounterPoster
             $y += 42;
         }
 
-        $phone = (string) $business->bot_whatsapp;
+        $phone = (string) $business->botNumber();
         $this->pdf->SetTextColor(74, 82, 97);
         $this->line('O escríbenos al', '', 17, 220);
         $this->pdf->SetTextColor(20, 24, 33);

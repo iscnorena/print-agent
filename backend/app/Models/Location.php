@@ -51,6 +51,11 @@ class Location extends Model
 
     public function supportsColor(): bool
     {
+        // Without a printer on the platform the shop prints by hand, on whatever it has.
+        if ($this->printers()->where('status', PrinterStatus::Active)->doesntExist()) {
+            return true;
+        }
+
         return $this->printers()
             ->where('status', PrinterStatus::Active)
             ->where('supports_color', true)

@@ -6,7 +6,9 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
+use App\Jobs\NotifyShopOfOrder;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
+use App\Models\Business;
 use App\Models\Order;
 use App\Services\Documents\ImageSheetComposer;
 use App\Services\Orders\OrderPreview;
@@ -42,6 +44,7 @@ class OrderConversation
         private OrderPricer $pricer,
         private OrderPreview $preview,
         private OrderSubmission $submission,
+        private PickupQuestion $pickup,
     ) {}
 
     /**
@@ -108,6 +111,7 @@ class OrderConversation
             OrderStep::Review => $this->answerReview($order, $id, $text),
             OrderStep::Change => $this->answerChange($order, $id),
             OrderStep::Paper => $this->answerPaper($order, $id),
+            OrderStep::Pickup => $this->answerPickup($order, $id),
             null => $this->askNext($order),
         };
     }
@@ -219,6 +223,7 @@ class OrderConversation
             'change:color' => $this->reask($order, ['color' => null]),
             'change:copies' => $this->reask($order, ['copies' => null]),
             'change:paper' => $this->ask($order, OrderStep::Paper),
+            'change:pickup' => $this->answerPickup($order->setAttribute('step', OrderStep::Pickup), PickupQuestion::OTHER),
             'change:back' => $this->ask($order, OrderStep::Review),
             default => $this->ask($order, OrderStep::Change),
         };
@@ -236,6 +241,70 @@ class OrderConversation
 
         $order->update(['paper_note' => self::PAPERS[$key] ?? null]);
         $this->ask($order, OrderStep::Review);
+    }
+
+    /**
+     * Where the customer picks up: the order moves to that shop, which may change its price.
+     */
+    private function answerPickup(Order $order, string $id): void
+    {
+        $host = $order->business->sender();
+        $customer = $order->customer;
+
+        if ($id === PickupQuestion::OTHER) {
+            $order->update(['step' => OrderStep::Pickup]);
+            $this->pickup->ask($host, $customer, '¿En qué papelería lo vas a recoger?');
+
+            return;
+        }
+
+        $shop = $id === PickupQuestion::KEEP ? $customer->shopFor($host) : PickupQuestion::chosen($host, $id);
+        if ($shop === null) {
+            $this->ask($order, OrderStep::Pickup);
+
+            return;
+        }
+
+        $customer->choosePickup($host, $shop);
+        $this->moveTo($order, $shop);
+        $this->askNext($order);
+    }
+
+    /**
+     * The order goes to the shop where it is picked up, with its counter.
+     */
+    private function moveTo(Order $order, Business $shop): void
+    {
+        if ($order->business_id === $shop->id) {
+            return;
+        }
+
+        $location = $shop->locationForCustomerUploads();
+        if ($location === null) {
+            logger()->warning('Bot: the chosen shop has no location; the order stays where it was', ['order_id' => $order->id, 'business_id' => $shop->id]);
+
+            return;
+        }
+
+        $order->update(['business_id' => $shop->id, 'location_id' => $location->id, 'images_pdf_path' => null]);
+        $order->setRelation('business', $shop)->setRelation('location', $location);
+    }
+
+    /**
+     * A bot that serves other shops asks where the order is picked up: a new
+     * customer chooses, one who picked up at another shop before confirms it.
+     */
+    private static function asksPickup(Order $order): bool
+    {
+        $host = $order->business->sender();
+        $customer = $order->customer;
+
+        if ($customer->needsPickupChoice($host)) {
+            return true;
+        }
+
+        return $customer->shopFor($host)->id !== $host->id
+            && ($customer->pickup_chosen_at === null || $customer->pickup_chosen_at->lt($order->created_at));
     }
 
     /**
@@ -259,6 +328,7 @@ class OrderConversation
         }
 
         $step = match (true) {
+            self::asksPickup($order) => OrderStep::Pickup,
             $order->hasImages() && $order->images_per_sheet === null => OrderStep::ImagesPerSheet,
             $order->color === null => OrderStep::Color,
             $order->copies === null => OrderStep::Copies,
@@ -288,14 +358,18 @@ class OrderConversation
                 ? 'Escribe cuántas quieres de cada foto, del 1 al '.self::MAX_COPIES.'.'
                 : 'Escribe cuántas copias quieres, del 1 al '.self::MAX_COPIES.'.'),
             OrderStep::Review => $this->review($order),
+            OrderStep::Pickup => $customer->shopFor($business->sender())->id !== $business->sender()->id
+                ? $this->pickup->confirm($customer->shopFor($business->sender()), $customer)
+                : $this->pickup->ask($business->sender(), $customer, '¿En qué papelería vas a recoger tu pedido?'),
             OrderStep::Change => $this->whatsApp->sendList($business, $customer, '¿Qué quieres cambiar?', 'Elegir', array_filter([
                 'change:sheet' => $order->hasImages() ? 'Fotos por hoja' : null,
                 'change:color' => $order->location->supportsColor() ? 'Color o blanco y negro' : null,
                 'change:copies' => 'Copias',
                 'change:paper' => 'Papel especial',
+                'change:pickup' => $business->sender()->servesOtherShops() ? 'Papelería' : null,
                 'change:back' => 'Nada, regresar',
             ])),
-            OrderStep::Paper => $this->whatsApp->sendList($business, $customer, '¿En qué papel? El papel especial se cobra aparte en la papelería.', 'Elegir', [
+            OrderStep::Paper => $this->whatsApp->sendList($business, $customer, '¿En qué papel?'.($business->showsPrices() ? ' El papel especial se cobra aparte en la papelería.' : ''), 'Elegir', [
                 'paper:normal' => 'Papel normal',
                 ...collect(self::PAPERS)->mapWithKeys(fn (string $label, string $key): array => ["paper:{$key}" => $label])->all(),
             ]),
@@ -325,27 +399,33 @@ class OrderConversation
             self::quoteText($order, $quote),
             self::reviewButtons(),
             $mediaId,
-            'Precio en papel normal; el papel especial se cobra aparte.',
+            $order->business->showsPrices() ? 'Precio en papel normal; el papel especial se cobra aparte.' : 'El precio te lo dan en la papelería.',
         );
     }
 
     public static function quoteText(Order $order, OrderQuote $quote): string
     {
+        $prices = $order->business->showsPrices();
         $lines = collect($quote->lines)
-            ->map(fn (QuoteLine $line): string => '• '.$line->describe().' — '.OrderQuote::money($line->total()))
+            ->map(fn (QuoteLine $line): string => '• '.$line->describe().($prices ? ' — '.OrderQuote::money($line->total()) : ''))
             ->implode("\n");
 
         $options = ($order->color ? 'Color' : 'Blanco y negro').' · '.($quote->copies === 1 ? '1 copia' : "{$quote->copies} copias");
-        $paper = $order->paper_note !== null ? "\nPapel: {$order->paper_note} (se cobra aparte en la papelería)" : '';
+        $paper = $order->paper_note !== null ? "\nPapel: {$order->paper_note}".($prices ? ' (se cobra aparte en la papelería)' : '') : '';
         $converted = $order->hasDocuments()
             ? "\n\nRevisa la vista previa: al pasar Word, Excel, PowerPoint o Publisher a PDF algo puede moverse. Si ves algo raro, mándalo en PDF."
             : '';
 
-        $oficio = $order->hasOficio()
-            ? "\n\nMandaste un archivo tamaño oficio: el precio es en papel oficio. Al recogerlo eliges: en papel oficio o, más chico y más barato, en hoja carta."
-            : '';
+        $oficio = match (true) {
+            ! $order->hasOficio() => '',
+            $prices => "\n\nMandaste un archivo tamaño oficio: el precio es en papel oficio. Al recogerlo eliges: en papel oficio o, más chico y más barato, en hoja carta.",
+            default => "\n\nMandaste un archivo tamaño oficio. Al recogerlo eliges: en papel oficio o, más chico, en hoja carta.",
+        };
+        $total = $prices
+            ? '*Total: '.OrderQuote::money($quote->total()).'*'
+            : 'Lo recoges en '.$order->business->pickupPlace().'; ahí te dan el precio.';
 
-        return "{$lines}\n{$options}{$paper}\n\n*Total: ".OrderQuote::money($quote->total()).'*'.$converted.$oficio.self::blurryWarning($order);
+        return "{$lines}\n{$options}{$paper}\n\n{$total}".$converted.$oficio.self::blurryWarning($order);
     }
 
     /**
@@ -383,6 +463,13 @@ class OrderConversation
         $queued = $order->printJobs->contains(fn ($job): bool => $job->status !== PrintJobStatus::Ready);
         $total = OrderQuote::money((float) $order->total);
         $paper = $order->paper_note !== null ? " El papel {$order->paper_note} se cobra aparte." : '';
+
+        if (! $order->business->showsPrices()) {
+            NotifyShopOfOrder::dispatch($order->id);
+            $this->say($order, "Listo. Tu folio es *{$order->folio}*. Pasa a recogerlo a {$order->business->pickupPlace()}; ahí te dan el precio.".($order->paper_note !== null ? " Pediste papel {$order->paper_note}." : '').ProcessIncomingWhatsAppMessage::closedNote($order->business));
+
+            return;
+        }
 
         $this->say($order, $queued
             ? "Listo. Tu folio es *{$order->folio}*. Ya lo estamos imprimiendo; total {$total}.{$paper}"

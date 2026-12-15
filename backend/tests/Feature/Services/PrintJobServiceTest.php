@@ -123,7 +123,7 @@ describe('transition', function () {
     it('rejects a transition that is not allowed and keeps the status', function () {
         $job = PrintJob::factory()->status(PrintJobStatus::Ready)->create();
 
-        expect(fn () => app(PrintJobService::class)->transition($job, PrintJobStatus::Printed))
+        expect(fn () => app(PrintJobService::class)->transition($job, PrintJobStatus::Printing))
             ->toThrow(InvalidStatusTransition::class);
         expect($job->fresh()->status)->toBe(PrintJobStatus::Ready);
     });

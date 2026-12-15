@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\OrderStatus;
+use App\Enums\OrderStep;
 use App\Enums\QrSource;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
@@ -12,6 +13,7 @@ use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
+use App\Services\Bot\PickupQuestion;
 use App\Services\Bot\PuzzleConversation;
 use App\Services\Bot\RaffleConversation;
 use App\Services\Bot\TopicConversation;
@@ -39,7 +41,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -52,7 +54,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -65,10 +67,12 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $photo = self::photoId($message);
             // The prize of the raffle being made goes on its sheet, not in the order.
             $forRaffle = $photo !== null && $raffles->isWaiting($customer, Order::openFor($customer)?->status === OrderStatus::Quoting);
+            // Orders go to the shop where the customer picks up: this one, or one its bot serves.
+            $shop = $customer->shopFor($business);
             $reply = $forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match ($message['type'] ?? null) {
-                'document' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($business, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null)),
-                'image' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($business, $customer, $message['image']['id'] ?? '', null)),
-                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
+                'document' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null)),
+                'image' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['image']['id'] ?? '', null)),
+                'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
             };
@@ -148,10 +152,41 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
      * Wanting something other than printing (merchandise, a special job) gets the
      * shop's person, when it has one.
      */
-    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, Business $business, Customer $customer, string $input): ?string
+    private function answer(OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, Business $host, Customer $customer, string $input): ?string
     {
         $order = Order::openFor($customer);
         $quoting = $order?->status === OrderStatus::Quoting;
+
+        // A shop's own QR: "Hola, voy a recoger en Papelería Lupita (código de papelería: lupita)".
+        if (($found = $host->pickupInMessage($input)) !== null) {
+            [$chosen, $rest] = $found;
+            $customer->choosePickup($host, $chosen);
+            $input = $rest !== '' ? $rest : 'Hola';
+        }
+
+        // The answer to "¿En qué papelería vas a recoger?". While an order asks it, the order takes it.
+        if (str_starts_with($input, PickupQuestion::PREFIX) && $order?->step !== OrderStep::Pickup) {
+            $chosen = PickupQuestion::chosen($host, $input);
+            if ($chosen === null) {
+                $pickup->ask($host, $customer);
+
+                return null;
+            }
+            $customer->choosePickup($host, $chosen);
+            if ($order !== null) {
+                return 'Listo, recoges en '.$chosen->pickupPlace().'.';
+            }
+            $input = 'Hola';
+        }
+
+        // A new customer of a bot that serves other shops says first where they pick up.
+        if ($order === null && ! self::asksForHours($input) && $customer->needsPickupChoice($host)) {
+            $pickup->ask($host, $customer, "Hola, soy el asistente de {$host->name}. Antes de empezar, ¿en qué papelería vas a recoger tus impresiones?");
+
+            return null;
+        }
+
+        $business = $customer->shopFor($host);
         $activities = self::activities($business, $images);
 
         // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
@@ -225,7 +260,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         if ($order === null && ($input === self::PRINT_BUTTON || self::wantsToPrint($input))) {
-            return self::PRINT_REPLY.self::closedNote($business);
+            return ($business->showsPrices() ? self::PRINT_REPLY : self::PRINT_REPLY_NO_PRICE).self::closedNote($business);
         }
 
         // Paperwork, merchandise or editing go to a person, also in the middle of an order;
@@ -334,10 +369,16 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public static function greeting(Business $business): string
     {
+        if (! $business->showsPrices()) {
+            return "Hola, soy el asistente de {$business->sender()->name}. Mándame tus archivos o tus fotos y te los dejo listos para recoger en {$business->pickupPlace()}.";
+        }
+
         return "Hola, soy el asistente de {$business->name}. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.";
     }
 
     public const PRINT_REPLY = 'Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.';
+
+    public const PRINT_REPLY_NO_PRICE = 'Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te mando cómo quedan.';
 
     /**
      * Words of someone who wants to print: the bot's job, so it asks for the files.

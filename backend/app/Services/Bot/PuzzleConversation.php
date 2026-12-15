@@ -209,8 +209,8 @@ class PuzzleConversation
         }
         $this->remember($customer, ['level' => isset(Crossword::LEVELS[$level]) ? $level : Crossword::EASY, 'step' => 'answers']);
 
-        $price = OrderQuote::money($business->pagePrice(PageClass::Gray));
-        $this->whatsApp->sendButtons($business, $customer, "¿También quieres la hoja de respuestas? Es una hoja más ({$price}).", [
+        $price = $business->showsPrices() ? ' ('.OrderQuote::money($business->pagePrice(PageClass::Gray)).')' : '';
+        $this->whatsApp->sendButtons($business, $customer, "¿También quieres la hoja de respuestas? Es una hoja más{$price}.", [
             'pz:a:1' => 'Sí, con respuestas',
             'pz:a:0' => 'No, solo la hoja',
         ]);
@@ -257,7 +257,7 @@ class PuzzleConversation
             return;
         }
 
-        $this->whatsApp->sendText($business, $customer, 'Listo, te armé '.($kind === self::WORD_SEARCH ? 'la sopa de letras' : 'el crucigrama')." de «{$topic['name']}»".($answers ? ' y su hoja de respuestas' : '').'. Enseguida te mando cómo queda y cuánto cuesta.');
+        $this->whatsApp->sendText($business, $customer, 'Listo, te armé '.($kind === self::WORD_SEARCH ? 'la sopa de letras' : 'el crucigrama')." de «{$topic['name']}»".($answers ? ' y su hoja de respuestas' : '').'. Enseguida te mando '.$business->previewPromise().'.');
     }
 
     /**

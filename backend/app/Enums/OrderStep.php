@@ -15,4 +15,5 @@ enum OrderStep: string
     case Review = 'review';
     case Change = 'change';
     case Paper = 'paper';
+    case Pickup = 'pickup';
 }

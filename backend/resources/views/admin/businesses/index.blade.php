@@ -39,11 +39,18 @@
                                 <td>
                                     <span class="row" style="gap: 10px; flex-wrap: nowrap;">
                                         <span style="width: 28px; height: 28px; border-radius: 8px; background: {{ $item->primary_color }}; flex-shrink: 0;" aria-hidden="true"></span>
-                                        <strong>{{ $item->name }}</strong>
+                                        <span class="stack" style="gap: 0;">
+                                            <strong>{{ $item->name }}</strong>
+                                            <span class="hint">{{ $item->planEnum()->label() }}@if ($item->host) · bot de {{ $item->host->name }}@endif</span>
+                                        </span>
                                     </span>
                                 </td>
                                 <td>
-                                    <a href="{{ $item->url('/subir') }}" target="_blank" rel="noopener">{{ parse_url($item->url(), PHP_URL_HOST) }}</a>
+                                    @if ($item->isSupport())
+                                        <span>Dentro de {{ parse_url($item->url(), PHP_URL_HOST) }}</span>
+                                    @else
+                                        <a href="{{ $item->url('/subir') }}" target="_blank" rel="noopener">{{ parse_url($item->url(), PHP_URL_HOST) }}</a>
+                                    @endif
                                     @if ($item->custom_domain)
                                         <div class="hint">{{ $item->subdomain }}.{{ config('printing.base_domain') }}</div>
                                     @endif
@@ -53,7 +60,10 @@
                                 <td>
                                     <span class="badge {{ $item->is_active ? 'badge-printed' : 'badge-cancelled' }}">{{ $item->is_active ? 'Activo' : 'Inactivo' }}</span>
                                 </td>
-                                <td style="text-align: right;">
+                                <td style="text-align: right; white-space: nowrap;">
+                                    @if ($item->pickupLink() !== null)
+                                        <a href="{{ route('admin.businesses.qr', $item) }}" style="font-weight: 700; text-decoration: none; margin-right: 14px;">Descargar QR</a>
+                                    @endif
                                     <a href="{{ route('admin.businesses.edit', $item) }}" style="font-weight: 700; text-decoration: none;">Editar</a>
                                 </td>
                             </tr>

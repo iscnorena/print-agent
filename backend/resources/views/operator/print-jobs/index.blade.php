@@ -14,6 +14,7 @@
         .ready-info { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; min-width: 0; }
         .ready-total { display: flex; flex-direction: column; gap: 2px; min-width: 80px; }
         .ready-total span:last-child { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .ready-total span.unpriced { font-size: 15px; font-weight: 800; color: var(--warn); }
         .paper-note { align-self: flex-start; font-size: 13px; font-weight: 700; color: var(--warn); background: var(--warn-bg); padding: 2px 10px; border-radius: 999px; }
         .money-input { display: flex; align-items: center; gap: 6px; font-size: 28px; font-weight: 800; }
         .money-input input { width: 160px; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -148,6 +149,7 @@
                     @endif
                 </section>
 
+                @if ($printers->isNotEmpty() || ! $business->isHosted())
                 <section class="card stack" style="gap: 14px;" aria-labelledby="direct-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="direct-title">Imprimir ahora</h2>
@@ -237,7 +239,9 @@
                     @endif
                 </section>
 
-                @if ($agentVersion !== null)
+                @endif
+
+                @if ($agentVersion !== null && ($printers->isNotEmpty() || ! $business->isHosted()))
                     @php
                         $agentOutdated = $printers->contains(fn ($printer) => $printer->agent_version !== $agentVersion);
                     @endphp
@@ -267,7 +271,7 @@
                     </section>
                 @endif
 
-                @if ($business->bot_whatsapp !== null)
+                @if ($business->botNumber() !== null)
                     <form class="card row" style="flex-wrap: nowrap; gap: 14px;" method="POST" action="{{ route('operator.print-jobs.poster') }}">
                         @csrf
                         <span style="width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
@@ -281,6 +285,7 @@
                     </form>
                 @endif
 
+                @unless ($business->isHosted())
                 <section class="card row" style="flex-wrap: nowrap; gap: 14px;">
                     <span style="width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent);"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
@@ -291,6 +296,7 @@
                     </span>
                     <button type="button" class="link-btn" style="color: var(--accent); font-weight: 700;" id="qr-open">Ver</button>
                 </section>
+                @endunless
             </aside>
         </div>
 
@@ -363,7 +369,7 @@
             @csrf
             <div class="dialog-head">
                 <div class="stack" style="gap: 4px; flex-grow: 1; min-width: 0;">
-                    <span class="eyebrow">Cobrar e imprimir · WhatsApp</span>
+                    <span class="eyebrow" id="charge-eyebrow">Cobrar e imprimir · WhatsApp</span>
                     <h2 id="charge-title" style="font-size: 28px; font-variant-numeric: tabular-nums;"></h2>
                     <span id="charge-customer" style="font-size: 15px; color: var(--ink-2);"></span>
                 </div>
@@ -381,12 +387,12 @@
                 <div class="field">
                     <label for="charge-amount">Total a cobrar</label>
                     <div class="money-input">$ <input id="charge-amount" class="input" type="text" name="amount" inputmode="decimal" autocomplete="off" required></div>
-                    <span class="hint">Es lo que cotizó el bot. Cámbialo si cobras otra cantidad; las dos quedan registradas.</span>
+                    <span class="hint" id="charge-hint">Es lo que cotizó el bot. Cámbialo si cobras otra cantidad; las dos quedan registradas.</span>
                 </div>
             </div>
             <div class="dialog-foot">
                 <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
-                <button type="submit" class="btn">@include('partials.printer-icon') Cobrar e imprimir</button>
+                <button type="submit" class="btn"><span id="charge-icon">@include('partials.printer-icon')</span> <span id="charge-submit">Cobrar e imprimir</span></button>
             </div>
         </form>
     </dialog>
@@ -589,7 +595,15 @@
                 paper.hidden = !data.paper;
                 paper.textContent = data.paper ? `Papel ${data.paper}: cobrar aparte` : '';
                 const amount = document.getElementById('charge-amount');
-                amount.value = Number(data.total) % 1 === 0 ? String(Number(data.total)) : data.total;
+                amount.value = data.total === '' ? '' : (Number(data.total) % 1 === 0 ? String(Number(data.total)) : data.total);
+                // Without a printer here it is only charged; with no quote the shop writes its price.
+                const byHand = data.byHand === '1';
+                document.getElementById('charge-eyebrow').textContent = byHand ? 'Cobrar · WhatsApp' : 'Cobrar e imprimir · WhatsApp';
+                document.getElementById('charge-submit').textContent = byHand ? 'Cobrar' : 'Cobrar e imprimir';
+                document.getElementById('charge-icon').hidden = byHand;
+                document.getElementById('charge-hint').textContent = data.total === ''
+                    ? 'Escribe lo que cobras por este pedido; queda registrado.'
+                    : 'Es lo que cotizó el bot. Cámbialo si cobras otra cantidad; las dos quedan registradas.';
                 setPaper(chargeForm, data.oficio);
                 chargeExtra = Number(data.oficioExtra || 0);
                 chargeOnOficio = chargePaperIsOficio();
@@ -663,7 +677,7 @@
                 ready.querySelector('.js-queue[data-id="{{ (int) session('open_job') }}"]')?.click();
             @endif
 
-            document.getElementById('qr-open').addEventListener('click', () => document.getElementById('qr-dialog').showModal());
+            document.getElementById('qr-open')?.addEventListener('click', () => document.getElementById('qr-dialog').showModal());
 
             // Search customer jobs by folio, phone or name; re-applied after every refresh.
             const search = document.getElementById('ready-search');

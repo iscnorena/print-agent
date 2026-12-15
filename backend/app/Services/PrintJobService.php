@@ -41,9 +41,9 @@ class PrintJobService
      *
      * @throws InvalidStatusTransition
      */
-    public function transition(PrintJob $job, PrintJobStatus $to, ?string $errorMessage = null): PrintJob
+    public function transition(PrintJob $job, PrintJobStatus $to, ?string $errorMessage = null, bool $notifyCustomer = true): PrintJob
     {
-        return DB::transaction(function () use ($job, $to, $errorMessage): PrintJob {
+        return DB::transaction(function () use ($job, $to, $errorMessage, $notifyCustomer): PrintJob {
             $locked = PrintJob::query()->lockForUpdate()->findOrFail($job->id);
 
             if (! $locked->status->canTransitionTo($to)) {
@@ -68,7 +68,7 @@ class PrintJobService
             $locked->save();
 
             // The customer hears "it's ready" once the order's last job is printed.
-            if ($to === PrintJobStatus::Printed && $locked->order_id !== null) {
+            if ($to === PrintJobStatus::Printed && $locked->order_id !== null && $notifyCustomer) {
                 NotifyOrderPrinted::dispatch($locked->order_id)->afterCommit();
             }
             if ($to === PrintJobStatus::Failed) {
