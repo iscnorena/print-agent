@@ -24,6 +24,11 @@
         .plan strong { font-size: 15px; }
         .plan span { font-size: 13px; color: var(--ink-2); line-height: 1.4; }
         [data-own-bot][hidden] { display: none; }
+        .pw-rule { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+        .pw-rule::before { content: ""; width: 14px; height: 14px; border-radius: 999px; border: 2px solid currentColor; flex-shrink: 0; box-sizing: border-box; }
+        .pw-rule[data-met="1"] { color: var(--ok); }
+        .pw-rule[data-met="1"]::before { content: "✓"; border: 0; background: var(--ok); color: #FFFFFF; font-size: 10px; line-height: 14px; text-align: center; }
+        .pw-rule[data-missing="1"] { color: var(--error); }
         .hours-grid { display: grid; gap: 6px; margin-top: 10px; }
         .hours-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
         .hours-row .input { padding-block: 8px; min-width: 0; }
@@ -272,7 +277,7 @@
                 @else
                     <p class="muted">Todavía no tiene cuentas.</p>
                 @endif
-                <form method="POST" action="{{ route('admin.businesses.users.store', $editing) }}" class="stack" style="gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft);" data-once>
+                <form id="user-form" method="POST" action="{{ route('admin.businesses.users.store', $editing) }}" class="stack" style="gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft);" data-once>
                     @csrf
                     <div class="row" style="gap: 12px; align-items: flex-start;">
                         <div class="field" style="flex: 1 1 200px;">
@@ -287,7 +292,8 @@
                         </div>
                         <div class="field" style="flex: 1 1 180px;">
                             <label for="user_password">Contraseña</label>
-                            <input id="user_password" class="input" type="password" name="user_password" minlength="8" required autocomplete="new-password">
+                            <input id="user_password" class="input" type="password" name="user_password" minlength="8" required autocomplete="new-password" aria-describedby="user_password_rule">
+                            <span class="pw-rule" id="user_password_rule" data-met="0" aria-live="polite">Mínimo 8 caracteres</span>
                             @error('user_password', 'user') <div class="error">{{ $message }}</div> @enderror
                         </div>
                     </div>
@@ -341,6 +347,45 @@
                     row.querySelectorAll('input[type=time]').forEach((input) => { input.disabled = box.checked; });
                 });
             });
+
+            // The new account's password: what it still needs, as it is typed.
+            const password = document.getElementById('user_password');
+            if (password) {
+                const rule = document.getElementById('user_password_rule');
+                const update = () => {
+                    const length = password.value.length;
+                    const met = length >= 8;
+                    rule.dataset.met = met ? '1' : '0';
+                    if (met) {
+                        rule.dataset.missing = '0';
+                        // The server's earlier complaint no longer applies.
+                        password.parentElement.querySelectorAll('.error').forEach((error) => error.remove());
+                    }
+                    rule.textContent = met || length === 0
+                        ? 'Mínimo 8 caracteres'
+                        : (length === 7 ? 'Falta 1 de 8 caracteres' : `Faltan ${8 - length} de 8 caracteres`);
+                };
+                password.addEventListener('input', update);
+                update();
+
+                // The browser stops the form on a field that is not ready: say which and why, next to it.
+                document.getElementById('user-form').addEventListener('invalid', (event) => {
+                    const field = event.target;
+                    if (field === password) {
+                        rule.dataset.missing = '1';
+                        if (password.value.length === 0) rule.textContent = 'Escribe una contraseña de 8 caracteres o más';
+                        return;
+                    }
+                    let note = field.parentElement.querySelector('.js-invalid');
+                    if (!note) {
+                        note = document.createElement('div');
+                        note.className = 'error js-invalid';
+                        field.parentElement.append(note);
+                        field.addEventListener('input', () => note.remove(), { once: true });
+                    }
+                    note.textContent = field.type === 'email' && field.value ? 'Escribe un correo válido, por ejemplo nombre@gmail.com.' : 'Llena este campo.';
+                }, true);
+            }
 
             // With another shop's bot, its own WhatsApp fields do not apply.
             const host = document.getElementById('host_business_id');
