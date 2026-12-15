@@ -611,7 +611,7 @@ describe('image search', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'aparato digestivo']]);
         expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Imágenes de «aparato digestivo». Escribe los números de las que quieras, por ejemplo: 2 y 5.'])
             ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))
-            ->toBe(['img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:6', 'img:sheet', 'img:more', 'img:new']);
+            ->toBe(['img:all', 'img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:6', 'img:sheet', 'img:more', 'img:new']);
         // The list waits a moment, so it arrives after the picture.
         Sleep::assertSlept(fn ($duration): bool => $duration->totalSeconds === 3.0, 1);
 
@@ -631,7 +631,7 @@ describe('image search', function () {
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
 
         expect(array_column(sentOf('image'), 'image'))->toHaveCount(2)
-            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:2', 'img:sheet', 'img:more', 'img:new']);
+            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:all', 'img:1', 'img:2', 'img:sheet', 'img:more', 'img:new']);
 
         receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
         expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.'])
@@ -649,6 +649,18 @@ describe('image search', function () {
         expect(sentOf('image'))->toHaveCount(2)
             ->and($asked())->toBe($before);
     });
+
+    it('takes every image shown from "Todas" or written', function (array $message) {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
+        receive($this->business, $message);
+
+        expect(Order::with('files')->sole()->files)->toHaveCount(6)
+            ->and(BankImage::has('uses')->count())->toBe(6)
+            ->and(sentTexts())->toBe(['Listo, agregué las 6 imágenes a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
+    })->with([
+        'the list' => [['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:all', 'title' => 'Todas las imágenes']]]],
+        'typed' => [['type' => 'text', 'text' => ['body' => 'Las quiero todas']]],
+    ]);
 
     it('takes several images written as numbers', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
