@@ -184,8 +184,9 @@ describe('the bot', function () {
         $customer = Customer::firstWhere('phone', '7441234567');
         expect($customer->business_id)->toBe($this->host->id)
             ->and($customer->pickup_business_id)->toBe($this->shop->id)
-            ->and(messageText(lastHostedMessage()))->toContain('te los dejo listos para recoger en *Papelería Lupita* (Av. Juárez 12)')
-            ->not->toContain('cuánto cuesta');
+            ->and(messageText(lastHostedMessage()))->toStartWith('Hola, soy tu asistente para imprimir. Mándame tus archivos o tus fotos y te los dejo listos para recoger en *Papelería Lupita* (Av. Juárez 12).')
+            ->not->toContain('cuánto cuesta')
+            ->not->toContain('Gabbana');
         Http::assertSent(fn (Request $request) => str_contains($request->url(), '/100200300/messages'));
     });
 

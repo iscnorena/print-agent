@@ -369,8 +369,11 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public static function greeting(Business $business): string
     {
+        // An "Apoyo" shop's customers never hear the host's name; a "Paquete" shop's hear its own.
         if (! $business->showsPrices()) {
-            return "Hola, soy el asistente de {$business->sender()->name}. Mándame tus archivos o tus fotos y te los dejo listos para recoger en {$business->pickupPlace()}.";
+            $who = $business->isSupport() ? 'tu asistente para imprimir' : "el asistente de {$business->name}";
+
+            return "Hola, soy {$who}. Mándame tus archivos o tus fotos y te los dejo listos para recoger en {$business->pickupPlace()}.";
         }
 
         return "Hola, soy el asistente de {$business->name}. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.";
