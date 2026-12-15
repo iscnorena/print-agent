@@ -33,6 +33,9 @@ class OrderConversation
 
     public const MAX_COPIES = 100;
 
+    /** A pickup shop chosen this long ago or less needs no "¿Lo recoges en…?" again. */
+    public const PICKUP_REMEMBER_HOURS = 24;
+
     public const PAPERS = [
         'opalina' => 'Opalina',
         'fotografico' => 'Papel fotográfico',
@@ -304,7 +307,8 @@ class OrderConversation
         }
 
         return $customer->shopFor($host)->id !== $host->id
-            && ($customer->pickup_chosen_at === null || $customer->pickup_chosen_at->lt($order->created_at));
+            && ($customer->pickup_chosen_at === null
+                || $customer->pickup_chosen_at->lt($order->created_at->copy()->subHours(self::PICKUP_REMEMBER_HOURS)));
     }
 
     /**

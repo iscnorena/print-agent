@@ -252,6 +252,16 @@ describe('an order picked up at the shop', function () {
         Http::assertNotSent(fn (Request $request) => str_contains(json_encode($request->data()), '$'));
     });
 
+    it('does not ask again for a shop chosen the same day, from the QR or an earlier order', function () {
+        $this->customer->update(['pickup_chosen_at' => now()->subHours(23)]);
+        $order = hostedOrder($this->shop, $this->shopLocation, $this->customer);
+
+        SummarizeOrder::dispatchSync($order->id);
+
+        expect($order->fresh()->step)->not->toBe(OrderStep::Pickup)
+            ->and(messageText(lastHostedMessage()))->toBe('¿En blanco y negro o a color?');
+    });
+
     it('asks a customer who picked up there before whether it is the same shop', function () {
         $this->customer->update(['pickup_chosen_at' => now()->subWeek()]);
         $order = hostedOrder($this->shop, $this->shopLocation, $this->customer);
