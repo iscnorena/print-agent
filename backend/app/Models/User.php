@@ -25,11 +25,23 @@ class User extends Authenticatable
     }
 
     /**
-     * Operators work only their own business; the superadmin may work any.
+     * Operators work only their own business; the superadmin may work any. An
+     * "Apoyo" shop's operators work at its host's address, on their own counter.
      */
     public function canOperate(Business $business): bool
     {
-        return $this->isSuperadmin() || $this->business_id === $business->id;
+        return $this->isSuperadmin() || $this->business_id === $business->id || $this->counterAt($business)->isNot($business);
+    }
+
+    /**
+     * The business whose counter this account sees on a host's address: its own
+     * "Apoyo" shop served by that host, or the host itself.
+     */
+    public function counterAt(Business $host): Business
+    {
+        $own = $this->business;
+
+        return $own !== null && $own->is_active && $own->isSupport() && $own->host_business_id === $host->id ? $own : $host;
     }
 
     /**

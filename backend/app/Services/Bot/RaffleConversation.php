@@ -323,7 +323,7 @@ class RaffleConversation
         $this->forget($customer);
 
         $sheets = count($raffle->sheets());
-        $this->whatsApp->sendText($business, $customer, "Listo, te armé la lista de tu rifa «{$raffle->prize}» con {$raffle->numbers} números en ".($sheets === 1 ? '1 hoja' : "{$sheets} hojas").'. Enseguida te mando cómo queda y cuánto cuesta.');
+        $this->whatsApp->sendText($business, $customer, "Listo, te armé la lista de tu rifa «{$raffle->prize}» con {$raffle->numbers} números en ".($sheets === 1 ? '1 hoja' : "{$sheets} hojas").'. Enseguida te mando '.$business->previewPromise().'.');
     }
 
     /**

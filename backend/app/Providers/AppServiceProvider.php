@@ -24,17 +24,17 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // A counter only ever sees its own business's jobs: another business's job is a 404.
-        Route::bind('printJob', function (string $id): PrintJob {
+        // An "Apoyo" shop's operators work at their host's address, on their own counter.
+        $counter = function (): Business {
             abort_unless(app()->bound(Business::class), 404);
+            $business = app(Business::class);
 
-            return PrintJob::query()->forBusiness(app(Business::class))->findOrFail($id);
-        });
+            return auth()->user()?->counterAt($business) ?? $business;
+        };
+
+        Route::bind('printJob', fn (string $id): PrintJob => PrintJob::query()->forBusiness($counter())->findOrFail($id));
 
         // Same for WhatsApp orders.
-        Route::bind('order', function (string $id): Order {
-            abort_unless(app()->bound(Business::class), 404);
-
-            return Order::query()->where('business_id', app(Business::class)->id)->findOrFail($id);
-        });
+        Route::bind('order', fn (string $id): Order => Order::query()->where('business_id', $counter()->id)->findOrFail($id));
     }
 }

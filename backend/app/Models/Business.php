@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BusinessPlan;
 use App\Enums\PageClass;
 use App\Enums\QrSource;
 use App\Support\OpeningHours;
@@ -10,16 +11,22 @@ use Database\Factories\BusinessFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
  * A print shop using the platform. Each one gets its own subdomain
  * (gabbana.example.com), optionally a custom domain, and its own look.
+ *
+ * A shop may be served by another shop's bot (its "host"): customers write to the
+ * host's WhatsApp number and pick up at this shop, which sets the price at its
+ * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -65,6 +72,13 @@ class Business extends Model
     {
         return [
             'name' => ['required', 'string', 'max:60'],
+            'plan' => ['sometimes', Rule::enum(BusinessPlan::class)],
+            'host_business_id' => [
+                'nullable', 'integer', Rule::requiredIf(fn (): bool => request()->input('plan') === BusinessPlan::Support->value),
+                Rule::exists('businesses', 'id')->whereNull('host_business_id')->whereNotNull('whatsapp_phone_number_id'),
+                ...($ignore?->exists ? [Rule::notIn([$ignore->id])] : []),
+            ],
+            'address' => ['nullable', 'string', 'max:160'],
             'subdomain' => [
                 'required', 'string', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/',
                 Rule::notIn(self::RESERVED_SUBDOMAINS),
@@ -106,15 +120,130 @@ class Business extends Model
      */
     public function botChatLink(): ?string
     {
-        return filled($this->bot_whatsapp) ? 'https://wa.me/52'.$this->bot_whatsapp : null;
+        return filled($this->botNumber()) ? 'https://wa.me/52'.$this->botNumber() : null;
+    }
+
+    /**
+     * The 10 digits customers write to: the host's bot for a shop it serves.
+     */
+    public function botNumber(): ?string
+    {
+        return $this->sender()->bot_whatsapp;
     }
 
     /**
      * Link for a printed QR: counts the scan, then opens the bot's chat. Null when its number is not set.
+     * A shop served by another's bot gets its pickup link: the chat opens already choosing it.
      */
     public function qrLink(QrSource $source): ?string
     {
+        if ($this->isHosted()) {
+            return $this->pickupLink();
+        }
+
         return filled($this->bot_whatsapp) ? $this->url('/q/'.$source->code()) : null;
+    }
+
+    /**
+     * Link for the shop's own QR: opens the host bot's chat saying the customer picks up here.
+     */
+    public function pickupLink(): ?string
+    {
+        return $this->isHosted() && filled($this->botNumber()) ? $this->url('/s/'.$this->subdomain) : null;
+    }
+
+    /**
+     * The chat's first message from the pickup link. The bot reads the code in it.
+     */
+    public function pickupMessage(): string
+    {
+        return "Hola, voy a recoger en {$this->name} (código de papelería: {$this->subdomain})";
+    }
+
+    /**
+     * The shop a customer's message names with its code, among those this bot serves.
+     *
+     * @return array{self, string}|null the shop and the rest of the message
+     */
+    public function pickupInMessage(string $text): ?array
+    {
+        $pattern = '/(hola[\s,.!]*)?(voy a recoger en .*?)?\(?\s*c(o|ó)digo de papeler(i|í)a:?\s*([a-z0-9-]+)\s*\)?[\s,.!]*/iu';
+        if (preg_match($pattern, $text, $match) !== 1) {
+            return null;
+        }
+
+        $shop = $this->hostedShops()->where('is_active', true)->where('subdomain', strtolower($match[5]))->first();
+
+        return $shop === null ? null : [$shop, trim((string) preg_replace($pattern, '', $text, 1))];
+    }
+
+    public function planEnum(): BusinessPlan
+    {
+        return $this->plan ?? BusinessPlan::Package;
+    }
+
+    /**
+     * Served by another shop's bot: customers write to its number and get no price.
+     */
+    public function isHosted(): bool
+    {
+        return $this->host_business_id !== null;
+    }
+
+    /**
+     * "Apoyo": lives inside its host's address and stays anonymous on what the bot makes.
+     */
+    public function isSupport(): bool
+    {
+        return $this->isHosted() && $this->planEnum() === BusinessPlan::Support;
+    }
+
+    /**
+     * Whether the bot tells this shop's customers a price. The shops it serves set theirs at the counter.
+     */
+    public function showsPrices(): bool
+    {
+        return ! $this->isHosted();
+    }
+
+    /**
+     * The shop whose WhatsApp number talks to this shop's customers.
+     */
+    public function sender(): self
+    {
+        return $this->isHosted() && $this->host !== null ? $this->host : $this;
+    }
+
+    /**
+     * Where customers of this bot can pick up: the shop itself first, then the
+     * active shops it serves. WhatsApp lists hold 10.
+     *
+     * @return Collection<int, self>
+     */
+    public function pickupChoices(): Collection
+    {
+        return collect([$this])->concat($this->hostedShops()->where('is_active', true)->orderBy('name')->limit(9)->get());
+    }
+
+    /**
+     * What the bot promises after making a sheet: the shops it serves give no price in the chat.
+     */
+    public function previewPromise(): string
+    {
+        return $this->showsPrices() ? 'cómo queda y cuánto cuesta' : 'cómo queda';
+    }
+
+    public function servesOtherShops(): bool
+    {
+        return $this->hostedShops()->where('is_active', true)->exists();
+    }
+
+    /**
+     * "Papelería Lupita, Av. Juárez 12": for the customer's pickup message.
+     */
+    public function pickupPlace(): string
+    {
+        return filled($this->address) ? "*{$this->name}* ({$this->address})" : "*{$this->name}*";
     }
 
     /**
@@ -130,6 +259,10 @@ class Business extends Model
      */
     public function watermarkText(): string
     {
+        if ($this->isSupport()) {
+            return 'Papelería';
+        }
+
         return filled($this->watermark_text) ? $this->watermark_text : $this->name;
     }
 
@@ -261,7 +394,9 @@ class Business extends Model
         $host = strtolower($host);
         $baseDomain = strtolower(config('printing.base_domain'));
 
-        $query = self::query()->where('is_active', true);
+        // "Apoyo" shops live inside their host's address.
+        $query = self::query()->where('is_active', true)
+            ->where(fn ($query) => $query->whereNull('host_business_id')->orWhere('plan', '!=', BusinessPlan::Support->value));
 
         if (str_ends_with($host, '.'.$baseDomain)) {
             $subdomain = substr($host, 0, -strlen('.'.$baseDomain));
@@ -290,6 +425,10 @@ class Business extends Model
      */
     public function url(string $path = '/'): string
     {
+        if ($this->isSupport() && $this->host !== null) {
+            return $this->host->url($path);
+        }
+
         $appUrl = parse_url(config('app.url'));
         $host = $this->custom_domain ?? $this->subdomain.'.'.config('printing.base_domain');
 
@@ -373,6 +512,22 @@ class Business extends Model
     }
 
     /**
+     * @return BelongsTo<Business, $this>
+     */
+    public function host(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'host_business_id');
+    }
+
+    /**
+     * @return HasMany<Business, $this>
+     */
+    public function hostedShops(): HasMany
+    {
+        return $this->hasMany(self::class, 'host_business_id');
+    }
+
+    /**
      * @return HasMany<Customer, $this>
      */
     public function customers(): HasMany
@@ -396,6 +551,7 @@ class Business extends Model
     protected function casts(): array
     {
         return [
+            'plan' => BusinessPlan::class,
             'is_active' => 'boolean',
             'price_bw' => 'decimal:2',
             'price_color_half' => 'decimal:2',

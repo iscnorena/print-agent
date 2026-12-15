@@ -16,6 +16,7 @@
             <tbody>
                 @foreach ($recentOrders as $order)
                     @php($status = $order->counterStatus())
+                    @php($byHand = $order->location->defaultPrinter() === null)
                     <tr>
                         <td class="num">#{{ $order->folio }}</td>
                         <td>
@@ -28,7 +29,7 @@
                         </td>
                         <td class="num">
                             {{ \App\Services\Orders\OrderQuote::money($order->amountToCharge()) }}
-                            @if ($order->charged_total !== null) <div class="hint">cotizado {{ \App\Services\Orders\OrderQuote::money((float) $order->total) }}</div> @endif
+                            @if ($order->charged_total !== null && $order->business->showsPrices()) <div class="hint">cotizado {{ \App\Services\Orders\OrderQuote::money((float) $order->total) }}</div> @endif
                         </td>
                         <td>
                             <span class="badge badge-{{ $status->value }}">{{ $status->label() }}</span>
@@ -39,11 +40,14 @@
                         <td class="muted" style="white-space: nowrap; font-variant-numeric: tabular-nums;">{{ $order->confirmed_at?->timezone(config('printing.display_timezone'))->format('d/m H:i') }}</td>
                         <td style="white-space: nowrap;">
                             @if ($order->files_deleted_at === null)
+                                @if ($byHand)
+                                    <a class="link-btn" style="color: var(--accent); font-weight: 700;" href="{{ route('operator.orders.open', $order) }}" target="_blank" rel="noopener">Abrir para imprimir</a>
+                                @endif
                                 <a class="link-btn" href="{{ route('operator.orders.download', $order) }}">Descargar</a>
                             @else
                                 <span class="hint">Archivos borrados</span>
                             @endif
-                            @if ($order->canBeReprinted())
+                            @if (! $byHand && $order->canBeReprinted())
                                 <button type="button" class="link-btn js-reprint" style="color: var(--accent); font-weight: 700;"
                                     data-url="{{ route('operator.orders.reprint', $order) }}"
                                     data-folio="{{ $order->folio }}"

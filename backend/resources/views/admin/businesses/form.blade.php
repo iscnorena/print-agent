@@ -16,6 +16,14 @@
         .swatch input:focus-visible + span { outline: 3px solid var(--accent-line); outline-offset: 3px; }
         .preview { background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 14px; }
         .preview-screen { background: #FFFFFF; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+        .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+        .plan { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+        .plan input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+        .plan:has(input:checked) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+        .plan:has(input:focus-visible) { outline: 3px solid var(--accent-line); outline-offset: 2px; }
+        .plan strong { font-size: 15px; }
+        .plan span { font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+        [data-own-bot][hidden] { display: none; }
         .hours-grid { display: grid; gap: 6px; margin-top: 10px; }
         .hours-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
         .hours-row .input { padding-block: 8px; min-width: 0; }
@@ -49,6 +57,10 @@
             <span class="badge">Solo superadmin</span>
         </div>
 
+        @if (session('status'))
+            <div class="alert alert-ok" role="status">{{ session('status') }}</div>
+        @endif
+
         <form method="POST" action="{{ $editing->exists ? route('admin.businesses.update', $editing) : route('admin.businesses.store') }}" class="split" data-once>
             @csrf
             @if ($editing->exists) @method('PUT') @endif
@@ -63,6 +75,46 @@
                     <label for="name">Nombre del negocio</label>
                     <input id="name" class="input" type="text" name="name" value="{{ old('name', $editing->name) }}" maxlength="60" required>
                     @error('name') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
+                @php
+                    $plan = old('plan', $editing->planEnum()->value);
+                    $hostId = (string) old('host_business_id', $editing->host_business_id);
+                @endphp
+                <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 10px;">Plan</legend>
+                    <div class="plans">
+                        <label class="plan">
+                            <input type="radio" name="plan" value="package" @checked($plan === 'package')>
+                            <strong>Paquete</strong>
+                            <span>Su propia dirección web, y su nombre y su QR en todo lo que hace el bot.</span>
+                        </label>
+                        <label class="plan">
+                            <input type="radio" name="plan" value="support" @checked($plan === 'support')>
+                            <strong>Apoyo</strong>
+                            <span>Vive dentro de la papelería que lo atiende. En lo que hace el bot solo dice «Papelería».</span>
+                        </label>
+                    </div>
+                    @error('plan') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
+                <div class="field" style="max-width: 520px;">
+                    <label for="host_business_id">¿Qué bot atiende a sus clientes?</label>
+                    <select id="host_business_id" class="input" name="host_business_id">
+                        <option value="" @selected($hostId === '')>Su propio número de WhatsApp</option>
+                        @foreach ($hosts as $host)
+                            <option value="{{ $host->id }}" @selected($hostId === (string) $host->id)>El de {{ $host->name }}</option>
+                        @endforeach
+                    </select>
+                    <span class="hint">Con el bot de otra papelería, sus clientes le escriben a ese número, el bot no les dice precio y el pedido llega a su mostrador para que le ponga precio. En Apoyo es obligatorio.</span>
+                    @error('host_business_id') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="field" style="max-width: 520px;">
+                    <label for="address">Dirección del local <span class="hint">(opcional)</span></label>
+                    <input id="address" class="input" type="text" name="address" value="{{ old('address', $editing->address) }}" maxlength="160" autocomplete="off" placeholder="Av. Juárez 12, Centro">
+                    <span class="hint">El bot se la dice al cliente para que pase a recoger.</span>
+                    @error('address') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
                 <fieldset class="field" style="border: 0; padding: 0; margin: 0;">
@@ -97,7 +149,7 @@
                         <input id="subdomain" class="input" type="text" name="subdomain" value="{{ old('subdomain', $editing->subdomain) }}" maxlength="63" required autocapitalize="off" spellcheck="false" placeholder="gabbana">
                         <span class="addon">.{{ config('printing.base_domain') }}</span>
                     </div>
-                    <span class="hint">Solo minúsculas, números y guiones.</span>
+                    <span class="hint">Solo minúsculas, números y guiones. En Apoyo es su código: va en su QR y será su dirección si contrata un paquete.</span>
                     @error('subdomain') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
@@ -108,14 +160,14 @@
                     @error('custom_domain') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
-                <div class="field" style="max-width: 520px;">
+                <div class="field" style="max-width: 520px;" data-own-bot @if ($hostId !== '') hidden @endif>
                     <label for="whatsapp_phone_number_id">WhatsApp: identificador del número <span class="hint">(opcional)</span></label>
                     <input id="whatsapp_phone_number_id" class="input" type="text" name="whatsapp_phone_number_id" value="{{ old('whatsapp_phone_number_id', $editing->whatsapp_phone_number_id) }}" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="123456789012345">
                     <span class="hint">En Meta → WhatsApp → Configuración de la API, el "Identificador del número de teléfono" del número de este negocio. Sin él, el bot no le contesta.</span>
                     @error('whatsapp_phone_number_id') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
-                <div class="field" style="max-width: 520px;">
+                <div class="field" style="max-width: 520px;" data-own-bot @if ($hostId !== '') hidden @endif>
                     <label for="bot_whatsapp">WhatsApp del bot <span class="hint">(opcional)</span></label>
                     <input id="bot_whatsapp" class="input" type="tel" name="bot_whatsapp" value="{{ old('bot_whatsapp', $editing->bot_whatsapp) }}" inputmode="tel" autocomplete="off" placeholder="741 137 0495">
                     <span class="hint">Sale con un código QR al pie de lo que hace el bot (sopas de letras, crucigramas, monografías y hojas de imágenes buscadas), nunca en los archivos del cliente. Si lo dejas vacío, solo sale el nombre del negocio.</span>
@@ -204,6 +256,45 @@
                 </div>
             </aside>
         </form>
+
+        @if ($editing->exists)
+            <section class="card stack" style="padding: 24px; gap: 16px; max-width: 760px;" aria-labelledby="users-title">
+                <div class="stack" style="gap: 2px;">
+                    <h2 id="users-title" style="font-size: 18px;">Cuentas del mostrador</h2>
+                    <p class="hint" style="font-size: 14px;">Entran en <a href="{{ $editing->url('/print') }}" target="_blank" rel="noopener">{{ $editing->url('/print') }}</a> con su correo y su contraseña.</p>
+                </div>
+                @if ($users->isNotEmpty())
+                    <ul class="stack" style="gap: 6px; list-style: none; padding: 0; margin: 0;">
+                        @foreach ($users as $user)
+                            <li><strong>{{ $user->name }}</strong> <span class="muted">· {{ $user->email }}</span></li>
+                        @endforeach
+                    </ul>
+                @else
+                    <p class="muted">Todavía no tiene cuentas.</p>
+                @endif
+                <form method="POST" action="{{ route('admin.businesses.users.store', $editing) }}" class="stack" style="gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft);" data-once>
+                    @csrf
+                    <div class="row" style="gap: 12px; align-items: flex-start;">
+                        <div class="field" style="flex: 1 1 200px;">
+                            <label for="user_name">Nombre</label>
+                            <input id="user_name" class="input" type="text" name="user_name" value="{{ old('user_name') }}" maxlength="60" required autocomplete="off">
+                            @error('user_name', 'user') <div class="error">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="field" style="flex: 1 1 220px;">
+                            <label for="user_email">Correo</label>
+                            <input id="user_email" class="input" type="email" name="user_email" value="{{ old('user_email') }}" required autocomplete="off" autocapitalize="off" spellcheck="false">
+                            @error('user_email', 'user') <div class="error">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="field" style="flex: 1 1 180px;">
+                            <label for="user_password">Contraseña</label>
+                            <input id="user_password" class="input" type="password" name="user_password" minlength="8" required autocomplete="new-password">
+                            @error('user_password', 'user') <div class="error">{{ $message }}</div> @enderror
+                        </div>
+                    </div>
+                    <div><button type="submit" class="btn btn-dark">Crear cuenta</button></div>
+                </form>
+            </section>
+        @endif
     </main>
 @endsection
 
@@ -249,6 +340,12 @@
                     row.dataset.closed = box.checked ? '1' : '0';
                     row.querySelectorAll('input[type=time]').forEach((input) => { input.disabled = box.checked; });
                 });
+            });
+
+            // With another shop's bot, its own WhatsApp fields do not apply.
+            const host = document.getElementById('host_business_id');
+            host.addEventListener('change', () => {
+                document.querySelectorAll('[data-own-bot]').forEach((field) => { field.hidden = host.value !== ''; });
             });
 
             const name = document.getElementById('name');

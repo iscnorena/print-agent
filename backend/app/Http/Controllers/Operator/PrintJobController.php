@@ -86,7 +86,7 @@ class PrintJobController extends Controller
             ->where('business_id', $business->id)
             ->where('status', OrderStatus::Confirmed)
             ->whereHas('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
-            ->with(['customer', 'files', 'printJobs'])
+            ->with(['customer', 'files', 'printJobs', 'business', 'location'])
             ->orderBy('confirmed_at')
             ->get();
         $readyJobs = $this->readyJobs($business);
@@ -99,7 +99,7 @@ class PrintJobController extends Controller
                 ->where('business_id', $business->id)
                 ->where('status', OrderStatus::Confirmed)
                 ->whereDoesntHave('printJobs', fn ($query) => $query->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id'))
-                ->with(['customer', 'files', 'printJobs'])
+                ->with(['customer', 'files', 'printJobs', 'business', 'location'])
                 ->latest('confirmed_at')
                 ->limit(10)
                 ->get(),
@@ -267,7 +267,7 @@ class PrintJobController extends Controller
      */
     public function poster(Business $business, CounterPoster $poster, PdfWorkspace $workspace): RedirectResponse
     {
-        abort_if($business->bot_whatsapp === null, 404);
+        abort_if($business->botNumber() === null, 404);
 
         return redirect()->route('operator.pdf-tools.show', $workspace->put($business, $poster->render($business), 'Cartel de WhatsApp.pdf'));
     }

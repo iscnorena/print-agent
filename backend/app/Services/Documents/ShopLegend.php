@@ -29,7 +29,12 @@ final readonly class ShopLegend
      */
     public static function for(Business $business, QrSource $source): self
     {
-        return new self($business->name, $business->bot_whatsapp, $business->qrLink($source));
+        // "Apoyo" shops stay anonymous: only the word, no QR or number.
+        if ($business->isSupport()) {
+            return new self('Papelería');
+        }
+
+        return new self($business->name, $business->botNumber(), $business->qrLink($source));
     }
 
     /**
@@ -50,7 +55,7 @@ final readonly class ShopLegend
 
         $pdf->SetTextColor(60, 60, 60);
         $pdf->SetFont('Helvetica', 'B', 9.5);
-        $pdf->Text($x, $top + 4.2, self::text("Hecho en {$this->shop}"));
+        $pdf->Text($x, $top + 4.2, self::text($this->link === null && $this->phone === null && $this->shop === 'Papelería' ? 'Papelería' : "Hecho en {$this->shop}"));
         if ($this->phone !== null && $this->link !== null) {
             $pdf->SetFont('Helvetica', '', 9);
             $pdf->Text($x, $top + 8.6, self::text('Pide la tuya por WhatsApp: '.implode(' ', [substr($this->phone, 0, 3), substr($this->phone, 3, 3), substr($this->phone, 6)])));

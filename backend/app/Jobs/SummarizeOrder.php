@@ -41,7 +41,8 @@ class SummarizeOrder implements ShouldQueue
         }
 
         // Same lock as incoming messages, so an answer and this start never cross.
-        Cache::lock("whatsapp-customer:{$order->business_id}:{$order->customer->wa_id}", 150)
+        // The customer belongs to the shop whose bot talks to them, also when the order is another shop's.
+        Cache::lock("whatsapp-customer:{$order->customer->business_id}:{$order->customer->wa_id}", 150)
             ->block(30, fn () => $conversation->start($order));
     }
 }

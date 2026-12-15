@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Services\Orders\OrderCounter;
 use App\Services\Orders\OrderQuote;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Response;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -21,6 +22,19 @@ class OrderController extends Controller
 {
     public function charge(ChargeOrderRequest $request, Order $order, OrderCounter $counter): RedirectResponse
     {
+        // Without a printer on the platform the shop prints it by hand.
+        if ($order->location->defaultPrinter() === null) {
+            try {
+                $counter->chargeByHand($order, $request->amount());
+            } catch (RuntimeException) {
+                return redirect()->route('operator.print-jobs.index')
+                    ->withErrors(['order' => "El folio #{$order->folio} ya no está esperando."], 'queue');
+            }
+
+            return redirect()->route('operator.print-jobs.index')
+                ->with('status', "Folio #{$order->folio} cobrado (".OrderQuote::money($request->amount()).'). Si aún no lo imprimes, está en Últimos trabajos: Abrir para imprimir.');
+        }
+
         try {
             $counter->chargeAndPrint($order, $request->amount(), $request->paper());
         } catch (RuntimeException) {
@@ -46,6 +60,25 @@ class OrderController extends Controller
 
         return redirect()->route('operator.print-jobs.index')
             ->with('status', "Folio #{$order->folio} enviado otra vez a imprimir".($request->pages() !== null ? ', solo las páginas elegidas' : '')." ({$count} ".($count === 1 ? 'trabajo' : 'trabajos').'), sin cobrar.');
+    }
+
+    /**
+     * The order's PDFs in one file, opened in the browser to print with any printer.
+     */
+    public function open(Order $order, OrderCounter $counter): Response|RedirectResponse
+    {
+        try {
+            $pdf = $counter->printable($order->load('printJobs'));
+        } catch (RuntimeException) {
+            return redirect()->route('operator.print-jobs.index')
+                ->withErrors(['order' => "Los archivos del folio #{$order->folio} ya se borraron."], 'queue');
+        }
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="pedido-'.$order->folio.'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function download(Order $order, OrderCounter $counter): BinaryFileResponse|RedirectResponse

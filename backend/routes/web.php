@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\BankImageController;
 use App\Http\Controllers\Admin\BankSearchController;
 use App\Http\Controllers\Admin\BankTopicController;
 use App\Http\Controllers\Admin\BusinessController;
+use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\ImageSearchController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Operator\PdfToolController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\ReportController;
 use App\Http\Controllers\Operator\WasteController;
+use App\Http\Controllers\PickupLinkController;
 use App\Http\Controllers\QrController;
 use App\Models\Business;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +39,8 @@ Route::post('logout', [LoginController::class, 'destroy'])->middleware('auth')->
 Route::middleware('business')->group(function (): void {
     // Printed QR codes: short, because it goes inside the code. Never change it, it is on paper.
     Route::get('q/{code}', QrController::class)->where('code', '[a-z]')->middleware('throttle:120,1')->name('qr');
+    // A shop's own QR when another shop's bot serves it. Also on paper: never change it.
+    Route::get('s/{shop}', PickupLinkController::class)->where('shop', '[a-z0-9-]+')->middleware('throttle:120,1')->name('pickup');
 
     Route::get('subir', [UploadController::class, 'create'])->name('customer.uploads.create');
     Route::post('subir', [UploadController::class, 'store'])->middleware('throttle:10,1')->name('customer.uploads.store');
@@ -81,6 +85,7 @@ Route::middleware('business')->group(function (): void {
         Route::post('charge', [OrderController::class, 'charge'])->name('charge');
         Route::post('reprint', [OrderController::class, 'reprint'])->name('reprint');
         Route::get('download', [OrderController::class, 'download'])->name('download');
+        Route::get('open', [OrderController::class, 'open'])->name('open');
     });
 });
 
@@ -90,6 +95,8 @@ Route::middleware('business')->group(function (): void {
 Route::middleware(['central', 'auth', 'superadmin'])->prefix('admin')->name('admin.')->group(function (): void {
     Route::get('/', fn () => redirect()->route('admin.businesses.index'));
     Route::resource('businesses', BusinessController::class)->except(['show', 'destroy']);
+    Route::get('businesses/{business}/qr.svg', [BusinessController::class, 'qr'])->name('businesses.qr');
+    Route::post('businesses/{business}/users', [BusinessUserController::class, 'store'])->name('businesses.users.store');
 
     Route::prefix('bank')->name('bank.')->group(function (): void {
         Route::get('/', [BankController::class, 'index'])->name('index');

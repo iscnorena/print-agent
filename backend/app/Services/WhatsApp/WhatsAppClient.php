@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * WhatsApp Cloud API calls. Messages go out from the business's own number;
- * the token is the platform's (one Meta system user for every number).
+ * WhatsApp Cloud API calls. Messages go out from the business's own number, or
+ * from its host's for a shop served by another shop's bot; the token is the
+ * platform's (one Meta system user for every number).
  */
 class WhatsAppClient
 {
@@ -98,7 +99,7 @@ class WhatsAppClient
     public function withinServiceWindow(Business $business, Customer $customer): bool
     {
         return WhatsAppMessage::query()
-            ->where('business_id', $business->id)
+            ->where('business_id', $business->sender()->id)
             ->where('customer_id', $customer->id)
             ->where('direction', 'in')
             ->where('created_at', '>=', now()->subHours(24)->addMinutes(5))
@@ -164,6 +165,7 @@ class WhatsAppClient
      */
     private function send(Business $business, Customer $customer, string $type, array $content, ?string $logBody): ?string
     {
+        $business = $business->sender();
         $response = $this->numberRequest($business)->post('messages', [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
@@ -206,7 +208,7 @@ class WhatsAppClient
     private function numberRequest(Business $business): PendingRequest
     {
         return $this->request()
-            ->baseUrl($this->graphUrl($business->whatsapp_phone_number_id))
+            ->baseUrl($this->graphUrl((string) $business->sender()->whatsapp_phone_number_id))
             ->retry(2, 500, throw: false);
     }
 

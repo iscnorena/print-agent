@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['business_id', 'wa_id', 'phone', 'profile_name'])]
+#[Fillable(['business_id', 'wa_id', 'phone', 'profile_name', 'pickup_business_id', 'pickup_chosen_at'])]
 class Customer extends Model
 {
     /** @use HasFactory<CustomerFactory> */
@@ -43,6 +43,58 @@ class Customer extends Model
         }
 
         return substr($this->phone, 0, 3).' '.substr($this->phone, 3, 3).' '.substr($this->phone, 6);
+    }
+
+    /**
+     * The shop where the customer picks up: one the bot's shop serves, or the bot's shop itself.
+     */
+    public function shopFor(Business $host): Business
+    {
+        if ($this->pickup_business_id === null) {
+            return $host;
+        }
+
+        $shop = $this->pickupShop;
+
+        return $shop !== null && $shop->is_active && $shop->host_business_id === $host->id ? $shop : $host;
+    }
+
+    /**
+     * A new customer of a bot that serves other shops: they say first where they pick up.
+     * Who already ordered keeps the bot's own shop, as always.
+     */
+    public function needsPickupChoice(Business $host): bool
+    {
+        return $this->pickup_chosen_at === null
+            && $host->servesOtherShops()
+            && ! Order::query()->where('customer_id', $this->id)->whereNotNull('confirmed_at')->exists();
+    }
+
+    public function choosePickup(Business $host, Business $shop): void
+    {
+        $this->update([
+            'pickup_business_id' => $shop->id === $host->id ? null : $shop->id,
+            'pickup_chosen_at' => now(),
+        ]);
+        $this->unsetRelation('pickupShop');
+    }
+
+    /**
+     * @return BelongsTo<Business, $this>
+     */
+    public function pickupShop(): BelongsTo
+    {
+        return $this->belongsTo(Business::class, 'pickup_business_id');
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return ['pickup_chosen_at' => 'datetime'];
     }
 
     /**

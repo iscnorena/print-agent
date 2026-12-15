@@ -77,6 +77,6 @@ class TopicConversation
             return;
         }
 
-        $this->whatsApp->sendText($business, $customer, "Te armé una hoja de «{$article->title}» con texto de Wikipedia".($image !== null ? ' y su imagen' : '').'. Enseguida te mando cómo queda y cuánto cuesta.');
+        $this->whatsApp->sendText($business, $customer, "Te armé una hoja de «{$article->title}» con texto de Wikipedia".($image !== null ? ' y su imagen' : '').'. Enseguida te mando '.$business->previewPromise().'.');
     }
 }

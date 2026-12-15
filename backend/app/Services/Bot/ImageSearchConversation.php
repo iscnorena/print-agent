@@ -130,7 +130,7 @@ class ImageSearchConversation
         try {
             $choices = $this->bank->search($business, $query, 'all', $shown);
         } catch (PixabayUnavailable) {
-            $this->whatsApp->sendText($business, $customer, 'Ahorita no pude buscar imágenes. Intenta en un rato, o mándame tu imagen y te digo cuánto cuesta.');
+            $this->whatsApp->sendText($business, $customer, 'Ahorita no pude buscar imágenes. Intenta en un rato, o mándame tu imagen'.($business->showsPrices() ? ' y te digo cuánto cuesta.' : ' para imprimirla.'));
 
             return;
         }
@@ -226,7 +226,7 @@ class ImageSearchConversation
         $which = count($added) === 1
             ? "la imagen {$added[0]}"
             : 'las imágenes '.implode(', ', array_slice($added, 0, -1)).' y '.end($added);
-        $this->whatsApp->sendText($business, $customer, "Listo, agregué {$which} a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.");
+        $this->whatsApp->sendText($business, $customer, "Listo, agregué {$which} a tu pedido. Si quieres más, escribe sus números; si no, enseguida ".($business->showsPrices() ? 'te digo cuánto cuesta.' : 'te mando cómo queda.'));
     }
 
     /**

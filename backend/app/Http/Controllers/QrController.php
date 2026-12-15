@@ -32,7 +32,7 @@ class QrController extends Controller
     /**
      * Apps that open a link only to show its preview, and search engines.
      */
-    private static function isRobot(string $userAgent): bool
+    public static function isRobot(string $userAgent): bool
     {
         return $userAgent === '' || preg_match('/bot|crawl|spider|preview|facebookexternalhit|^WhatsApp|curl|python/i', $userAgent) === 1;
     }

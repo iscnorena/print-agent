@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\OrderFile;
 use App\Models\PrintJob;
 use App\Models\User;
+use App\Services\Documents\PdfEditor;
 use App\Services\PrintJobService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ class OrderCounter
             }
 
             $locked->update([
-                'charged_total' => round($charged, 2) === round((float) $locked->total, 2) ? null : round($charged, 2),
+                'charged_total' => round($charged, 2) === round((float) $locked->total, 2) && $locked->business->showsPrices() ? null : round($charged, 2),
                 'paid_at' => now(),
             ]);
 
@@ -54,6 +55,57 @@ class OrderCounter
                 $this->jobs->queue($job);
             });
         });
+    }
+
+    /**
+     * A counter without a printer on the platform: the customer paid and the shop
+     * prints the order by hand from "Abrir para imprimir". The customer is there,
+     * so nobody is told by WhatsApp.
+     */
+    public function chargeByHand(Order $order, float $charged): void
+    {
+        DB::transaction(function () use ($order, $charged): void {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $waiting = $locked->printJobs()->where('status', PrintJobStatus::Ready)->whereNull('reprint_of_id')->get();
+
+            if ($locked->status !== OrderStatus::Confirmed || $waiting->isEmpty()) {
+                throw new RuntimeException("Order {$order->folio} is not waiting to be printed.");
+            }
+
+            $locked->update([
+                'charged_total' => round($charged, 2) === round((float) $locked->total, 2) && $locked->business->showsPrices() ? null : round($charged, 2),
+                'paid_at' => now(),
+            ]);
+
+            $waiting->each(function (PrintJob $job): void {
+                $job->paid_at = now();
+                $job->save();
+                $this->jobs->transition($job, PrintJobStatus::Printed, notifyCustomer: false);
+            });
+        });
+    }
+
+    /**
+     * Every PDF the order prints, in one file to open in the browser and print.
+     *
+     * @throws RuntimeException when its files were already deleted
+     */
+    public function printable(Order $order): string
+    {
+        $disk = Storage::disk(config('printing.disk'));
+        $paths = $order->printJobs
+            ->whereNull('reprint_of_id')
+            ->sortBy('id')
+            ->filter(fn (PrintJob $job): bool => $job->pdf_path !== null && $disk->exists($job->pdf_path))
+            ->map(fn (PrintJob $job): string => $disk->path($job->pdf_path))
+            ->values()
+            ->all();
+
+        if ($order->files_deleted_at !== null || $paths === []) {
+            throw new RuntimeException("The files of order {$order->folio} were already deleted.");
+        }
+
+        return count($paths) === 1 ? (string) file_get_contents($paths[0]) : app(PdfEditor::class)->merge($paths);
     }
 
     /**
