@@ -322,6 +322,14 @@ describe('the shop\'s counter', function () {
             ->assertSee('data-by-hand="1"', false)
             ->assertDontSee('#G-1111');
 
+        // Without a printer it still links its Telegram for the new-order notices.
+        config(['services.telegram.token' => 'tg-token', 'services.telegram.username' => 'avisos_bot']);
+        $this->actingAs($this->operator)
+            ->get(route('operator.print-jobs.index'))
+            ->assertSee('Conectar mi Telegram')
+            ->assertSee('cuando llega un pedido nuevo por WhatsApp')
+            ->assertDontSee('Imprimir ahora');
+
         $this->actingAs($this->operator)->get(route('operator.orders.download', $hostOrder))->assertNotFound();
     });
 

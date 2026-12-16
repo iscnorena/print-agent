@@ -215,11 +215,12 @@
                         </form>
                     @endif
                 </section>
+                @endif
 
                 <section class="card stack" style="gap: 10px;" aria-labelledby="phone-alerts-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="phone-alerts-title" style="font-size: 15px;">Avisos en tu celular</h2>
-                        <p class="hint">Por Telegram, si una impresora deja de funcionar y cuando vuelve en el horario de la papelería.</p>
+                        <p class="hint">{{ $business->isHosted() ? 'Por Telegram, cuando llega un pedido nuevo por WhatsApp.' : 'Por Telegram, si una impresora deja de funcionar y cuando vuelve en el horario de la papelería.' }}</p>
                     </div>
                     @if ($telegramLink === null)
                         <p class="hint">Falta configurar el bot de Telegram en el servidor.</p>
@@ -238,8 +239,6 @@
                         @endif
                     @endif
                 </section>
-
-                @endif
 
                 @if ($agentVersion !== null && ($printers->isNotEmpty() || ! $business->isHosted()))
                     @php
