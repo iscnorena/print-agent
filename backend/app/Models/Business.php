@@ -528,6 +528,33 @@ class Business extends Model
     }
 
     /**
+     * @return HasMany<Cashier, $this>
+     */
+    public function cashiers(): HasMany
+    {
+        return $this->hasMany(Cashier::class)->orderBy('name');
+    }
+
+    /**
+     * @return HasMany<CashShift, $this>
+     */
+    public function cashShifts(): HasMany
+    {
+        return $this->hasMany(CashShift::class);
+    }
+
+    /**
+     * Whether the shop's closing time for today has passed (in its time zone).
+     */
+    public function pastClosingTime(?CarbonInterface $at = null): bool
+    {
+        $local = self::local($at ?? now());
+        $hours = $this->openingHours()->on($local);
+
+        return $hours === null || $this->isClosedToday($at) || $local->format('H:i') >= $hours[1];
+    }
+
+    /**
      * @return HasMany<Customer, $this>
      */
     public function customers(): HasMany

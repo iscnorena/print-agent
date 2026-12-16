@@ -7,10 +7,12 @@ use App\Enums\OrderStep;
 use App\Enums\QrSource;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
+use App\Models\Cashier;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
+use App\Services\Bot\CashConversation;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\OrderConversation;
 use App\Services\Bot\PickupQuestion;
@@ -41,7 +43,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -54,7 +56,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -69,13 +71,15 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $forRaffle = $photo !== null && $raffles->isWaiting($customer, Order::openFor($customer)?->status === OrderStatus::Quoting);
             // Orders go to the shop where the customer picks up: this one, or one its bot serves.
             $shop = $customer->shopFor($business);
-            $reply = $forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match ($message['type'] ?? null) {
+            // A shop's cashier sending the quick sales: texts are for the cash register, not the print bot.
+            $cashier = ($message['type'] ?? null) === 'text' ? Cashier::writingTo($business, $from) : null;
+            $reply = $cashier !== null ? $cash->answer($cashier, self::input($message)) : ($forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match ($message['type'] ?? null) {
                 'document' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null)),
                 'image' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['image']['id'] ?? '', null)),
                 'text', 'interactive', 'button' => $this->answer($conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $business, $customer, self::arrival($business, $customer, $record, self::input($message))),
                 'audio' => self::AUDIO_REPLY,
                 default => self::unavailable($message) ? self::UNAVAILABLE_REPLY : MediaRejected::unsupported()->getMessage(),
-            };
+            });
 
             if ($reply !== null) {
                 $whatsApp->sendText($business, $customer, $reply);

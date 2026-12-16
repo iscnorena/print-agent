@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
+use App\Http\Controllers\Operator\CashController;
 use App\Http\Controllers\Operator\ImageSearchController;
 use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PdfToolController;
@@ -59,6 +60,10 @@ Route::middleware('business')->group(function (): void {
         Route::post('reopen', [PrintJobController::class, 'reopen'])->name('reopen');
         Route::get('agente', [PrintJobController::class, 'agent'])->name('agent');
         Route::get('waste', [WasteController::class, 'index'])->name('waste');
+        Route::get('cash', [CashController::class, 'index'])->name('cash');
+        Route::post('cash/cashiers', [CashController::class, 'store'])->name('cash.cashiers.store');
+        Route::put('cash/cashiers/{cashier}', [CashController::class, 'update'])->whereNumber('cashier')->name('cash.cashiers.update');
+        Route::delete('cash/cashiers/{cashier}', [CashController::class, 'destroy'])->whereNumber('cashier')->name('cash.cashiers.destroy');
         Route::get('reports', [ReportController::class, 'index'])->name('reports');
         Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
         Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
