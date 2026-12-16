@@ -61,6 +61,11 @@ class TelegramLinker
         }
 
         $business->update(['telegram_chat_ids' => array_values(array_unique([...$business->telegram_chat_ids ?? [], (string) $chat]))]);
+        if ($business->isHosted()) {
+            $this->telegram->send($chat, "Listo. Te avisaré aquí cuando llegue un pedido nuevo para {$business->name}. Escribe /stop para dejar de recibir avisos.");
+
+            return;
+        }
         $this->telegram->send($chat, "Listo. Te avisaré aquí cuando una impresora de {$business->name} deje de funcionar y cuando vuelva, en el horario de la papelería ({$business->hoursText()}). Escribe /stop para dejar de recibir avisos.");
     }
 
