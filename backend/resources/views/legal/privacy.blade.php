@@ -61,6 +61,7 @@
         <ul>
             <li>Los archivos que mandas se borran automáticamente a los <strong>{{ $fileDays }} días</strong>.</li>
             <li>Si no confirmas tu pedido, sus archivos se borran a las <strong>{{ $purgeHours }} horas</strong> de tu último mensaje.</li>
+            <li>Si pides una traducción, el documento y su traducción se borran a los <strong>{{ $fileDays }} días</strong> de entregarla.</li>
             <li>Los datos del pedido, sin tus archivos, se conservan para las cuentas del negocio hasta que pidas que se borren.</li>
         </ul>
     </section>
@@ -71,6 +72,8 @@
         <ul>
             <li><strong>WhatsApp (Meta Platforms)</strong>, por donde nos escribes y te contestamos.</li>
             <li><strong>Hostinger</strong>, donde está el servidor que guarda tus archivos y pedidos.</li>
+            <li><strong>Claude (Anthropic)</strong>, solo si pides una traducción: ahí se sube tu documento para traducirlo. No les mandamos tu nombre ni tu celular, pero tu documento puede traerlos.</li>
+            <li><strong>Mercado Pago</strong>, solo si pagas una traducción en línea. Tus datos de pago los captura Mercado Pago; nosotros no los vemos ni los guardamos.</li>
         </ul>
         <p>También los entregaríamos a una autoridad si la ley nos obliga.</p>
     </section>

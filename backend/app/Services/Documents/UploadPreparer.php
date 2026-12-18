@@ -34,14 +34,13 @@ class UploadPreparer
 
         $photos = [];
         foreach ($uploads as $upload) {
-            $contents = (string) $upload->getContent();
-            $mime = self::mime($contents);
+            $mime = self::mime((string) $upload->getContent());
 
             if (count($uploads) > 1 && OrderFileKind::fromMime($mime, $upload->getClientOriginalName()) !== OrderFileKind::Image) {
                 throw MediaRejected::oneDocumentAtATime();
             }
 
-            $file = $this->prepareOne($contents, $mime, $upload->getClientOriginalName());
+            $file = $this->prepareFile($upload);
 
             if ($file->pdf !== null) {
                 return new PreparedUpload(
@@ -59,6 +58,18 @@ class UploadPreparer
         $name = ImageSheetComposer::label(self::cleanName($uploads[0]), count($photos), $imagesPerSheet, max(1, $copies));
 
         return $this->sheets($name, $photos, $imagesPerSheet, max(1, $copies));
+    }
+
+    /**
+     * One file as it is, without putting photos on sheets.
+     *
+     * @throws MediaRejected when it cannot be read
+     */
+    public function prepareFile(UploadedFile $upload): PreparedFile
+    {
+        $contents = (string) $upload->getContent();
+
+        return $this->prepareOne($contents, self::mime($contents), $upload->getClientOriginalName());
     }
 
     private function prepareOne(string $contents, string $mime, string $name): PreparedFile

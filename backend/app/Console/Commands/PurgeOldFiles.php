@@ -4,11 +4,14 @@ namespace App\Console\Commands;
 
 use App\Enums\OrderStatus;
 use App\Enums\PrintJobStatus;
+use App\Enums\TranslationStatus;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\PrintJob;
+use App\Models\Translation;
 use App\Services\Bot\RaffleConversation;
 use App\Services\PrintJobService;
+use App\Services\Translations\TranslationDesk;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -25,7 +28,7 @@ class PurgeOldFiles extends Command
     /**
      * Execute the console command.
      */
-    public function handle(PrintJobService $jobs): int
+    public function handle(PrintJobService $jobs, TranslationDesk $translations): int
     {
         $disk = Storage::disk(config('printing.disk'));
         $orders = 0;
@@ -71,6 +74,8 @@ class PurgeOldFiles extends Command
                 });
         });
 
+        self::purgeTranslations($translations);
+
         // Photos of raffles the customers left halfway: the bot forgets those in a day.
         foreach ($disk->allFiles(RaffleConversation::PHOTOS_DIR) as $path) {
             if ($disk->lastModified($path) < now()->subDays(2)->timestamp) {
@@ -81,5 +86,31 @@ class PurgeOldFiles extends Command
         $this->info("Deleted the files of {$orders} order(s) and {$printJobs} job(s).");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Translations nobody accepted or paid are cancelled; the files of the finished ones last as
+     * long as any other at their shop. One that is paid and not delivered keeps its files.
+     */
+    private static function purgeTranslations(TranslationDesk $desk): void
+    {
+        Translation::query()
+            ->where(fn ($query) => $query
+                ->where(fn ($query) => $query->whereIn('status', TranslationStatus::drafts())->where('updated_at', '<=', now()->subHours(config('whatsapp.purge_after_hours'))))
+                ->orWhere(fn ($query) => $query->where('status', TranslationStatus::AwaitingPayment)->where('accepted_at', '<=', now()->subDays(TranslationDesk::PAYMENT_DAYS))))
+            ->eachById(fn (Translation $translation) => $desk->cancel($translation));
+
+        Translation::query()
+            ->whereNull('files_deleted_at')
+            ->whereIn('status', [TranslationStatus::Delivered, TranslationStatus::Cancelled])
+            ->with('business')
+            ->eachById(function (Translation $translation) use ($desk): void {
+                $accepted = $translation->accepted_at !== null;
+                $since = $translation->delivered_at ?? $translation->cancelled_at;
+                // Never accepted: nothing to come back for.
+                if (! $accepted || $since?->lte(now()->subDays(max(1, (int) $translation->business->file_retention_days)))) {
+                    $desk->deleteFiles($translation);
+                }
+            });
     }
 }

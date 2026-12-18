@@ -226,3 +226,20 @@ it('turns the bot activities on and off, all on by default', function () {
         ->assertSee('Tareas y actividades del bot')
         ->assertSee('Sopa de letras');
 });
+
+it('turns translations on and sets their price per page', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    expect($business->fresh()->translates())->toBeFalse();
+    $put = fn (array $fields) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'translation_shown' => '1', ...$fields,
+    ]);
+
+    $put(['offers_translation' => '1', 'price_translation' => '1.50'])->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->translates())->toBeTrue()->and((float) $business->fresh()->price_translation)->toBe(1.5);
+
+    $put(['price_translation' => '0'])->assertSessionHasErrors(['price_translation' => 'Escribe el precio por página, de 0.50 a 1000 pesos.']);
+    $put(['price_translation' => '1'])->assertSessionHasNoErrors();
+    expect($business->fresh()->translates())->toBeFalse();
+
+    $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('Ofrecer traducciones');
+});

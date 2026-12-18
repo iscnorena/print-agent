@@ -3,6 +3,7 @@
 use App\Http\Controllers\Agent\HeartbeatController;
 use App\Http\Controllers\Agent\JobController;
 use App\Http\Controllers\Agent\UpdateController;
+use App\Http\Controllers\Payments\MercadoPagoWebhookController;
 use App\Http\Controllers\WhatsApp\WebhookController;
 use App\Http\Middleware\AuthenticatePrinter;
 use App\Http\Middleware\VerifyWhatsAppSignature;
@@ -13,6 +14,9 @@ Route::prefix('webhook/whatsapp')->name('whatsapp.')->controller(WebhookControll
     Route::get('/', 'verify')->name('verify');
     Route::post('/', 'receive')->middleware(VerifyWhatsAppSignature::class)->name('receive');
 });
+
+// Mercado Pago's payment notices.
+Route::post('webhook/mercadopago', MercadoPagoWebhookController::class)->middleware('throttle:120,1')->name('mercadopago.webhook');
 
 Route::prefix('agent')
     ->name('agent.')

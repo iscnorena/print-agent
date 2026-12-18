@@ -172,3 +172,16 @@ scp "impresiones@179.236.87.145:/var/backups/impresiones/*" .\respaldos\
 | El agente no imprime | `python agent.py --run` muestra el error; en `/print` la impresora debe verse **conectada** |
 | Cambié el `.env` y no se nota | `bash deploy/actualizar.sh` (la configuración queda en caché) |
 | ¿Afecté a los otros proyectos? | `curl -I https://gestoria.allsytems.tech/up` y `curl -I https://directoriocopala.allsytems.tech/up` deben dar 200 |
+
+## Cobrar traducciones en línea (Mercado Pago, opcional)
+
+Sin esto, las traducciones se pagan en el mostrador.
+
+1. En https://www.mercadopago.com.mx/developers/panel/app crea una aplicación de **Checkout Pro** con la
+   cuenta de Mercado Pago de la papelería y activa sus credenciales de producción.
+2. En la aplicación → **Webhooks** → modo productivo: URL
+   `https://impresiones.allsytems.tech/api/webhook/mercadopago` y el evento **Pagos**. Guarda la clave secreta que te da.
+3. En el servidor (`sudo -iu impresiones`, `nano /var/www/impresiones/.env`) pon `MERCADOPAGO_ACCESS_TOKEN`
+   (el Access Token de producción) y `MERCADOPAGO_WEBHOOK_SECRET` (la clave del paso 2). No los compartas por chat.
+4. `cd /var/www/impresiones && php artisan config:cache && php artisan queue:restart`
+5. Pide una traducción desde tu celular, págala y revisa que en **Traducciones** pase a «Por traducir».

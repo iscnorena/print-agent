@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -100,6 +100,8 @@ class Business extends Model
             'disabled_activities.*' => [Rule::in(array_keys(self::ACTIVITIES))],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
+            'offers_translation' => ['sometimes', 'boolean'],
+            'price_translation' => ['sometimes', 'numeric', 'min:0.5', 'max:1000'],
             'opening_hours' => ['sometimes', 'array'],
             'opening_hours.*' => ['nullable', 'array:0,1'],
             'opening_hours.*.*' => ['required', 'date_format:H:i'],
@@ -252,6 +254,15 @@ class Business extends Model
     public function offers(string $activity): bool
     {
         return ! in_array($activity, $this->disabled_activities ?? [], true);
+    }
+
+    /**
+     * Whether customers here can order translations. The shop whose bot serves them does the
+     * translating and gets the money, so it has to offer them too.
+     */
+    public function translates(): bool
+    {
+        return $this->offers_translation && $this->sender()->offers_translation;
     }
 
     /**
@@ -584,6 +595,8 @@ class Business extends Model
             'price_color_half' => 'decimal:2',
             'price_color_full' => 'decimal:2',
             'price_oficio_extra' => 'decimal:2',
+            'offers_translation' => 'boolean',
+            'price_translation' => 'decimal:2',
             'file_retention_days' => 'integer',
             'disabled_activities' => 'array',
             'telegram_chat_ids' => 'array',

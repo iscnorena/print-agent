@@ -1,0 +1,280 @@
+<?php
+
+use App\Enums\BusinessPlan;
+use App\Enums\TranslationStatus;
+use App\Jobs\ProcessIncomingWhatsAppMessage;
+use App\Jobs\QuoteTranslation;
+use App\Models\Business;
+use App\Models\Customer;
+use App\Models\Location;
+use App\Models\Order;
+use App\Models\Translation;
+use App\Models\User;
+use App\Models\WhatsAppMessage;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+
+/*
+| English to Spanish: the customer orders and pays, a person at the provider shop translates
+| outside the system, and the result goes out by WhatsApp and prints where it was ordered.
+*/
+
+beforeEach(function () {
+    Storage::fake('local');
+    Queue::fake();
+    $this->freezeSecond();
+    config([
+        'whatsapp.token' => 'token',
+        'whatsapp.base_url' => 'https://graph.facebook.com',
+        'whatsapp.api_version' => 'v25.0',
+        'whatsapp.collect_seconds' => 0,
+        'services.telegram.token' => 'tg-token',
+        'services.telegram.username' => 'avisos_bot',
+        'services.mercadopago.token' => null,
+        'services.mercadopago.webhook_secret' => null,
+    ]);
+    $this->payment = ['status' => 'approved', 'currency_id' => 'MXN', 'transaction_amount' => 3];
+    Http::fake([
+        'api.telegram.org/*' => Http::response(['ok' => true]),
+        'api.mercadopago.com/checkout/preferences' => Http::response(['init_point' => 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=1']),
+        'api.mercadopago.com/v1/payments/*' => fn () => Http::response($this->payment),
+        'lookaside.test/*' => Http::response(pdfWithColor([0, 0, 0])),
+        'graph.facebook.com/*/media-*' => Http::response(['url' => 'https://lookaside.test/f', 'mime_type' => 'application/pdf', 'file_size' => 900]),
+        'graph.facebook.com/*/media' => Http::response(['id' => 'uploaded-1']),
+        '*' => fn () => Http::response(['messages' => [['id' => 'wamid.'.fake()->uuid()]]]),
+    ]);
+
+    $this->gabbana = Business::factory()->create(['name' => 'Papelería Gabbana', 'subdomain' => 'gabbana', 'whatsapp_phone_number_id' => '100200300', 'telegram_chat_ids' => ['111'], 'offers_translation' => true]);
+    Location::factory()->create(['business_id' => $this->gabbana->id]);
+});
+
+/**
+ * @param  array<string, mixed>|string  $message
+ */
+function customerSends(array|string $message): void
+{
+    $record = WhatsAppMessage::create([
+        'business_id' => test()->gabbana->id, 'wa_message_id' => 'wamid.'.fake()->uuid(), 'direction' => 'in', 'type' => 'text', 'status' => 'received',
+        'payload' => ['message' => ['from' => '5217441234567', ...(is_string($message) ? ['type' => 'text', 'text' => ['body' => $message]] : $message)], 'contact' => ['profile' => ['name' => 'Ana']]],
+    ]);
+    app()->call([new ProcessIncomingWhatsAppMessage($record->id), 'handle']);
+}
+
+function customerSendsPdf(string $id = 'media-1', string $name = 'manual.pdf'): void
+{
+    customerSends(['type' => 'document', 'document' => ['id' => $id, 'filename' => $name]]);
+    // What the queue runs once the files stop arriving.
+    if (($last = Translation::latest('id')->first()) !== null) {
+        app()->call([new QuoteTranslation($last->id), 'handle']);
+    }
+}
+
+function tapButton(string $id): void
+{
+    customerSends(['type' => 'interactive', 'interactive' => ['button_reply' => ['id' => $id]]]);
+}
+
+/**
+ * Texts the bot sent, joined.
+ */
+function botSaid(): string
+{
+    return Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/messages') && isset($request['type']))
+        ->map(fn (array $pair): string => $pair[0]['text']['body'] ?? $pair[0]['interactive']['body']['text'] ?? ($pair[0]['document']['filename'] ?? ''))
+        ->implode("\n---\n");
+}
+
+function orderedTranslation(array $attributes = []): Translation
+{
+    customerSends('¿Me pueden traducir un manual?');
+    customerSendsPdf('media-'.fake()->unique()->numberBetween(1000, 99999));
+    tapButton('translation-accept');
+    $translation = Translation::latest('id')->first();
+    $translation->update($attributes);
+
+    return $translation;
+}
+
+it('quotes by page, and takes the order when the customer accepts', function () {
+    customerSends('¿Me pueden traducir un manual?');
+    customerSendsPdf();
+
+    $translation = Translation::sole();
+    expect($translation->status)->toBe(TranslationStatus::Quoted)
+        ->and((float) $translation->total)->toBe(3.0)
+        ->and(Order::count())->toBe(0)
+        ->and(botSaid())->toContain('3 páginas × $1 = *$3*')->toContain('No es una traducción oficial')->toContain('Claude');
+
+    tapButton('translation-accept');
+    $translation->refresh();
+    expect($translation->status)->toBe(TranslationStatus::AwaitingPayment)
+        ->and($translation->folio)->toBe("T{$translation->id}-4567")
+        ->and(botSaid())->toContain('Paga $3 en el mostrador de *Papelería Gabbana*')->not->toContain('mercadopago');
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'api.telegram.org') && str_contains($request['text'], 'Nueva traducción'));
+});
+
+it('adds files sent after the price and quotes again', function () {
+    customerSends('traducir');
+    customerSendsPdf();
+    customerSendsPdf('media-2', 'anexo.pdf');
+
+    expect(Translation::sole()->files)->toHaveCount(2)
+        ->and((float) Translation::sole()->total)->toBe(6.0)
+        ->and(botSaid())->toContain('6 páginas × $1 = *$6*');
+});
+
+it('goes back to printing when they cancel or ask for something else', function () {
+    customerSends('traducir');
+    tapButton('translation-cancel');
+    customerSendsPdf();
+    expect(Translation::sole()->status)->toBe(TranslationStatus::Cancelled)->and(Order::count())->toBe(1);
+
+    Order::query()->update(['status' => 'cancelled']);
+    customerSends('traducir');
+    customerSends('mejor quiero imprimir');
+    customerSendsPdf('media-3');
+    expect(Order::count())->toBe(2)->and(Translation::latest('id')->first()->files)->toBeEmpty();
+});
+
+it('only offers translations where they are turned on', function () {
+    customerSends('hola');
+    expect(botSaid())->toContain('También traduzco documentos del inglés al español');
+
+    $this->gabbana->update(['offers_translation' => false]);
+    customerSends('quiero una traducción');
+    tapButton('act:translation');
+    expect(Translation::count())->toBe(0);
+});
+
+it('answers how the translation is going', function () {
+    orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addDay()]);
+    customerSends('¿Ya está mi traducción?');
+
+    expect(Translation::count())->toBe(1)->and(botSaid())->toContain('está en proceso');
+});
+
+it('charges at the counter, then delivers the upload by WhatsApp and prints it', function () {
+    $translation = orderedTranslation();
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]));
+
+    $this->post(route('operator.print-jobs.translations.paid', $translation))->assertRedirect();
+    $translation->refresh();
+    expect($translation->status)->toBe(TranslationStatus::InProgress)
+        ->and($translation->paid_via)->toBe('counter')
+        ->and($translation->due_at->equalTo(now()->addDay()))->toBeTrue();
+
+    $file = $translation->files->first();
+    $this->get(route('operator.print-jobs.translations.original', [$translation, $file->id]))->assertOk()->assertDownload('manual.pdf');
+    $this->post(route('operator.print-jobs.translations.finish', $translation))->assertSessionHasErrorsIn("translation{$translation->id}", 'results');
+    $this->post(route('operator.print-jobs.translations.finish', $translation), ['results' => [$file->id => uploadOf(pdfWithColor([0, 0, 0, 0]), 'manual es.pdf')]])
+        ->assertSessionHasNoErrors()->assertSessionHas('status', "Traducción {$translation->folio} enviada al cliente por WhatsApp.");
+
+    expect($translation->fresh()->status)->toBe(TranslationStatus::Delivered)->and(botSaid())->toContain('manual (español).pdf');
+    $this->get(route('operator.print-jobs.translations.result', [$translation, $file->id]))->assertOk();
+
+    tapButton("translation-print:{$translation->id}");
+    expect(Order::sole()->files->sole()->pages)->toBe(4)->and(Order::sole()->business_id)->toBe($this->gabbana->id);
+});
+
+it('waits for the next message when WhatsApp no longer lets the bot write', function () {
+    $translation = orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addDay()]);
+    $this->travel(25)->hours();
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]))
+        ->post(route('operator.print-jobs.translations.finish', $translation), ['results' => [$translation->files->first()->id => uploadOf(pdfWithColor([0]), 'es.pdf')]]);
+    expect($translation->fresh()->status)->toBe(TranslationStatus::Ready);
+
+    customerSends('hola');
+    expect($translation->fresh()->status)->toBe(TranslationStatus::Delivered)->and(botSaid())->toContain('manual (español).pdf');
+});
+
+it('takes online payments only with a valid signature, approved and complete, and once', function () {
+    config(['services.mercadopago.token' => 'mp-token', 'services.mercadopago.webhook_secret' => 'secret']);
+    $translation = orderedTranslation();
+    expect($translation->payment_link)->toStartWith('https://www.mercadopago.com.mx/')->and(botSaid())->toContain('Paga $3 en línea');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'checkout/preferences')
+        && $request['items'][0]['unit_price'] == 3 && $request['external_reference'] === "translation-{$translation->id}" && ! str_contains($request->body(), 'Ana'));
+
+    onPlatform();
+    $notify = function (string $id, string $secret = 'secret') {
+        $signature = hash_hmac('sha256', "id:{$id};request-id:req-1;ts:1700000000;", $secret);
+
+        return $this->postJson("/api/webhook/mercadopago?data.id={$id}&type=payment", ['type' => 'payment', 'data' => ['id' => $id]], ['x-signature' => "ts=1700000000,v1={$signature}", 'x-request-id' => 'req-1']);
+    };
+    $this->payment['external_reference'] = "translation-{$translation->id}";
+
+    $notify('900', 'other')->assertUnauthorized();
+    $this->payment['status'] = 'pending';
+    $notify('900')->assertOk();
+    $this->payment = ['status' => 'approved', 'transaction_amount' => 1] + $this->payment;
+    $notify('900')->assertOk();
+    expect($translation->fresh()->status)->toBe(TranslationStatus::AwaitingPayment);
+
+    $this->payment['transaction_amount'] = 3;
+    $notify('900')->assertOk();
+    $notify('900')->assertOk();
+    expect($translation->fresh()->status)->toBe(TranslationStatus::InProgress)
+        ->and($translation->fresh()->payment_reference)->toBe('900')
+        ->and(substr_count(botSaid(), 'Recibimos tu pago'))->toBe(1);
+
+    // A second, different payment is for a person to see.
+    $notify('901')->assertOk();
+    expect($translation->fresh()->payment_reference)->toBe('900');
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'api.telegram.org') && str_contains($request['text'], '(901)'));
+});
+
+it('refuses Mercado Pago notices while it is not set up', function () {
+    onPlatform();
+    $this->postJson('/api/webhook/mercadopago?data.id=1&type=payment')->assertServiceUnavailable();
+});
+
+it('lets a hosted shop order and print, while the host charges and translates', function () {
+    $shop = Business::factory()->create(['name' => 'Papelería Lupita', 'subdomain' => 'lupita', 'plan' => BusinessPlan::Support, 'host_business_id' => $this->gabbana->id, 'offers_translation' => true]);
+    Location::factory()->create(['business_id' => $shop->id]);
+    $other = Business::factory()->create(['plan' => BusinessPlan::Support, 'host_business_id' => $this->gabbana->id, 'offers_translation' => true]);
+    onBusiness($this->gabbana);
+    $lupita = User::factory()->create(['business_id' => $shop->id]);
+
+    $this->actingAs($lupita)->post(route('operator.print-jobs.translations.store'), ['phone' => '744 555 6677', 'files' => [uploadOf(pdfWithColor([0, 0]), 'guide.pdf')]])
+        ->assertSessionHasErrorsIn('order', 'informed');
+    $this->post(route('operator.print-jobs.translations.store'), ['phone' => '744 555 6677', 'name' => 'Luis', 'informed' => '1', 'files' => [uploadOf(pdfWithColor([0, 0]), 'guide.pdf')]])
+        ->assertSessionHasNoErrors();
+
+    $translation = Translation::sole();
+    expect($translation->business_id)->toBe($shop->id)
+        ->and($translation->provider_id)->toBe($this->gabbana->id)
+        ->and((float) $translation->total)->toBe(2.0)
+        ->and(Customer::sole()->business_id)->toBe($this->gabbana->id);
+
+    $this->get(route('operator.print-jobs.translations'))->assertOk()->assertSee($translation->folio)->assertSee('Se paga en Papelería Gabbana')->assertDontSee('Ya pagó');
+    $this->post(route('operator.print-jobs.translations.paid', $translation))->assertNotFound();
+    $this->get(route('operator.print-jobs.translations.original', [$translation, $translation->files->first()->id]))->assertNotFound();
+
+    $this->actingAs(User::factory()->create(['business_id' => $other->id]))
+        ->get(route('operator.print-jobs.translations.result', [$translation, $translation->files->first()->id]))->assertNotFound();
+
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]))
+        ->get(route('operator.print-jobs.translations'))->assertOk()->assertSee('Se imprime en Papelería Lupita')->assertSee('Ya pagó $2');
+
+    // The host turns it off: the shops it serves stop offering it too.
+    $this->gabbana->update(['offers_translation' => false]);
+    expect($shop->fresh()->translates())->toBeFalse();
+});
+
+it('cancels what nobody paid, deletes old files and never those still to translate', function () {
+    $unpaid = orderedTranslation();
+    $paid = orderedTranslation(['status' => 'in_progress', 'paid_at' => now(), 'due_at' => now()->addDay()]);
+    $paidDir = $paid->storageDir();
+    $this->travel(8)->days();
+    $this->artisan('files:purge')->assertSuccessful();
+    expect($unpaid->fresh()->status)->toBe(TranslationStatus::Cancelled)->and($unpaid->fresh()->files_deleted_at)->toBeNull();
+
+    $this->travel(8)->days();
+    $this->artisan('files:purge')->assertSuccessful();
+    expect($unpaid->fresh()->files_deleted_at)->not->toBeNull()
+        ->and(Storage::disk('local')->allFiles($unpaid->storageDir()))->toBeEmpty()
+        ->and(Storage::disk('local')->allFiles($paidDir))->toHaveCount(1);
+});

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\PrintJob;
+use App\Models\Translation;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
@@ -33,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
         };
 
         Route::bind('printJob', fn (string $id): PrintJob => PrintJob::query()->forBusiness($counter())->findOrFail($id));
+
+        // Translations ordered at the counter's shop, or that it translates for others.
+        Route::bind('translation', fn (string $id): Translation => Translation::query()->visibleTo($counter())->whereNotNull('folio')->findOrFail($id));
 
         // Same for WhatsApp orders.
         Route::bind('order', fn (string $id): Order => Order::query()->where('business_id', $counter()->id)->findOrFail($id));

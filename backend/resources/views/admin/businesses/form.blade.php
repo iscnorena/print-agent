@@ -233,6 +233,16 @@
                     @error('disabled_activities.*') <div class="error">{{ $message }}</div> @enderror
                 </fieldset>
 
+                <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Traducción del inglés al español</legend>
+                    <span class="hint">Se pide por el bot o en la pestaña Traducciones del mostrador. Si el bot de otro negocio atiende a esta papelería, ese negocio traduce y cobra con su precio, y aquí solo se imprime; los dos deben tenerla encendida.</span>
+                    <input type="hidden" name="translation_shown" value="1">
+                    <label class="check" style="margin-top: 10px;"><input type="checkbox" name="offers_translation" value="1" @checked(old('translation_shown') ? old('offers_translation') : $editing->offers_translation)> Ofrecer traducciones</label>
+                    <label for="price_translation" style="margin-top: 10px;">Precio por página</label>
+                    <input id="price_translation" class="input" type="number" name="price_translation" value="{{ old('price_translation', (float) ($editing->price_translation ?? 1)) }}" min="0.5" max="1000" step="0.5" required style="width: 120px;">
+                    @error('price_translation') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

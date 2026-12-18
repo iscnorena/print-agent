@@ -14,6 +14,7 @@ use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PdfToolController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\ReportController;
+use App\Http\Controllers\Operator\TranslationController;
 use App\Http\Controllers\Operator\WasteController;
 use App\Http\Controllers\PickupLinkController;
 use App\Http\Controllers\QrController;
@@ -64,6 +65,16 @@ Route::middleware('business')->group(function (): void {
         Route::post('cash/cashiers', [CashController::class, 'store'])->name('cash.cashiers.store');
         Route::put('cash/cashiers/{cashier}', [CashController::class, 'update'])->whereNumber('cashier')->name('cash.cashiers.update');
         Route::delete('cash/cashiers/{cashier}', [CashController::class, 'destroy'])->whereNumber('cashier')->name('cash.cashiers.destroy');
+        Route::get('translations', [TranslationController::class, 'index'])->name('translations');
+        Route::post('translations', [TranslationController::class, 'store'])->middleware('throttle:20,1')->name('translations.store');
+        Route::prefix('translations/{translation}')->whereNumber(['translation', 'file'])->name('translations.')->controller(TranslationController::class)->group(function (): void {
+            Route::post('paid', 'paid')->name('paid');
+            Route::post('finish', 'finish')->middleware('throttle:20,1')->name('finish');
+            Route::post('delivered', 'delivered')->name('delivered');
+            Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('files/{file}/original', 'original')->name('original');
+            Route::get('files/{file}/result', 'result')->name('result');
+        });
         Route::get('reports', [ReportController::class, 'index'])->name('reports');
         Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');
         Route::get('images/{bankImage}/thumb', [ImageSearchController::class, 'thumb'])->whereNumber('bankImage')->name('images.thumb');
