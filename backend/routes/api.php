@@ -3,8 +3,10 @@
 use App\Http\Controllers\Agent\HeartbeatController;
 use App\Http\Controllers\Agent\JobController;
 use App\Http\Controllers\Agent\UpdateController;
+use App\Http\Controllers\Logos\WorkerController;
 use App\Http\Controllers\Payments\MercadoPagoWebhookController;
 use App\Http\Controllers\WhatsApp\WebhookController;
+use App\Http\Middleware\AuthenticateLogoWorker;
 use App\Http\Middleware\AuthenticatePrinter;
 use App\Http\Middleware\VerifyWhatsAppSignature;
 use Illuminate\Support\Facades\Route;
@@ -28,4 +30,17 @@ Route::prefix('agent')
         Route::post('heartbeat', HeartbeatController::class)->name('heartbeat');
         Route::get('update', [UpdateController::class, 'show'])->name('update');
         Route::get('update/package', [UpdateController::class, 'package'])->name('update.package');
+    });
+
+// The worker that animates logos.
+Route::prefix('logos')
+    ->name('logos.')
+    ->middleware(['throttle:120,1,logos', AuthenticateLogoWorker::class])
+    ->controller(WorkerController::class)
+    ->group(function (): void {
+        Route::post('siguiente', 'next')->name('next');
+        Route::post('aviso', 'notice')->middleware('throttle:10,60,logos-notice')->name('notice');
+        Route::get('{render}/logo', 'logo')->whereNumber('render')->name('logo');
+        Route::put('{render}/video', 'video')->whereNumber('render')->name('video');
+        Route::post('{render}/estado', 'status')->whereNumber('render')->name('status');
     });

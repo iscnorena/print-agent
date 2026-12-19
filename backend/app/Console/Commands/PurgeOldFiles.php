@@ -2,14 +2,17 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\LogoRenderStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PrintJobStatus;
 use App\Enums\TranslationStatus;
 use App\Models\Business;
+use App\Models\LogoOrder;
 use App\Models\Order;
 use App\Models\PrintJob;
 use App\Models\Translation;
 use App\Services\Bot\RaffleConversation;
+use App\Services\Logos\LogoDesk;
 use App\Services\PrintJobService;
 use App\Services\Translations\TranslationDesk;
 use Illuminate\Console\Attributes\Description;
@@ -28,7 +31,7 @@ class PurgeOldFiles extends Command
     /**
      * Execute the console command.
      */
-    public function handle(PrintJobService $jobs, TranslationDesk $translations): int
+    public function handle(PrintJobService $jobs, TranslationDesk $translations, LogoDesk $logos): int
     {
         $disk = Storage::disk(config('printing.disk'));
         $orders = 0;
@@ -75,6 +78,7 @@ class PurgeOldFiles extends Command
         });
 
         self::purgeTranslations($translations);
+        self::purgeLogos($logos);
 
         // Photos of raffles the customers left halfway: the bot forgets those in a day.
         foreach ($disk->allFiles(RaffleConversation::PHOTOS_DIR) as $path) {
@@ -110,6 +114,23 @@ class PurgeOldFiles extends Command
                 // Never accepted: nothing to come back for.
                 if (! $accepted || $since?->lte(now()->subDays(max(1, (int) $translation->business->file_retention_days)))) {
                     $desk->deleteFiles($translation);
+                }
+            });
+    }
+
+    /**
+     * Logos and their videos, as long as any other file at their shop. Not while one is being made.
+     */
+    private static function purgeLogos(LogoDesk $desk): void
+    {
+        LogoOrder::query()
+            ->whereNull('files_deleted_at')
+            ->whereDoesntHave('renders', fn ($query) => $query->whereIn('status', LogoRenderStatus::pending()))
+            ->with(['business', 'renders'])
+            ->eachById(function (LogoOrder $order) use ($desk): void {
+                $last = $order->renders->max('finished_at') ?? $order->created_at;
+                if ($last->lte(now()->subDays(max(1, (int) $order->business->file_retention_days)))) {
+                    $desk->deleteFiles($order);
                 }
             });
     }
