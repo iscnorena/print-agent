@@ -91,6 +91,10 @@ class TranslationController extends Controller
             $customer->update(['profile_name' => trim($data['name'])]);
         }
 
+        if ($customer->pickup_chosen_at === null) {
+            $customer->choosePickup($business->sender(), $business);
+        }
+
         $translation = $desk->open($business, $customer);
         foreach ($prepared as $i => $file) {
             $desk->addFile($translation, $file, $files[$i]->getClientOriginalName());
@@ -138,7 +142,7 @@ class TranslationController extends Controller
 
         return $this->back($sent
             ? "Traducción {$translation->folio} enviada al cliente por WhatsApp."
-            : "Traducción {$translation->folio} guardada, pero WhatsApp no deja escribirle ahora (pasaron más de 24 horas desde su último mensaje, o no ha usado el bot). Avísale tú; cuando le escriba al bot, se le manda sola.", $translation);
+            : "Traducción {$translation->folio} guardada, pero WhatsApp no deja escribirle ahora (pasaron más de 24 horas desde su último mensaje, o no ha usado el bot). Avísale con el botón «Avisarle por WhatsApp».", $translation);
     }
 
     public function delivered(Business $business, Translation $translation): RedirectResponse

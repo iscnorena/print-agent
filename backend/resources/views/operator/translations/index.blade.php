@@ -175,11 +175,14 @@
                             </div>
                         @elseif ($status === 'ready')
                             <div class="tr-foot">
+                                @if ($translation->noticeLink())
+                                    <a class="btn btn-dark" href="{{ $translation->noticeLink() }}" target="_blank" rel="noopener">Avisarle por WhatsApp</a>
+                                @endif
                                 <form method="POST" action="{{ route('operator.print-jobs.translations.delivered', $translation) }}" data-once>
                                     @csrf
-                                    <button type="submit" class="btn btn-dark">Ya la entregué</button>
+                                    <button type="submit" @class(['btn', $translation->noticeLink() ? 'btn-outline' : 'btn-dark'])>Ya la entregué</button>
                                 </form>
-                                <span class="hint">No se le pudo mandar por WhatsApp. Cuando le escriba al bot, le llega sola.</span>
+                                <span class="hint">El bot no pudo mandársela. Avísale desde tu WhatsApp: cuando toque la liga del mensaje, le llega sola.</span>
                             </div>
                         @endif
                     </article>

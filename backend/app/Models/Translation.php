@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'business_id', 'provider_id', 'customer_id', 'folio', 'status', 'page_price', 'total', 'last_file_at', 'quoted_at', 'accepted_at',
-    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at',
+    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at', 'window_asked_at',
 ])]
 class Translation extends Model
 {
@@ -79,6 +79,21 @@ class Translation extends Model
         return $this->status === TranslationStatus::InProgress && $this->due_at !== null && $this->due_at->isPast();
     }
 
+    /**
+     * Opens the shop's own WhatsApp with a notice for the customer. It carries a link to the bot's
+     * chat: when they send that message, the bot can write again and delivers the translation.
+     */
+    public function noticeLink(): ?string
+    {
+        $bot = $this->business->botChatLink();
+        if ($bot === null || $this->customer->phone === null) {
+            return null;
+        }
+        $toBot = $bot.'?text='.rawurlencode("Hola, quiero recibir mi traducción {$this->folio}");
+
+        return 'https://wa.me/52'.$this->customer->phone.'?text='.rawurlencode("Hola, tu traducción {$this->folio} ya está lista. Para recibirla toca aquí y manda el mensaje: {$toBot}");
+    }
+
     public function storageDir(): string
     {
         return 'translations/'.Order::month($this->created_at ?? now()).'/'.$this->id;
@@ -134,6 +149,7 @@ class Translation extends Model
             'delivered_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'files_deleted_at' => 'datetime',
+            'window_asked_at' => 'datetime',
         ];
     }
 }

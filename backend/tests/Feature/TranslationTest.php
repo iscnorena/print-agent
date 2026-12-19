@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\KeepTranslationWindows;
 use App\Enums\BusinessPlan;
 use App\Enums\TranslationStatus;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
@@ -12,9 +13,11 @@ use App\Models\Translation;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /*
 | English to Spanish: the customer orders and pays, a person at the provider shop translates
@@ -152,7 +155,7 @@ it('answers how the translation is going', function () {
     orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addDay()]);
     customerSends('¿Ya está mi traducción?');
 
-    expect(Translation::count())->toBe(1)->and(botSaid())->toContain('está en proceso');
+    expect(Translation::count())->toBe(1)->and(botSaid())->toContain('sigue en proceso');
 });
 
 it('charges at the counter, then delivers the upload by WhatsApp and prints it', function () {
@@ -277,4 +280,72 @@ it('cancels what nobody paid, deletes old files and never those still to transla
     expect($unpaid->fresh()->files_deleted_at)->not->toBeNull()
         ->and(Storage::disk('local')->allFiles($unpaid->storageDir()))->toBeEmpty()
         ->and(Storage::disk('local')->allFiles($paidDir))->toHaveCount(1);
+});
+
+it('answers "¿cómo vas?" only to who waits for a translation', function (string $question) {
+    orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addDay()]);
+    expect(botSaid())->toContain('escríbeme *¿cómo vas?*');
+    customerSends($question);
+    expect(botSaid())->toContain('sigue en proceso')->and(Translation::count())->toBe(1);
+
+    Translation::query()->update(['status' => 'delivered', 'delivered_at' => now()->subDay()]);
+    customerSends($question);
+    expect(substr_count(botSaid(), 'sigue en proceso'))->toBe(1)->and(Translation::count())->toBe(1);
+})->with(['¿Cómo vas?', 'ya está?', '¿Ya quedó?', 'y mi archivo?']);
+
+it('asks before WhatsApp closes the chat, once, and the tap gets the delivery through', function () {
+    $this->travelTo(Carbon::parse('2026-12-21 13:00', 'America/Mexico_City'));
+    $translation = orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addHours(30)]);
+    $asked = fn (): int => substr_count(botSaid(), 'va en camino');
+
+    $this->travelTo(Carbon::parse('2026-12-22 08:45', 'America/Mexico_City'));
+    $this->artisan('translations:keep-windows')->assertSuccessful();
+    expect($asked())->toBe(0);
+
+    $this->travelTo(Carbon::parse('2026-12-22 09:15', 'America/Mexico_City'));
+    $this->artisan('translations:keep-windows')->assertSuccessful();
+    $this->artisan('translations:keep-windows')->assertSuccessful();
+    expect($asked())->toBe(1);
+
+    $this->travelTo(Carbon::parse('2026-12-22 10:00', 'America/Mexico_City'));
+    tapButton('translation-keep');
+    expect(botSaid())->toContain('sigue en proceso');
+
+    // 29 hours after the order, yet within 24 of the tap.
+    $this->travelTo(Carbon::parse('2026-12-22 18:00', 'America/Mexico_City'));
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]))
+        ->post(route('operator.print-jobs.translations.finish', $translation), ['results' => [$translation->files->first()->id => uploadOf(pdfWithColor([0]), 'es.pdf')]]);
+    expect($translation->fresh()->status)->toBe(TranslationStatus::Delivered);
+});
+
+it('never asks at night: it asks the evening before', function (string $wrote, string $asks) {
+    $zone = 'America/Mexico_City';
+    expect(KeepTranslationWindows::askAt(Carbon::parse($wrote, $zone)->utc())->format('Y-m-d H:i'))->toBe($asks);
+})->with([
+    'daytime' => ['2026-12-21 13:00', '2026-12-22 09:00'],
+    'before opening' => ['2026-12-21 10:00', '2026-12-21 20:00'],
+    'late at night' => ['2026-12-21 01:30', '2026-12-21 20:00'],
+]);
+
+it('gives the counter a notice whose link makes the bot deliver', function () {
+    $this->gabbana->update(['bot_whatsapp' => '7410000000']);
+    $translation = orderedTranslation(['status' => 'in_progress', 'due_at' => now()->addDay()]);
+    $this->travel(25)->hours();
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]))
+        ->post(route('operator.print-jobs.translations.finish', $translation), ['results' => [$translation->files->first()->id => uploadOf(pdfWithColor([0]), 'es.pdf')]]);
+    $link = $translation->fresh()->noticeLink();
+    expect($link)->toStartWith('https://wa.me/527441234567?text=');
+    $this->get(route('operator.print-jobs.translations'))->assertOk()->assertSee('Avisarle por WhatsApp')->assertSee($link);
+
+    // The text of the link inside the notice is what the customer sends to the bot.
+    $notice = rawurldecode(Str::after($link, '?text='));
+    expect($notice)->toContain('https://wa.me/527410000000?text=');
+    $before = substr_count(botSaid(), '---');
+    customerSends(rawurldecode(Str::after($notice, 'wa.me/527410000000?text=')));
+    expect($translation->fresh()->status)->toBe(TranslationStatus::Delivered)
+        ->and(Translation::count())->toBe(1)
+        // The PDF and the question to print it, nothing else.
+        ->and(substr_count(botSaid(), '---') - $before)->toBe(2);
 });

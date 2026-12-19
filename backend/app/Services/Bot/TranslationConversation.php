@@ -28,6 +28,9 @@ class TranslationConversation
 
     public const CANCEL = 'translation-cancel';
 
+    /** "Sí, mándamela": its tap reopens WhatsApp's 24-hour window. */
+    public const KEEP = 'translation-keep';
+
     private const GOING = [TranslationStatus::AwaitingPayment, TranslationStatus::InProgress, TranslationStatus::Ready];
 
     public function __construct(private WhatsAppClient $whatsApp, private TranslationDesk $desk, private OrderCollector $collector) {}
@@ -147,6 +150,15 @@ class TranslationConversation
         return preg_match('/\b(traducir\w*|traduc(en|es|e|eme|elo)|traduzca[ns]?|traduccion(es)?)\b/', $text) === 1;
     }
 
+    /**
+     * "¿Cómo vas?", "¿ya está?", "¿y mi archivo?": only about a translation when they have one going.
+     */
+    public static function asksHowItGoes(string $text): bool
+    {
+        return preg_match('/\b(imprim\w*|impresion(es)?|copias?)\b/', $text) !== 1
+            && preg_match('/\b(como (vas?|van)|ya (esta|estan|estara|quedo|quedaron|mero|termin\w+|la tienes?|la tienen)|mi (archivo|documento|libro|manual)|cuando (esta|estara|queda|me la)|cuanto (le )?falta)\b/', $text) === 1;
+    }
+
     public function forget(Customer $customer): void
     {
         $draft = Translation::draftFor($customer);
@@ -162,12 +174,19 @@ class TranslationConversation
 
             return true;
         }
-        if (! self::asksToTranslate($text)) {
+        $asksHowItGoes = $input === self::KEEP || self::asksHowItGoes($text);
+        if (! $asksHowItGoes && ! self::asksToTranslate($text)) {
             return false;
         }
 
+        // Their message let the bot write again and the translation just went out: that is the answer.
+        $asksForNew = $input !== self::KEEP && preg_match('/\b(traducir\w*|otra|nueva)\b/', $text) === 1;
+        if (! $asksForNew && Translation::query()->where('customer_id', $customer->id)->where('delivered_at', '>=', now()->subMinute())->exists()) {
+            return true;
+        }
+
         // "¿Ya está mi traducción?" is about the one going, not a new one.
-        $current = preg_match('/\b(traducir\w*|otra|nueva)\b/', $text) === 1 ? null : Translation::query()
+        $current = $asksForNew ? null : Translation::query()
             ->where('customer_id', $customer->id)
             ->whereIn('status', self::GOING)
             ->with(['provider', 'business'])
@@ -178,13 +197,18 @@ class TranslationConversation
                 TranslationStatus::AwaitingPayment => "Tu traducción *{$current->folio}* espera tu pago.\n\n".TranslationDesk::paymentText($current),
                 TranslationStatus::InProgress => $current->isLate()
                     ? "Tu traducción *{$current->folio}* está por terminarse. Te la mando por aquí en cuanto quede."
-                    : "Tu traducción *{$current->folio}* está en proceso. Te la entregamos a más tardar ".TranslationDesk::when($current->due_at).'.',
+                    : "Tu traducción *{$current->folio}* sigue en proceso. Te la entregamos a más tardar ".TranslationDesk::when($current->due_at).'. Te la mando por aquí en cuanto quede.',
                 default => "Tu traducción *{$current->folio}* ya está lista. Pídela en el mostrador con tu folio.",
             });
 
             return true;
         }
-        if (! $business->translates()) {
+        if ($input === self::KEEP) {
+            $this->whatsApp->sendText($business, $customer, 'Esa traducción ya te la entregamos. Si no la encuentras, pídela en el mostrador con tu folio.');
+
+            return true;
+        }
+        if ($asksHowItGoes && ! self::asksToTranslate($text) || ! $business->translates()) {
             return false;
         }
         $this->start($business, $customer);

@@ -27,6 +27,9 @@ class TranslationDesk
     /** Days an accepted translation waits for its payment. */
     public const PAYMENT_DAYS = 7;
 
+    /** The customer's own message is what lets the bot write to them a day later. */
+    private const ASK_US = 'Ese día escríbeme *¿cómo vas?* y te la mando por aquí en cuanto esté lista.';
+
     /** Button that turns a finished translation into a print order. */
     public const PRINT_PREFIX = 'translation-print:';
 
@@ -96,7 +99,7 @@ class TranslationDesk
         return ($translation->payment_link !== null
             ? "Paga {$total} en línea: {$translation->payment_link}\n\nTambién puedes pagar {$counter}."
             : "Paga {$total} {$counter}.")
-            ."\n\nTe la entregamos 1 día después de tu pago.";
+            ."\n\nTe la entregamos 1 día después de tu pago. ".self::ASK_US;
     }
 
     /**
@@ -129,7 +132,7 @@ class TranslationDesk
         $translation->refresh();
 
         if ($paid) {
-            $this->tellCustomer($translation, "Recibimos tu pago de la traducción *{$translation->folio}*. Te la entregamos a más tardar ".self::when($translation->due_at).'.');
+            $this->tellCustomer($translation, "Recibimos tu pago de la traducción *{$translation->folio}*. Te la entregamos a más tardar ".self::when($translation->due_at).'. '.self::ASK_US);
             if ($via === Translation::VIA_MERCADO_PAGO) {
                 $this->tellProvider($translation, 'Pagaron en línea, ya puedes traducir');
             }
