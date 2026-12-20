@@ -57,6 +57,22 @@ class WhatsAppClient
     }
 
     /**
+     * An MP4 already uploaded with uploadMedia(), with a short caption.
+     */
+    public function sendVideo(Business $business, Customer $customer, string $mediaId, string $caption): ?string
+    {
+        return $this->send($business, $customer, 'video', ['video' => ['id' => $mediaId, 'caption' => Str::limit($caption, 1024, '')]], $caption);
+    }
+
+    /**
+     * A file already uploaded with uploadMedia().
+     */
+    public function sendDocument(Business $business, Customer $customer, string $mediaId, string $filename): ?string
+    {
+        return $this->send($business, $customer, 'document', ['document' => ['id' => $mediaId, 'filename' => $filename]], $filename);
+    }
+
+    /**
      * A list of up to 10 options (titles up to 24 characters) behind a button.
      *
      * @param  array<string, string>  $rows  [id => title]

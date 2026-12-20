@@ -43,6 +43,18 @@ class OrderCollector
         }
 
         $location = $business->locationForCustomerUploads() ?? throw MediaRejected::businessNotReady();
+
+        return $this->add($business, $customer, $location, $this->fetch($mediaId, $filename), $filename, $mediaId);
+    }
+
+    /**
+     * Download a file the customer sent by WhatsApp and get it ready to keep.
+     *
+     * @throws MediaRejected when the bot cannot accept it (the message is for the customer)
+     * @throws RequestException when Meta could not hand over the file
+     */
+    public function fetch(string $mediaId, ?string $filename): PreparedFile
+    {
         $maxBytes = config('whatsapp.max_media_kb') * 1024;
 
         $info = $this->whatsApp->mediaInfo($mediaId);
@@ -58,7 +70,7 @@ class OrderCollector
             throw MediaRejected::tooLarge(config('whatsapp.max_media_kb'));
         }
 
-        return $this->add($business, $customer, $location, $this->files->prepare($contents, $info['mime'], $filename), $filename, $mediaId);
+        return $this->files->prepare($contents, $info['mime'], $filename);
     }
 
     /**

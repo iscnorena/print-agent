@@ -54,7 +54,7 @@
         .brand-name { display: flex; flex-direction: column; line-height: 1.2; }
         .brand-name strong { font-size: 16px; font-weight: 700; }
         .brand-name span { font-size: 13px; color: var(--muted); }
-        .nav { display: flex; gap: 4px; flex-grow: 1; }
+        .nav { display: flex; flex-wrap: wrap; gap: 4px; flex-grow: 1; }
         .nav a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: var(--ink-2); font-size: 14px; font-weight: 600; text-decoration: none; }
         .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
         .account { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }

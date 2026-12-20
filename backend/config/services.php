@@ -37,6 +37,15 @@ return [
     ],
 
     /*
+    | Online payments for translations (Checkout Pro): https://www.mercadopago.com.mx/developers/panel/app
+    | Webhook: https://<base domain>/api/webhook/mercadopago, event "Pagos". Without both, customers pay at the counter.
+    */
+    'mercadopago' => [
+        'token' => env('MERCADOPAGO_ACCESS_TOKEN'),
+        'webhook_secret' => env('MERCADOPAGO_WEBHOOK_SECRET'),
+    ],
+
+    /*
     | Free images for the counter's "Buscar imagen": key from https://pixabay.com/api/docs/
     */
     'pixabay' => [

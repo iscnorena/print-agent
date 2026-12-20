@@ -109,7 +109,7 @@
         // Avoid sending twice on a double tap.
         document.querySelectorAll('form[data-once]').forEach((form) => {
             form.addEventListener('submit', () => {
-                const button = form.querySelector('button[type=submit]');
+                const button = form.querySelector('button[type=submit]') ?? (form.id ? document.querySelector(`button[form="${form.id}"]`) : null);
                 if (!button) return;
                 button.disabled = true;
                 button.textContent = 'Enviando…';

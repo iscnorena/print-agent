@@ -19,6 +19,6 @@ return [
     // Optional street address; the pages leave it out while it is empty.
     'address' => env('PRIVACY_ADDRESS'),
 
-    'updated_at' => '7 de diciembre de 2026',
+    'updated_at' => '18 de diciembre de 2026',
 
 ];

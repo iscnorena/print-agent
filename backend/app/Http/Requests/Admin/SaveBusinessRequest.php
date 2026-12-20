@@ -42,6 +42,14 @@ class SaveBusinessRequest extends FormRequest
             $this->merge(['whatsapp_phone_number_id' => null, 'bot_whatsapp' => null]);
         }
 
+        if ($this->has('translation_shown')) {
+            $this->merge(['offers_translation' => $this->boolean('offers_translation')]);
+        }
+
+        if ($this->has('logo_shown')) {
+            $this->merge(['offers_logo' => $this->boolean('offers_logo')]);
+        }
+
         // The form sends the activities left on; what is stored is the ones turned off.
         if ($this->has('activities_shown')) {
             $on = array_map(strval(...), (array) $this->input('activities', []));
@@ -129,6 +137,8 @@ class SaveBusinessRequest extends FormRequest
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
             'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
             'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',
+            'price_translation.*' => 'Escribe el precio por página, de 0.50 a 1000 pesos.',
+            'price_logo.*' => 'Escribe el precio por logo, de 10 a 10000 pesos.',
             'opening_hours.*.*.required' => 'Escribe la hora de apertura y la de cierre, o marca el día como cerrado.',
             'opening_hours.*.*.date_format' => 'Escribe las horas así: 09:00.',
         ];
