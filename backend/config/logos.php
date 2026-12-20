@@ -16,4 +16,9 @@ return [
     */
     'business' => env('LOGOS_BUSINESS', 'gabbana'),
 
+    /*
+    | Phones (10 digits, separated by commas) that see "Animar mi logo" where it is still off.
+    */
+    'pilot_phones' => array_values(array_filter(array_map('trim', explode(',', (string) env('LOGOS_PILOT_PHONES', ''))))),
+
 ];

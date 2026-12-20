@@ -12,14 +12,23 @@ return new class extends Migration
      */
     public function up(): void
     {
+        Schema::table('businesses', function (Blueprint $table) {
+            $table->boolean('offers_logo')->default(false);
+        });
+
         Schema::create('logo_orders', function (Blueprint $table) {
             $table->id();
             $table->foreignId('business_id')->constrained()->cascadeOnDelete();
             // Null for one created from the console.
             $table->foreignId('customer_id')->nullable()->constrained()->cascadeOnDelete();
-            $table->string('logo_name');
-            $table->string('logo_path');
-            $table->string('logo_mime', 40);
+            $table->string('status', 20)->index();
+            $table->string('folio', 30)->nullable()->index();
+            $table->string('logo_name')->nullable();
+            $table->string('logo_path')->nullable();
+            $table->string('logo_mime', 40)->nullable();
+            // The one the customer wants.
+            $table->string('animation', 20)->nullable();
+            $table->timestamp('accepted_at')->nullable();
             $table->timestamp('paid_at')->nullable();
             $table->timestamp('files_deleted_at')->nullable();
             $table->timestamps();
@@ -35,6 +44,8 @@ return new class extends Migration
             $table->unsignedTinyInteger('attempts')->default(0);
             $table->timestamp('taken_at')->nullable();
             $table->timestamp('finished_at')->nullable();
+            // When the customer learned how it went.
+            $table->timestamp('told_at')->nullable();
             $table->string('video_path')->nullable();
             // For the customer when the logo is no good; for the shop when a person has to look.
             $table->string('message', 500)->nullable();
@@ -46,5 +57,8 @@ return new class extends Migration
     {
         Schema::dropIfExists('logo_renders');
         Schema::dropIfExists('logo_orders');
+        Schema::table('businesses', function (Blueprint $table) {
+            $table->dropColumn('offers_logo');
+        });
     }
 };

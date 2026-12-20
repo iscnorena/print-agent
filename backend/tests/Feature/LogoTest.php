@@ -32,9 +32,17 @@ beforeEach(function () {
     $this->withToken('secreto');
 });
 
+function openLogo(string $contents, string $name): LogoOrder
+{
+    $order = test()->desk->start(test()->gabbana, null);
+    test()->desk->keepLogo($order, $contents, $name);
+
+    return $order;
+}
+
 function logoRender(LogoAnimation $animation = LogoAnimation::Pieces): LogoRender
 {
-    return test()->desk->request(test()->desk->open(test()->gabbana, null, LOGO_SVG, 'logo.svg'), $animation);
+    return test()->desk->request(openLogo(LOGO_SVG, 'logo.svg'), $animation);
 }
 
 function putVideo(LogoRender $render, string $body = "\0\0\0\x18ftypisom-video")
@@ -153,12 +161,13 @@ it('does not count the worker\'s polling against its notices', function () {
 
 it('tells logos by what they are, not by their name', function (string $contents, ?string $mime) {
     if ($mime === null) {
-        expect(fn () => $this->desk->open($this->gabbana, null, $contents, 'logo.png'))->toThrow(MediaRejected::class);
-        expect(LogoOrder::count())->toBe(0);
+        expect(fn () => openLogo($contents, 'logo.png'))->toThrow(MediaRejected::class);
+        Storage::disk('local')->assertDirectoryEmpty('logos');
+        expect(LogoOrder::sole()->logo_path)->toBeNull();
 
         return;
     }
-    $order = $this->desk->open($this->gabbana, null, $contents, '../../x\\logo.exe');
+    $order = openLogo($contents, '../../x\\logo.exe');
     expect($order->logo_mime)->toBe($mime)->and($order->logo_name)->toBe('logo.exe')->and($order->logo_path)->not->toContain('exe');
     Storage::disk('local')->assertExists($order->logo_path);
 })->with([
@@ -173,7 +182,7 @@ it('tells logos by what they are, not by their name', function (string $contents
 
 it('only draws the outline of an SVG', function () {
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
-    $order = $this->desk->open($this->gabbana, null, $png, 'logo.png');
+    $order = openLogo($png, 'logo.png');
 
     expect(fn () => $this->desk->request($order, LogoAnimation::Draw))->toThrow(InvalidArgumentException::class);
     expect(logoRender(LogoAnimation::Draw)->status)->toBe(LogoRenderStatus::Queued);

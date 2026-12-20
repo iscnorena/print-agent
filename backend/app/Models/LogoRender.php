@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One video of a logo, made by the worker outside this server's web process.
  */
-#[Fillable(['logo_order_id', 'animation', 'is_final', 'background', 'status', 'attempts', 'taken_at', 'finished_at', 'video_path', 'message'])]
+#[Fillable(['logo_order_id', 'animation', 'is_final', 'background', 'status', 'attempts', 'taken_at', 'finished_at', 'told_at', 'video_path', 'message'])]
 class LogoRender extends Model
 {
     /**
@@ -42,6 +42,7 @@ class LogoRender extends Model
             'attempts' => 'integer',
             'taken_at' => 'datetime',
             'finished_at' => 'datetime',
+            'told_at' => 'datetime',
         ];
     }
 }

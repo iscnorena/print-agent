@@ -35,15 +35,18 @@ class CreateTestLogo extends Command
             return self::FAILURE;
         }
 
+        $order = $desk->start($business, null);
         try {
-            $order = $desk->open($business, null, (string) file_get_contents($file), basename($file));
+            $desk->keepLogo($order, (string) file_get_contents($file), basename($file));
         } catch (MediaRejected $e) {
+            $order->delete();
             $this->error($e->getMessage());
 
             return self::FAILURE;
         }
         if ($animation->needsSvg() && ! $order->isSvg()) {
             $desk->deleteFiles($order);
+            $order->delete();
             $this->error('That animation needs an SVG.');
 
             return self::FAILURE;

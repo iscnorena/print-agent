@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -263,6 +263,15 @@ class Business extends Model
     public function translates(): bool
     {
         return $this->offers_translation && $this->sender()->offers_translation;
+    }
+
+    /**
+     * Whether this customer can order an animated logo here. The pilot's phones can before it opens to everybody.
+     */
+    public function animatesLogos(Customer $customer): bool
+    {
+        return ($this->offers_logo && $this->sender()->offers_logo)
+            || ($customer->phone !== null && in_array($customer->phone, config('logos.pilot_phones'), true));
     }
 
     /**
@@ -596,6 +605,7 @@ class Business extends Model
             'price_color_full' => 'decimal:2',
             'price_oficio_extra' => 'decimal:2',
             'offers_translation' => 'boolean',
+            'offers_logo' => 'boolean',
             'price_translation' => 'decimal:2',
             'file_retention_days' => 'integer',
             'disabled_activities' => 'array',

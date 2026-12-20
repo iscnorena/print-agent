@@ -3,8 +3,10 @@
 namespace App\Services\Logos;
 
 use App\Enums\LogoAnimation;
+use App\Enums\LogoOrderStatus;
 use App\Enums\LogoRenderStatus;
 use App\Exceptions\MediaRejected;
+use App\Jobs\TellLogoResult;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\LogoOrder;
@@ -36,12 +38,18 @@ class LogoDesk
 
     public function __construct(private TelegramClient $telegram) {}
 
+    public function start(Business $business, ?Customer $customer): LogoOrder
+    {
+        return LogoOrder::create(['business_id' => $business->id, 'customer_id' => $customer?->id, 'status' => LogoOrderStatus::AwaitingLogo]);
+    }
+
     /**
-     * Keep the file exactly as it came: turning it into a PDF, as for printing, would lose the transparency.
+     * Keep the file exactly as it came: turning it into a PDF, as for printing, would lose the
+     * transparency. Sending another one replaces it.
      *
      * @throws MediaRejected when it is no logo we can animate (the message is for the customer)
      */
-    public function open(Business $business, ?Customer $customer, string $contents, ?string $name): LogoOrder
+    public function keepLogo(LogoOrder $order, string $contents, ?string $name): void
     {
         if (strlen($contents) > self::MAX_LOGO_BYTES) {
             throw new MediaRejected('Tu logo pesa más de 10 MB. Mándame uno más ligero, en PNG o SVG.');
@@ -51,18 +59,19 @@ class LogoDesk
             throw new MediaRejected('Ese archivo no me sirve para animarlo. Mándame tu logo en PNG, SVG, JPG o WebP.');
         }
 
-        $order = LogoOrder::create([
-            'business_id' => $business->id,
-            'customer_id' => $customer?->id,
+        $disk = Storage::disk(config('printing.disk'));
+        $old = $order->logo_path;
+        $path = $order->storageDir().'/'.Str::uuid().'.'.self::EXTENSIONS[$mime];
+        $disk->put($path, $contents);
+        $order->update([
+            'status' => LogoOrderStatus::Choosing,
             'logo_name' => mb_substr(trim(basename(str_replace('\\', '/', (string) $name))), -200) ?: 'logo.'.self::EXTENSIONS[$mime],
-            'logo_path' => '',
+            'logo_path' => $path,
             'logo_mime' => $mime,
         ]);
-        $path = $order->storageDir().'/'.Str::uuid().'.'.self::EXTENSIONS[$mime];
-        Storage::disk(config('printing.disk'))->put($path, $contents);
-        $order->update(['logo_path' => $path]);
-
-        return $order;
+        if ($old !== null) {
+            $disk->delete($old);
+        }
     }
 
     /**
@@ -77,12 +86,54 @@ class LogoDesk
             throw new InvalidArgumentException('The final video is made once the order is paid.');
         }
 
+        if (! $final) {
+            $order->update(['status' => LogoOrderStatus::Rendering]);
+        }
+
         return $order->renders()->create([
             'animation' => $animation,
             'is_final' => $final,
             'background' => $background,
             'status' => LogoRenderStatus::Queued,
         ]);
+    }
+
+    /**
+     * Samples of the last 24 hours; the ones that failed do not count against the customer.
+     */
+    public function samplesToday(Customer $customer): int
+    {
+        return LogoRender::query()
+            ->whereHas('order', fn ($query) => $query->where('customer_id', $customer->id))
+            ->where('is_final', false)
+            ->where('status', '!=', LogoRenderStatus::Failed)
+            ->where('created_at', '>', now()->subDay())
+            ->count();
+    }
+
+    /**
+     * The customer wants this sample: folio, and a notice for the shop to charge it.
+     */
+    public function choose(LogoOrder $order, LogoRender $sample): void
+    {
+        $phone = (string) $order->customer?->phone;
+        $order->update([
+            'status' => LogoOrderStatus::Chosen,
+            'folio' => 'L'.$order->id.($phone !== '' ? '-'.substr($phone, -4) : ''),
+            'animation' => $sample->animation,
+            'accepted_at' => now(),
+        ]);
+        $owner = $order->business->sender();
+        $this->tell($owner, "Quieren un logo animado, falta cobrarlo\nFolio {$order->folio} · {$sample->animation->label()}"
+            .($order->business_id !== $owner->id ? "\nPedido en {$order->business->name}" : '')
+            .($phone !== '' ? "\nhttps://wa.me/52{$phone}" : ''));
+    }
+
+    public function cancel(LogoOrder $order): void
+    {
+        // One the worker already has ends by itself, and nobody hears about it.
+        $order->renders()->where('status', LogoRenderStatus::Queued)->delete();
+        $order->update(['status' => LogoOrderStatus::Cancelled]);
     }
 
     /**
@@ -158,8 +209,27 @@ class LogoDesk
         }
 
         if ($status === LogoRenderStatus::Review) {
-            $this->tell($render->order->business->sender(), "Un logo animado necesita que lo revises\nPedido {$render->order->id}, {$render->animation->label()}\n{$render->message}");
+            $this->tell($render->order->business->sender(), "Un logo animado necesita que lo revises\nMuestra {$render->id}, {$render->animation->label()}\n{$render->message}");
         }
+        $this->tellCustomer($render);
+
+        return true;
+    }
+
+    /**
+     * What a person decided about a sample in review: send it, or say why not. False when it cannot be done.
+     */
+    public function resolve(LogoRender $render, ?string $rejection): bool
+    {
+        if ($render->status !== LogoRenderStatus::Review || ($rejection === null && $render->video_path === null)) {
+            return false;
+        }
+        $render->update([
+            'status' => $rejection === null ? LogoRenderStatus::Done : LogoRenderStatus::Failed,
+            'message' => $rejection ?? $render->message,
+            'told_at' => null,
+        ]);
+        $this->tellCustomer($render);
 
         return true;
     }
@@ -178,6 +248,13 @@ class LogoDesk
     {
         Storage::disk(config('printing.disk'))->deleteDirectory($order->storageDir());
         $order->update(['files_deleted_at' => now()]);
+    }
+
+    private function tellCustomer(LogoRender $render): void
+    {
+        if ($render->order->customer_id !== null && ! $render->is_final) {
+            TellLogoResult::dispatch($render->id)->onQueue(config('whatsapp.queue'));
+        }
     }
 
     private function tell(Business $business, string $text): bool
