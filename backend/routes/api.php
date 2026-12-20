@@ -41,6 +41,6 @@ Route::prefix('logos')
         Route::post('siguiente', 'next')->name('next');
         Route::post('aviso', 'notice')->middleware('throttle:10,60,logos-notice')->name('notice');
         Route::get('{render}/logo', 'logo')->whereNumber('render')->name('logo');
-        Route::put('{render}/video', 'video')->whereNumber('render')->name('video');
+        Route::put('{render}/video/{format?}', 'video')->whereNumber('render')->whereIn('format', ['cuadrado', 'vertical'])->name('video');
         Route::post('{render}/estado', 'status')->whereNumber('render')->name('status');
     });

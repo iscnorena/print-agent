@@ -30,7 +30,7 @@ class TellLogoResult implements ShouldQueue
 
         // Same lock as incoming messages, so an answer and the sample never cross.
         $told = Cache::lock("whatsapp-customer:{$customer->business_id}:{$customer->wa_id}", 150)
-            ->block(30, fn (): bool => $conversation->tell(LogoRender::with(['order.business', 'order.customer'])->findOrFail($this->renderId)));
+            ->block(30, fn (): bool => $conversation->tell(LogoRender::with(['order.business', 'order.provider', 'order.customer'])->findOrFail($this->renderId)));
         if (! $told) {
             // Meta failed. After the last try it goes out with the customer's next message.
             $this->release(60);

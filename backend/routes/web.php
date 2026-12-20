@@ -10,6 +10,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\CashController;
 use App\Http\Controllers\Operator\ImageSearchController;
+use App\Http\Controllers\Operator\LogoController;
 use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PdfToolController;
 use App\Http\Controllers\Operator\PrintJobController;
@@ -74,6 +75,17 @@ Route::middleware('business')->group(function (): void {
             Route::post('cancel', 'cancel')->name('cancel');
             Route::get('files/{file}/original', 'original')->name('original');
             Route::get('files/{file}/result', 'result')->name('result');
+        });
+        Route::get('logos', [LogoController::class, 'index'])->name('logos');
+        Route::prefix('logos/{logoOrder}')->whereNumber(['logoOrder', 'render'])->name('logos.')->controller(LogoController::class)->group(function (): void {
+            Route::post('approve', 'approve')->name('approve');
+            Route::post('reject', 'reject')->name('reject');
+            Route::post('remake', 'remake')->name('remake');
+            Route::post('paid', 'paid')->name('paid');
+            Route::post('delivered', 'delivered')->name('delivered');
+            Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('original', 'original')->name('original');
+            Route::get('videos/{render}/{format}', 'video')->whereIn('format', ['cuadrado', 'vertical'])->name('video');
         });
         Route::get('reports', [ReportController::class, 'index'])->name('reports');
         Route::get('images', [ImageSearchController::class, 'index'])->middleware('throttle:30,1')->name('images');

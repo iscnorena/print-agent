@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\LogoAnimation;
+use App\Enums\LogoOrderStatus;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Services\Logos\LogoDesk;
@@ -54,7 +55,7 @@ class CreateTestLogo extends Command
 
         $final = (bool) $this->option('final');
         if ($final) {
-            $order->update(['paid_at' => now()]);
+            $order->update(['status' => LogoOrderStatus::Paid, 'animation' => $animation, 'paid_at' => now()]);
         }
         $render = $desk->request($order, $animation, $final);
         $this->info("Logo order #{$order->id}, render #{$render->id} queued.");

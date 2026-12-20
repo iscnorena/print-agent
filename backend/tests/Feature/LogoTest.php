@@ -69,7 +69,7 @@ it('goes from the queue to a finished video', function () {
     $this->travel(40)->seconds();
 
     $this->postJson('/api/logos/siguiente')->assertOk()
-        ->assertExactJson(['id' => (string) $render->id, 'animacion' => 'piezas', 'tipo' => 'muestra', 'fondo' => null, 'espera' => 40]);
+        ->assertExactJson(['id' => (string) $render->id, 'animacion' => 'piezas', 'tipo' => 'muestra', 'formatos' => ['cuadrado'], 'fondo' => null, 'espera' => 40]);
     $this->postJson('/api/logos/siguiente')->assertNoContent();
     expect($this->get("/api/logos/{$render->id}/logo")->assertOk()->getContent())->toBe(LOGO_SVG);
 
@@ -122,7 +122,7 @@ it('makes the clean video only for a paid order', function () {
 
     $render->order->update(['paid_at' => now()]);
     $this->desk->request($render->order, LogoAnimation::Shine, final: true, background: '#ffffff');
-    $this->postJson('/api/logos/siguiente')->assertJsonPath('tipo', 'final')->assertJsonPath('fondo', '#ffffff');
+    $this->postJson('/api/logos/siguiente')->assertJsonPath('tipo', 'final')->assertJsonPath('formatos', ['cuadrado', 'vertical'])->assertJsonPath('fondo', '#ffffff');
 });
 
 it('does not take a report without its video as done', function () {

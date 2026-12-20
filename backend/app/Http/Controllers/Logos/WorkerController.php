@@ -28,6 +28,7 @@ class WorkerController extends Controller
             'id' => (string) $render->id,
             'animacion' => $render->animation->value,
             'tipo' => $render->withoutWatermark() ? 'final' : 'muestra',
+            'formatos' => array_keys($render->videos()),
             'fondo' => $render->background,
             'espera' => (int) $render->created_at->diffInSeconds(now(), true),
         ]);
@@ -41,13 +42,14 @@ class WorkerController extends Controller
         return response($logo, 200, ['Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff']);
     }
 
-    public function video(Request $request, int $render, LogoDesk $desk): Response
+    public function video(Request $request, LogoDesk $desk, int $render, string $format = 'cuadrado'): Response
     {
         $render = $this->taken($render);
+        abort_unless(array_key_exists($format, $render->videos()), 404);
         $mp4 = $request->getContent();
         abort_if(strlen($mp4) > LogoDesk::MAX_VIDEO_BYTES, 413);
         abort_unless(substr($mp4, 4, 4) === 'ftyp', 422, 'Not an MP4.');
-        $desk->keepVideo($render, $mp4);
+        $desk->keepVideo($render, $mp4, $format);
 
         return response()->noContent();
     }
@@ -60,7 +62,7 @@ class WorkerController extends Controller
             'avisos' => ['nullable', 'array', 'max:20'],
             'avisos.*' => ['string', 'max:2000'],
         ]);
-        $desk->finish(LogoRender::with('order.business')->findOrFail($render), match ($data['estado']) {
+        $desk->finish(LogoRender::with(['order.business', 'order.provider'])->findOrFail($render), match ($data['estado']) {
             'listo' => LogoRenderStatus::Done,
             'revisar' => LogoRenderStatus::Review,
             'error' => LogoRenderStatus::Failed,

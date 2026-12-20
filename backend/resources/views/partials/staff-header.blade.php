@@ -1,4 +1,4 @@
-{{-- Header for logged-in staff. $active: "counter" | "pdf" | "translations" | "cash" | "reports" | "waste" | "admin" | "bank". --}}
+{{-- Header for logged-in staff. $active: "counter" | "pdf" | "translations" | "logos" | "cash" | "reports" | "waste" | "admin" | "bank". --}}
 <header class="topbar">
     <div class="topbar-inner">
         <span class="brand">
@@ -11,6 +11,9 @@
                 <a href="{{ route('operator.pdf-tools.index') }}" @if ($active === 'pdf') aria-current="page" @endif>PDF</a>
                 @if ($business->translates() || $active === 'translations')
                     <a href="{{ route('operator.print-jobs.translations') }}" @if ($active === 'translations') aria-current="page" @endif>Traducciones</a>
+                @endif
+                @if ($active === 'logos' || $business->sellsLogos())
+                    <a href="{{ route('operator.print-jobs.logos') }}" @if ($active === 'logos') aria-current="page" @endif>Logos</a>
                 @endif
                 <a href="{{ route('operator.print-jobs.cash') }}" @if ($active === 'cash') aria-current="page" @endif>Caja</a>
                 <a href="{{ route('operator.print-jobs.reports') }}" @if ($active === 'reports') aria-current="page" @endif>Reportes</a>

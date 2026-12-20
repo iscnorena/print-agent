@@ -119,7 +119,7 @@ it('takes the logo, sends the sample by itself and holds the one they like', fun
     expect(logoBotSaid())->toContain('act:logo')->toContain('Animar mi logo');
 
     logoCustomerTaps('act:logo');
-    expect(logoBotSaid())->toContain('documento')->toContain('tienes permiso');
+    expect(logoBotSaid())->toContain('documento')->toContain('tienes permiso')->toContain('$500');
     logoCustomerSendsFile();
     expect(logoBotSaid())->toContain('logo-anim:trazo')->toContain('logo-anim:brillo')
         ->and(Order::count())->toBe(0);
@@ -137,11 +137,11 @@ it('takes the logo, sends the sample by itself and holds the one they like', fun
         ->and($order->animation->value)->toBe('piezas')
         ->and($order->paid_at)->toBeNull()
         ->and(logoBotSaid())->toContain($order->folio);
-    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'telegram') && str_contains($request['text'], 'falta cobrarlo') && str_contains($request['text'], 'wa.me/527441234567'));
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'telegram') && str_contains($request['text'], 'falta que lo paguen') && str_contains($request['text'], '$500') && str_contains($request['text'], '/print/logos'));
 
     // The button again, once it is held.
     logoCustomerTaps("logo-accept:{$render->id}");
-    expect(logoBotSaid())->toContain('Ya tengo apartado')->and(LogoOrder::count())->toBe(1);
+    expect(logoBotSaid())->toContain('Tengo apartado')->and(LogoOrder::count())->toBe(1);
 });
 
 it('is off until the shop offers it, except for the pilot\'s phones', function () {

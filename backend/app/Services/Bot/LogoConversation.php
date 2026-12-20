@@ -10,7 +10,9 @@ use App\Models\Business;
 use App\Models\Customer;
 use App\Models\LogoOrder;
 use App\Models\LogoRender;
+use App\Models\Translation;
 use App\Services\Logos\LogoDesk;
+use App\Services\Orders\OrderQuote;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -54,12 +56,12 @@ class LogoConversation
         if ($draft !== null) {
             $this->desk->cancel($draft);
         }
-        $this->desk->start($business, $customer);
+        $order = $this->desk->start($business, $customer);
 
         $this->whatsApp->sendButtons(
             $business,
             $customer,
-            'Mándame tu logo y te lo regreso animado, en video. Te enseño una muestra antes de que decidas.'
+            'Mándame tu logo y te lo regreso animado. La muestra es gratis; si te gusta, los videos cuestan '.OrderQuote::money((float) $order->price).': uno cuadrado para publicaciones y uno vertical para historias.'
                 ."\n\nSale mejor si lo mandas como *documento*, en PNG o SVG. Como foto también sirve, pero puede perder calidad."
                 ."\n\nAl mandarlo confirmas que el logo es tuyo o que tienes permiso para usarlo.",
             [self::CANCEL => 'Cancelar'],
@@ -116,6 +118,9 @@ class LogoConversation
 
                 return true;
             }
+            if ($this->answersProgress($business, $customer, $text)) {
+                return true;
+            }
             if (! self::asksToAnimate($text) || ! $business->animatesLogos($customer)) {
                 return false;
             }
@@ -146,11 +151,12 @@ class LogoConversation
         $order = $render->order;
         $business = $order->business;
         $customer = $order->customer;
-        if ($customer === null || $render->is_final || $render->told_at !== null || in_array($render->status, LogoRenderStatus::pending(), true)) {
+        if ($customer === null || $render->told_at !== null || in_array($render->status, LogoRenderStatus::pending(), true)) {
             return true;
         }
-        // Cancelled meanwhile: nothing to say.
-        if ($order->status !== LogoOrderStatus::Rendering || $order->files_deleted_at !== null) {
+        // Cancelled, delivered by hand or made again meanwhile: nothing to say.
+        $awaited = $render->is_final ? LogoOrderStatus::Paid : LogoOrderStatus::Rendering;
+        if ($order->status !== $awaited || $order->files_deleted_at !== null || $order->renders()->where('id', '>', $render->id)->exists()) {
             $render->update(['told_at' => now()]);
 
             return true;
@@ -161,9 +167,9 @@ class LogoConversation
         }
 
         $sent = match ($render->status) {
-            LogoRenderStatus::Done => $this->sendSample($render),
+            LogoRenderStatus::Done => $render->is_final ? $this->sendFinal($render) : $this->sendSample($render),
             LogoRenderStatus::Failed => $this->askAnimation($order, trim('No pude hacer esa muestra. '.$render->message).' Elige otra animación o mándame tu logo en otro archivo.'),
-            default => $this->whatsApp->sendText($business, $customer, 'Tu logo necesita que lo vea una persona. Te mando la muestra por aquí en cuanto quede.') !== null,
+            default => $this->whatsApp->sendText($business, $customer, 'Tu logo necesita que lo vea una persona. Te lo mando por aquí en cuanto quede.') !== null,
         };
         if ($sent) {
             $render->update(['told_at' => now()]);
@@ -238,7 +244,6 @@ class LogoConversation
                 return true;
             }
             $this->desk->choose($order, $sample);
-            $this->whatsApp->sendText($order->business, $order->customer, "Va, tu folio es *{$order->folio}*. En un momento te escribimos con el precio y cómo pagarlo. Con tu pago te mando el video sin marca de agua.");
 
             return true;
         }
@@ -301,11 +306,81 @@ class LogoConversation
         $this->whatsApp->sendButtons(
             $order->business,
             $order->customer,
-            "¿Te gustó «{$render->animation->label()}»? El video final va sin marca de agua.",
+            "¿Te gustó «{$render->animation->label()}»? Por ".OrderQuote::money((float) $order->price).' te mando el video cuadrado y el vertical, sin marca de agua.',
             [self::ACCEPT_PREFIX.$render->id => 'Quiero este', self::ANOTHER => 'Probar otra', self::CANCEL => 'Cancelar'],
         );
 
         return true;
+    }
+
+    private function sendFinal(LogoRender $render): bool
+    {
+        $order = $render->order;
+        try {
+            // Both up before sending any, so a failure does not leave them with only one.
+            $media = [];
+            foreach ($render->videos() as $format => $path) {
+                $video = (string) Storage::disk(config('printing.disk'))->get((string) $path);
+                $media[$format] = $this->whatsApp->uploadMedia($order->business, $video, "logo-{$format}.mp4", 'video/mp4');
+            }
+        } catch (RequestException|ConnectionException $e) {
+            logger()->error('WhatsApp: could not deliver a logo', ['render_id' => $render->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+        foreach (['cuadrado' => 'Para publicaciones', 'vertical' => 'Para historias y estados'] as $format => $caption) {
+            if ($this->whatsApp->sendVideo($order->business, $order->customer, $media[$format], $caption) === null) {
+                return false;
+            }
+        }
+        $order->update(['status' => LogoOrderStatus::Delivered, 'delivered_at' => now()]);
+        $this->whatsApp->sendText($order->business, $order->customer, "Aquí están los videos de tu logo *{$order->folio}*. Guárdalos en tu celular, porque después de un tiempo los borro.");
+
+        return true;
+    }
+
+    /**
+     * "¿Cómo vas?", or the message of the shop's notice, about a logo they already chose.
+     */
+    private function answersProgress(Business $business, Customer $customer, string $text): bool
+    {
+        $aboutLogo = preg_match('/\b(recibir|como va|cuando esta|ya (esta|quedo)|donde esta|y)\b.*\bmi logo\b/', $text) === 1;
+        $general = preg_match('/^(como vas?|ya (esta|quedo)|cuanto falta)$/', $text) === 1;
+        if (! $aboutLogo && ! $general) {
+            return false;
+        }
+        $order = self::lastChosen($customer);
+        // "¿Cómo vas?" alone is about the translation when they also wait for one.
+        if ($order === null || ($general && ($order->status === LogoOrderStatus::Delivered || Translation::query()->where('customer_id', $customer->id)->whereNotNull('accepted_at')->whereNull('delivered_at')->whereNull('cancelled_at')->exists()))) {
+            return false;
+        }
+        // Writing to us is what let it go out just now.
+        if ($order->delivered_at?->gt(now()->subMinute()) !== true) {
+            $this->whatsApp->sendText($business, $customer, self::progress($order));
+        }
+
+        return true;
+    }
+
+    private static function progress(LogoOrder $order): string
+    {
+        return match ($order->status) {
+            LogoOrderStatus::Chosen => "Tengo apartado tu logo *{$order->folio}*.\n\n".LogoDesk::paymentText($order),
+            LogoOrderStatus::Paid => $order->inReview() !== null
+                ? "Una persona está viendo tu logo *{$order->folio}*. Te lo mando por aquí en cuanto quede."
+                : "Ya casi están los videos de tu logo *{$order->folio}*. Te los mando por aquí en cuanto queden.",
+            default => "Ya te mandé los videos de tu logo *{$order->folio}*; búscalos aquí arriba en el chat.",
+        };
+    }
+
+    private static function lastChosen(Customer $customer): ?LogoOrder
+    {
+        return LogoOrder::query()
+            ->where('customer_id', $customer->id)
+            ->whereIn('status', [LogoOrderStatus::Chosen, LogoOrderStatus::Paid, LogoOrderStatus::Delivered])
+            ->with(['business', 'provider', 'customer', 'renders'])
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -313,11 +388,14 @@ class LogoConversation
      */
     private function closedReply(Customer $customer, string $input): string
     {
-        $chosen = LogoOrder::query()->where('customer_id', $customer->id)->where('status', LogoOrderStatus::Chosen)->latest('id')->first();
+        $chosen = self::lastChosen($customer);
+        if ($chosen !== null && $input === self::CANCEL && $chosen->status === LogoOrderStatus::Chosen) {
+            $this->desk->cancel($chosen);
 
-        return $chosen !== null && $input !== self::CANCEL
-            ? "Ya tengo apartado tu logo con el folio *{$chosen->folio}*. Si quieres animar otro, escribe: animar mi logo"
-            : 'Ese logo ya no está activo. '.self::AGAIN;
+            return "Listo, cancelé tu logo *{$chosen->folio}*. ".self::AGAIN;
+        }
+
+        return $chosen !== null ? self::progress($chosen) : 'Ese logo ya no está activo. '.self::AGAIN;
     }
 
     private static function asksToAnimate(string $text): bool

@@ -243,6 +243,16 @@
                     @error('price_translation') <div class="error">{{ $message }}</div> @enderror
                 </fieldset>
 
+                <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Logos animados</legend>
+                    <span class="hint">El cliente manda su logo al bot y recibe gratis una muestra con marca de agua. Al pagar le llegan el video cuadrado y el vertical. Si el bot de otro negocio atiende a esta papelería, ese negocio cobra con su precio; los dos deben tenerla encendida.</span>
+                    <input type="hidden" name="logo_shown" value="1">
+                    <label class="check" style="margin-top: 10px;"><input type="checkbox" name="offers_logo" value="1" @checked(old('logo_shown') ? old('offers_logo') : $editing->offers_logo)> Ofrecer logos animados</label>
+                    <label for="price_logo" style="margin-top: 10px;">Precio por logo</label>
+                    <input id="price_logo" class="input" type="number" name="price_logo" value="{{ old('price_logo', (float) ($editing->price_logo ?? 500)) }}" min="10" max="10000" step="0.5" required style="width: 120px;">
+                    @error('price_logo') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
                 <label class="check">
                     <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active))>
                     Negocio activo <span class="hint">(si lo desactivas, sus páginas dejan de abrir)</span>

@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -102,6 +102,8 @@ class Business extends Model
             'is_active' => ['boolean'],
             'offers_translation' => ['sometimes', 'boolean'],
             'price_translation' => ['sometimes', 'numeric', 'min:0.5', 'max:1000'],
+            'offers_logo' => ['sometimes', 'boolean'],
+            'price_logo' => ['sometimes', 'numeric', 'min:10', 'max:10000'],
             'opening_hours' => ['sometimes', 'array'],
             'opening_hours.*' => ['nullable', 'array:0,1'],
             'opening_hours.*.*' => ['required', 'date_format:H:i'],
@@ -263,6 +265,14 @@ class Business extends Model
     public function translates(): bool
     {
         return $this->offers_translation && $this->sender()->offers_translation;
+    }
+
+    /**
+     * Whether the counter shows "Logos": the shop that charges them, also when only the pilot has ordered.
+     */
+    public function sellsLogos(): bool
+    {
+        return ! $this->isHosted() && ($this->offers_logo || LogoOrder::query()->where('provider_id', $this->id)->exists());
     }
 
     /**
@@ -606,6 +616,7 @@ class Business extends Model
             'price_oficio_extra' => 'decimal:2',
             'offers_translation' => 'boolean',
             'offers_logo' => 'boolean',
+            'price_logo' => 'decimal:2',
             'price_translation' => 'decimal:2',
             'file_retention_days' => 'integer',
             'disabled_activities' => 'array',

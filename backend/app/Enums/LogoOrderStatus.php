@@ -19,6 +19,11 @@ enum LogoOrderStatus: string
     /** They want it: to be paid. */
     case Chosen = 'chosen';
 
+    /** Its videos without the watermark are being made or waiting to go out. */
+    case Paid = 'paid';
+
+    case Delivered = 'delivered';
+
     case Cancelled = 'cancelled';
 
     /**

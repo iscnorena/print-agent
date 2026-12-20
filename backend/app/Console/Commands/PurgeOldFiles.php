@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\LogoOrderStatus;
 use App\Enums\LogoRenderStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PrintJobStatus;
@@ -119,16 +120,23 @@ class PurgeOldFiles extends Command
     }
 
     /**
-     * Logos and their videos, as long as any other file at their shop. Not while one is being made.
+     * Logos and their videos, as long as any other file at their shop. Not while one is being made,
+     * waits for its payment or is paid and not delivered.
      */
     private static function purgeLogos(LogoDesk $desk): void
     {
         LogoOrder::query()
+            ->where('status', LogoOrderStatus::Chosen)
+            ->where('accepted_at', '<=', now()->subDays(LogoDesk::PAYMENT_DAYS))
+            ->eachById(fn (LogoOrder $order) => $desk->cancel($order));
+
+        LogoOrder::query()
             ->whereNull('files_deleted_at')
+            ->whereNotIn('status', [LogoOrderStatus::Chosen, LogoOrderStatus::Paid])
             ->whereDoesntHave('renders', fn ($query) => $query->whereIn('status', LogoRenderStatus::pending()))
             ->with(['business', 'renders'])
             ->eachById(function (LogoOrder $order) use ($desk): void {
-                $last = $order->renders->max('finished_at') ?? $order->created_at;
+                $last = max($order->renders->max('finished_at') ?? $order->updated_at, $order->updated_at);
                 if ($last->lte(now()->subDays(max(1, (int) $order->business->file_retention_days)))) {
                     $desk->deleteFiles($order);
                 }
