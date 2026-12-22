@@ -221,7 +221,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
         // A new customer of a bot that serves other shops says first where they pick up.
         if ($order === null && ! self::asksForHours($input) && $customer->needsPickupChoice($host)) {
-            $pickup->ask($host, $customer, "Hola, soy el asistente de {$host->name}. Antes de empezar, ¿en qué papelería vas a recoger tus impresiones?");
+            $pickup->ask($host, $customer, "Hola, soy {$host->botIntroduction()}. Antes de empezar, ¿en qué papelería vas a recoger tus impresiones?");
 
             return null;
         }
@@ -457,12 +457,12 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     {
         // An "Apoyo" shop's customers never hear the host's name; a "Paquete" shop's hear its own.
         if (! $business->showsPrices()) {
-            $who = $business->isSupport() ? 'tu asistente para imprimir' : "el asistente de {$business->name}";
+            $who = $business->isSupport() ? 'tu asistente para imprimir' : $business->botIntroduction();
 
             return "Hola, soy {$who}. Mándame tus archivos o tus fotos y te los dejo listos para recoger en {$business->pickupPlace()}.";
         }
 
-        return "Hola, soy el asistente de {$business->name}. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.";
+        return "Hola, soy {$business->botIntroduction()}. Mándame tus archivos o tus fotos y te digo cuánto cuesta imprimirlos.";
     }
 
     public const PRINT_REPLY = 'Va. Mándame tus archivos o tus fotos; puedes mandar varios seguidos. Cuando terminen de llegar te digo cuánto cuesta.';

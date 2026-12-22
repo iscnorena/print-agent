@@ -294,3 +294,18 @@ it('keeps the account for transfers only when it is complete and its CLABE check
     $put(['transfer_bank' => '', 'transfer_clabe' => '', 'transfer_holder' => ''])->assertSessionHasNoErrors();
     expect($business->fresh()->acceptsTransfers())->toBeFalse();
 });
+
+it('saves the bot\'s name, or clears it', function () {
+    $business = Business::factory()->create(['name' => 'Gabbana', 'subdomain' => 'gabbana']);
+    $save = fn (string $name) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'bot_name' => $name,
+    ]);
+
+    $save('  Gabbana Bot ')->assertRedirect(route('admin.businesses.index'));
+    expect($business->fresh()->botIntroduction())->toBe('Gabbana Bot, el asistente de Gabbana');
+    $this->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('Nombre del bot')->assertSee('value="Gabbana Bot"', false);
+
+    $save(str_repeat('a', 31))->assertSessionHasErrors('bot_name');
+    $save('')->assertSessionHasNoErrors();
+    expect($business->fresh()->botIntroduction())->toBe('el asistente de Gabbana');
+});

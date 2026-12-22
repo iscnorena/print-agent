@@ -194,3 +194,8 @@ it('is turned on and off from the platform\'s panel', function () {
     $put([]);
     expect($this->gabbana->fresh()->guests_only)->toBeTrue();
 });
+
+it('asks for the code with the bot\'s own name when it has one', function () {
+    $this->gabbana->update(['bot_name' => 'Gabbana Bot']);
+    expect(guestWrites('Hola'))->toStartWith('Hola 👋 Soy Gabbana Bot, un asistente solo para invitados.')->toContain('Escribe tu código');
+});

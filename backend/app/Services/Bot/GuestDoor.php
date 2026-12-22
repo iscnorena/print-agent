@@ -83,7 +83,7 @@ class GuestDoor
     private function answer(Business $bot, Customer $customer, string $waId, ?string $text): string
     {
         if ($text === null || $bot->pickupInMessage($text) !== null || ! Guest::looksLikeCode($text)) {
-            return self::ASK;
+            return filled($bot->bot_name) ? str_replace('Este asistente es', "Soy {$bot->bot_name}, un asistente", self::ASK) : self::ASK;
         }
         if (RateLimiter::tooManyAttempts(self::key($bot, $customer), self::TRIES)) {
             return self::WAIT;

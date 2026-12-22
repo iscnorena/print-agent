@@ -198,6 +198,13 @@
                 </div>
 
                 <div class="field" style="max-width: 520px;">
+                    <label for="bot_name">Nombre del bot <span class="hint">(opcional)</span></label>
+                    <input id="bot_name" class="input" type="text" name="bot_name" value="{{ old('bot_name', $editing->bot_name) }}" maxlength="30" autocomplete="off" placeholder="Gabbana Bot">
+                    <span class="hint">Así se presenta en el saludo: "soy Gabbana Bot, el asistente de {{ $editing->name ?: 'Papelería Gabbana' }}". Las papelerías de Apoyo no lo usan.</span>
+                    @error('bot_name') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="field" style="max-width: 520px;">
                     <label for="watermark_text">Marca de agua de la vista previa <span class="hint">(opcional)</span></label>
                     <input id="watermark_text" class="input" type="text" name="watermark_text" value="{{ old('watermark_text', $editing->watermark_text) }}" maxlength="40" autocomplete="off" placeholder="{{ $editing->name ?: 'Papelería Gabbana' }}">
                     <span class="hint">Sale debajo de "VISTA PREVIA" en la imagen que el bot manda antes de confirmar. Si lo dejas vacío, usa el nombre del negocio.</span>
