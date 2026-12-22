@@ -6,7 +6,11 @@
             <span class="brand-name"><strong>{{ $business?->name ?? config('app.name') }}</strong></span>
         </span>
         <nav class="nav" aria-label="Principal">
-            @if ($business)
+            @if ($business && auth()->user()->isCashier())
+                @foreach ($business->cashierMenus() as $menu)
+                    <a href="{{ route($menu->route()) }}" @if ($active === $menu->value) aria-current="page" @endif>{{ $menu->label() }}</a>
+                @endforeach
+            @elseif ($business)
                 <a href="{{ route('operator.print-jobs.index') }}" @if ($active === 'counter') aria-current="page" @endif>Mostrador</a>
                 <a href="{{ route('operator.pdf-tools.index') }}" @if ($active === 'pdf') aria-current="page" @endif>PDF</a>
                 @if ($business->translates() || $active === 'translations')

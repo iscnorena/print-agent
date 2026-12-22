@@ -210,6 +210,7 @@
             </section>
         @endif
 
+        @unless (auth()->user()->isCashier())
         <section class="card stack" style="gap: 16px;" aria-labelledby="cashiers-title">
             <div class="stack" style="gap: 4px;">
                 <h2 id="cashiers-title" style="font-size: 18px;">Cajeras</h2>
@@ -288,5 +289,6 @@
                 </ul>
             </div>
         </section>
+        @endunless
     </main>
 @endsection

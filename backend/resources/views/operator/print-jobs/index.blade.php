@@ -70,6 +70,25 @@
             #qr-dialog { position: static; box-shadow: none; width: auto; }
             #qr-dialog .dialog-foot, #qr-dialog .icon-btn { display: none; }
         }
+        .switches { display: flex; flex-direction: column; }
+        .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; cursor: pointer; }
+        .switch + .switch, .cashier-accounts li + li { border-top: 1px solid var(--line-soft); }
+        .switch b, .cashier-accounts b { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+        .switch input { appearance: none; flex-shrink: 0; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--field); cursor: pointer; transition: background .15s; }
+        .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+        .switch input:checked { background: var(--accent); }
+        .switch input:checked::after { transform: translateX(18px); }
+        .switch:has(input:disabled), .switch input:disabled { cursor: not-allowed; }
+        .switch:has(input:disabled) b { color: var(--muted); }
+        .switch input:disabled { opacity: .5; }
+        .switch input:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
+        .cashier-accounts { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--line); }
+        .cashier-accounts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+        .cashier-accounts .hint { display: block; overflow-wrap: anywhere; }
+        .cashier-accounts .account-warn { color: var(--warn, #8A5300); font-weight: 600; }
+        .cashier-accounts .account-actions { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
+        .cashier-new summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-size: 14px; font-weight: 700; color: var(--accent-ink); }
+        @media (prefers-reduced-motion: reduce) { .switch input, .switch input::after { transition: none; } }
     </style>
 @endpush
 
@@ -136,7 +155,9 @@
                             @endif
                         </p>
                     </div>
-                    @if ($business->isClosedToday())
+                    @if (auth()->user()->isCashier())
+                        {{-- Closing the shop is not up to the cashiers. --}}
+                    @elseif ($business->isClosedToday())
                         <form method="POST" action="{{ route('operator.print-jobs.reopen') }}">
                             @csrf
                             <button type="submit" class="btn btn-ghost shop-toggle">Volver a abrir</button>
@@ -217,6 +238,9 @@
                 </section>
                 @endif
 
+                @unless (auth()->user()->isCashier())
+                @include('operator.print-jobs._cashier-screen')
+
                 <section class="card stack" style="gap: 10px;" aria-labelledby="phone-alerts-title">
                     <div class="stack" style="gap: 2px;">
                         <h2 id="phone-alerts-title" style="font-size: 15px;">Avisos en tu celular</h2>
@@ -283,6 +307,7 @@
                         <button type="submit" class="link-btn" style="color: var(--accent); font-weight: 700;">Hacer</button>
                     </form>
                 @endif
+                @endunless
 
                 @unless ($business->isHosted())
                 <section class="card row" style="flex-wrap: nowrap; gap: 14px;">

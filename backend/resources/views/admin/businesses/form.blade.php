@@ -360,7 +360,7 @@
                 @if ($users->isNotEmpty())
                     <ul class="stack" style="gap: 6px; list-style: none; padding: 0; margin: 0;">
                         @foreach ($users as $user)
-                            <li><strong>{{ $user->name }}</strong> <span class="muted">· {{ $user->email }}</span></li>
+                            <li><strong>{{ $user->name }}</strong> <span class="muted">· {{ $user->email }}{{ $user->isCashier() ? ', cajera' : '' }}</span></li>
                         @endforeach
                     </ul>
                 @else

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
 
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -19,9 +20,48 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    /** Every cashier account starts with it, and it only serves to choose another. */
+    public const FIRST_PIN = '1234';
+
+    /** Wrong PINs in a row before the account is locked until the counter resets it. */
+    public const PIN_TRIES = 10;
+
+    /** Where a cashier's session remembers which PIN opened it. */
+    public const PIN_SESSION_KEY = 'cashier_pin';
+
     public function isSuperadmin(): bool
     {
         return $this->role === UserRole::Superadmin;
+    }
+
+    public function isCashier(): bool
+    {
+        return $this->role === UserRole::Cashier;
+    }
+
+    /**
+     * Give this cashier account a PIN: the first one, or the one she chose. Unlocks it.
+     */
+    public function setPin(string $pin, bool $first): void
+    {
+        $this->password = $pin;
+        $this->must_change_pin = $first;
+        $this->pin_failures = 0;
+        $this->remember_token = Str::random(60);
+        $this->save();
+    }
+
+    public function pinLocked(): bool
+    {
+        return $this->isCashier() && $this->pin_failures >= self::PIN_TRIES;
+    }
+
+    /**
+     * Tells apart a session opened with another PIN, such as from before it was reset.
+     */
+    public function pinMark(): string
+    {
+        return hash('sha256', (string) $this->password);
     }
 
     /**
@@ -62,6 +102,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_pin' => 'boolean',
             'role' => UserRole::class,
         ];
     }

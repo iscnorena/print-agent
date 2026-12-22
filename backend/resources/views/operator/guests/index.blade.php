@@ -52,7 +52,7 @@
             <p class="muted">Registra a quien puede usar el bot de WhatsApp y dale su código. Solo funciona desde su propio celular.</p>
         </div>
 
-        @if (! $business->sender()->guests_only)
+        @if (! $business->sender()->guests_only && ! auth()->user()->isCashier())
             <div class="alert alert-warn">Ahora el bot está abierto a todos, con código o sin él. Para que solo entren tus invitados, se cambia en Configuración: «¿Quién puede usar el bot?».</div>
         @endif
 
@@ -140,11 +140,13 @@
                                         <button type="submit" class="link-btn" aria-label="Dar otro código a {{ $guest->name }}">Otro código</button>
                                     </form>
                                 @endif
+                                @unless (auth()->user()->isCashier())
                                 <form method="POST" action="{{ route('operator.print-jobs.guests.destroy', $guest) }}" data-name="{{ $guest->name }}" onsubmit="return confirm('¿Quitar a ' + this.dataset.name + '? Para volver a entrar necesitará registrarse otra vez.')">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="link-btn" aria-label="Quitar a {{ $guest->name }}">Quitar</button>
                                 </form>
+                                @endunless
                             </div>
                         </li>
                     @endforeach

@@ -9,4 +9,7 @@ enum UserRole: string
 
     /** Works the counter of one business. */
     case Operator = 'operator';
+
+    /** Works the counter with only the menus the shop turned on for its cashiers. */
+    case Cashier = 'cashier';
 }
