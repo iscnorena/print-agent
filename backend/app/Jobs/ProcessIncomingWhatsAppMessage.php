@@ -22,6 +22,7 @@ use App\Services\Bot\RaffleConversation;
 use App\Services\Bot\TopicConversation;
 use App\Services\Bot\TranslationConversation;
 use App\Services\Orders\OrderCollector;
+use App\Services\Payments\TransferReceipts;
 use App\Services\Translations\TranslationDesk;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -46,7 +47,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos, TransferReceipts $receipts): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -59,7 +60,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos, $receipts): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -80,6 +81,8 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $toTranslate = ! $forRaffle && in_array($message['type'] ?? null, ['document', 'image'], true) && $translations->isWaiting($customer);
             // The same for a logo to animate.
             $isLogo = ! $forRaffle && ! $toTranslate && in_array($message['type'] ?? null, ['document', 'image'], true) && $logos->isWaiting($customer);
+            // The receipt of a transfer for an order that waits for its payment.
+            $paying = ! $forRaffle && ! $toTranslate && ! $isLogo ? $receipts->orderFor($customer, $message) : null;
             // Orders go to the shop where the customer picks up: this one, or one its bot serves.
             $shop = $customer->shopFor($business);
             // A shop's cashier sending the quick sales: texts are for the cash register, not the print bot.
@@ -87,6 +90,8 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $reply = $cashier !== null ? $cash->answer($cashier, self::input($message)) : ($forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match (true) {
                 $toTranslate => $this->takeFile($business, fn () => $translations->addFile($customer, (string) ($message[$message['type']]['id'] ?? ''), $message['document']['filename'] ?? null)),
                 $isLogo => $this->takeFile($business, fn () => $logos->addLogo($customer, (string) ($message[$message['type']]['id'] ?? ''), $message['document']['filename'] ?? null)),
+                $paying !== null => $this->takeFile($business, fn () => $receipts->keep($business, $paying, (string) ($message[$message['type']]['id'] ?? ''))),
+                str_starts_with(self::input($message), TransferReceipts::TO_PRINT) => $this->takeFile($business, fn () => $receipts->toPrint($shop, $customer, self::input($message))),
                 default => match ($message['type'] ?? null) {
                     'document' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['document']['id'] ?? '', $message['document']['filename'] ?? null)),
                     'image' => $this->takeFile($business, fn () => $collector->addWhatsAppFile($shop, $customer, $message['image']['id'] ?? '', null)),
@@ -206,9 +211,8 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         $business = $customer->shopFor($host);
-        $activities = self::activities($business, $images);
-        $options = $activities + ($business->translates() ? [TranslationConversation::ACTIVITY => 'Traducir al español'] : [])
-            + ($business->animatesLogos($customer) ? [LogoConversation::ACTIVITY => 'Animar mi logo'] : []);
+        $options = self::modules($business, $customer, $images);
+        $activities = array_intersect_key($options, Business::ACTIVITIES);
 
         // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
         if (self::asksForHours($input)) {
@@ -220,6 +224,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $whatsApp->sendList($business, $customer, '¿Qué necesitas?', 'Ver actividades', array_combine(
                 array_map(fn (string $key): string => "act:{$key}", array_keys($options)),
                 $options,
+            ), array_fill_keys(
+                array_map(fn (string $key): string => "act:{$key}", array_filter(array_keys($options), $business->isTesting(...))),
+                '(prueba)',
             ));
 
             return null;
@@ -270,6 +277,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
         // "Animar mi logo", and the answers about it. "Quiero imprimir" leaves it.
         if ($input === self::PRINT_BUTTON || self::wantsToPrint($input)) {
+            TransferReceipts::customerPrints($customer);
             $logos->forget($customer);
         } elseif ($logos->handle($business, $customer, $input, $quoting)) {
             $images->stopWaiting($customer);
@@ -307,7 +315,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         // "Monografía de Benito Juárez": a sheet with Wikipedia's text and picture joins the order.
-        if (! $quoting && $business->offers(Business::ACTIVITY_TOPICS) && ($topic = TopicConversation::asksForTopic($input)) !== null) {
+        if (! $quoting && isset($activities[Business::ACTIVITY_TOPICS]) && ($topic = TopicConversation::asksForTopic($input)) !== null) {
             $images->stopWaiting($customer);
             $topics->make($business, $customer, $topic);
 
@@ -390,15 +398,15 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     ];
 
     /**
-     * The extras this shop offers, as [key => name]. Image search also needs the image bank.
+     * The extras this customer gets at this shop, as [key => name]. Image search also needs the image bank.
      *
      * @return array<string, string>
      */
-    public static function activities(Business $business, ImageSearchConversation $images): array
+    public static function modules(Business $business, Customer $customer, ImageSearchConversation $images): array
     {
         return array_filter(
-            Business::ACTIVITIES,
-            fn (string $key): bool => $business->offers($key) && ($key !== Business::ACTIVITY_IMAGES || $images->available()),
+            Business::MODULES,
+            fn (string $key): bool => $business->offersTo($key, $customer) && ($key !== Business::ACTIVITY_IMAGES || $images->available()),
             ARRAY_FILTER_USE_KEY,
         );
     }

@@ -144,14 +144,25 @@ it('takes the logo, sends the sample by itself and holds the one they like', fun
     expect(logoBotSaid())->toContain('Tengo apartado')->and(LogoOrder::count())->toBe(1);
 });
 
-it('is off until the shop offers it, except for the pilot\'s phones', function () {
+it('is off until the shop offers it, and beta testers get it first', function () {
     $this->gabbana->update(['offers_logo' => false]);
     logoCustomerSends('Quiero animar mi logo');
     logoCustomerTaps('activities');
     logoCustomerTaps('act:logo');
     expect(LogoOrder::count())->toBe(0)->and(logoBotSaid())->not->toContain('Animar mi logo')->toContain('ya no está disponible');
 
-    config(['logos.pilot_phones' => ['7441234567']]);
+    // On the list, but off is off for everybody.
+    $tester = $this->gabbana->betaTesters()->create(['name' => 'Eli', 'phone' => '7441234567']);
+    logoCustomerSends('Quiero animar mi logo');
+    expect(LogoOrder::count())->toBe(0);
+
+    $this->gabbana->update(['offers_logo' => true, 'beta_modules' => [Business::MODULE_LOGO]]);
+    $tester->update(['phone' => '7440000000']);
+    logoCustomerSends('Quiero animar mi logo');
+    logoCustomerTaps('act:logo');
+    expect(LogoOrder::count())->toBe(0);
+
+    $tester->update(['phone' => '7441234567']);
     logoCustomerSends('Quiero animar mi logo');
     expect(LogoOrder::sole()->status)->toBe(LogoOrderStatus::AwaitingLogo);
 });

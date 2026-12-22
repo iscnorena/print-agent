@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'business_id', 'provider_id', 'customer_id', 'folio', 'status', 'page_price', 'total', 'last_file_at', 'quoted_at', 'accepted_at',
-    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at', 'window_asked_at',
+    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'receipt_path', 'receipt_media_id', 'receipt_at', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at', 'window_asked_at',
 ])]
 class Translation extends Model
 {
@@ -27,6 +27,13 @@ class Translation extends Model
     public const VIA_COUNTER = 'counter';
 
     public const VIA_MERCADO_PAGO = 'mercadopago';
+
+    public const VIA_TRANSFER = 'transfer';
+
+    public static function statusToPay(): TranslationStatus
+    {
+        return TranslationStatus::AwaitingPayment;
+    }
 
     public function paymentReference(): string
     {
@@ -158,6 +165,7 @@ class Translation extends Model
             'accepted_at' => 'datetime',
             'paid_at' => 'datetime',
             'payment_link_expires_at' => 'datetime',
+            'receipt_at' => 'datetime',
             'payment_fee' => 'decimal:2',
             'due_at' => 'datetime',
             'ready_at' => 'datetime',

@@ -30,6 +30,17 @@
         .pw-rule[data-met="1"]::before { content: "✓"; border: 0; background: var(--ok); color: #FFFFFF; font-size: 10px; line-height: 14px; text-align: center; }
         .pw-rule[data-missing="1"] { color: var(--error); }
         .hours-grid { display: grid; gap: 6px; margin-top: 10px; }
+        .module-level { display: grid; grid-template-columns: minmax(0, 1fr) 190px; align-items: center; gap: 4px 12px; }
+        .module-level label { margin: 0; }
+        .module-level .input { padding-block: 8px; min-width: 0; }
+        .module-level .error { grid-column: 1 / -1; }
+        .testers .muted { display: inline-block; white-space: nowrap; }
+        @media (max-width: 480px) {
+            .module-level { grid-template-columns: minmax(0, 1fr); }
+        }
+        .testers { list-style: none; padding: 0; margin: 0; }
+        .testers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 4px; }
+        .testers li + li { border-top: 1px solid var(--line-soft); }
         .hours-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
         .hours-row .input { padding-block: 8px; min-width: 0; }
         .hours-day { font-weight: 700; }
@@ -222,22 +233,32 @@
 
                 <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
                     <legend class="label" style="margin-bottom: 4px;">Tareas y actividades del bot</legend>
-                    <span class="hint">Lo que el bot de WhatsApp ofrece además de imprimir. Si apagas todas, el botón «Tareas y actividades» ya no sale en el saludo.</span>
-                    <input type="hidden" name="activities_shown" value="1">
-                    @php $disabled = old('activities_shown') ? array_diff(array_keys(\App\Models\Business::ACTIVITIES), (array) old('activities', [])) : ($editing->disabled_activities ?? []); @endphp
+                    <span class="hint">Lo que el bot de WhatsApp ofrece además de imprimir, y a quién. «Solo betatesters» lo ofrece nada más a los números de la lista de abajo; a los demás, como si no existiera.</span>
                     <div class="stack" style="gap: 8px; margin-top: 10px;">
                         @foreach (\App\Models\Business::ACTIVITIES as $key => $label)
-                            <label class="check"><input type="checkbox" name="activities[]" value="{{ $key }}" @checked(! in_array($key, $disabled, true))> {{ $label }}</label>
+                            @include('admin.businesses.module-level', ['module' => $key, 'label' => $label])
                         @endforeach
                     </div>
-                    @error('disabled_activities.*') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
+                <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Datos para transferencia</legend>
+                    <span class="hint">El bot se los da a quien pida una traducción o un logo animado. Déjalos vacíos para no ofrecer transferencias. Si el bot de otro negocio atiende a esta papelería, se usan los de ese negocio.</span>
+                    <label for="transfer_bank" style="margin-top: 10px;">Banco</label>
+                    <input id="transfer_bank" class="input" name="transfer_bank" value="{{ old('transfer_bank', $editing->transfer_bank) }}" autocomplete="off" maxlength="40">
+                    @error('transfer_bank') <div class="error">{{ $message }}</div> @enderror
+                    <label for="transfer_clabe" style="margin-top: 10px;">CLABE</label>
+                    <input id="transfer_clabe" class="input" name="transfer_clabe" value="{{ old('transfer_clabe', $editing->transfer_clabe) }}" autocomplete="off" inputmode="numeric" maxlength="24" placeholder="18 dígitos">
+                    @error('transfer_clabe') <div class="error">{{ $message }}</div> @enderror
+                    <label for="transfer_holder" style="margin-top: 10px;">A nombre de</label>
+                    <input id="transfer_holder" class="input" name="transfer_holder" value="{{ old('transfer_holder', $editing->transfer_holder) }}" autocomplete="off" maxlength="80">
+                    @error('transfer_holder') <div class="error">{{ $message }}</div> @enderror
                 </fieldset>
 
                 <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
                     <legend class="label" style="margin-bottom: 4px;">Traducción del inglés al español</legend>
                     <span class="hint">Se pide por el bot o en la pestaña Traducciones del mostrador. Si el bot de otro negocio atiende a esta papelería, ese negocio traduce y cobra con su precio, y aquí solo se imprime; los dos deben tenerla encendida.</span>
-                    <input type="hidden" name="translation_shown" value="1">
-                    <label class="check" style="margin-top: 10px;"><input type="checkbox" name="offers_translation" value="1" @checked(old('translation_shown') ? old('offers_translation') : $editing->offers_translation)> Ofrecer traducciones</label>
+                    <div style="margin-top: 10px;">@include('admin.businesses.module-level', ['module' => \App\Models\Business::MODULE_TRANSLATION, 'label' => 'Quién puede pedir traducciones'])</div>
                     <label for="price_translation" style="margin-top: 10px;">Precio por página</label>
                     <input id="price_translation" class="input" type="number" name="price_translation" value="{{ old('price_translation', (float) ($editing->price_translation ?? 1)) }}" min="0.5" max="1000" step="0.5" required style="width: 120px;">
                     @error('price_translation') <div class="error">{{ $message }}</div> @enderror
@@ -246,8 +267,7 @@
                 <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
                     <legend class="label" style="margin-bottom: 4px;">Logos animados</legend>
                     <span class="hint">El cliente manda su logo al bot y recibe gratis una muestra con marca de agua. Al pagar le llegan el video cuadrado y el vertical. Si el bot de otro negocio atiende a esta papelería, ese negocio cobra con su precio; los dos deben tenerla encendida.</span>
-                    <input type="hidden" name="logo_shown" value="1">
-                    <label class="check" style="margin-top: 10px;"><input type="checkbox" name="offers_logo" value="1" @checked(old('logo_shown') ? old('offers_logo') : $editing->offers_logo)> Ofrecer logos animados</label>
+                    <div style="margin-top: 10px;">@include('admin.businesses.module-level', ['module' => \App\Models\Business::MODULE_LOGO, 'label' => 'Quién puede pedir logos animados'])</div>
                     <label for="price_logo" style="margin-top: 10px;">Precio por logo</label>
                     <input id="price_logo" class="input" type="number" name="price_logo" value="{{ old('price_logo', (float) ($editing->price_logo ?? 500)) }}" min="10" max="10000" step="0.5" required style="width: 120px;">
                     @error('price_logo') <div class="error">{{ $message }}</div> @enderror
@@ -283,6 +303,45 @@
         </form>
 
         @if ($editing->exists)
+            <section id="testers" class="card stack" style="padding: 24px; gap: 16px; max-width: 760px;" aria-labelledby="testers-title">
+                <div class="stack" style="gap: 2px;">
+                    <h2 id="testers-title" style="font-size: 18px;">Betatesters</h2>
+                    <p class="hint" style="font-size: 14px;">El bot les ofrece también lo que está en «Solo betatesters», y lo pagan como cualquier cliente. Los cambios de esta lista cuentan desde su siguiente mensaje.{{ $editing->isHosted() ? ' También cuentan los de '.$editing->host?->name.', que atiende a esta papelería con su bot.' : '' }}</p>
+                </div>
+                @if ($testers->isNotEmpty())
+                    <ul class="testers">
+                        @foreach ($testers as $tester)
+                            <li>
+                                <span><strong>{{ $tester->name }}</strong> <span class="muted">{{ $tester->formattedPhone() }}</span></span>
+                                <form method="POST" action="{{ route('admin.businesses.testers.destroy', [$editing, $tester]) }}" data-once>
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-ghost" aria-label="Quitar a {{ $tester->name }}">Quitar</button>
+                                </form>
+                            </li>
+                        @endforeach
+                    </ul>
+                @else
+                    <p class="muted">Todavía no hay nadie en la lista. Lo que está en «Solo betatesters» no lo ve nadie.</p>
+                @endif
+                <form method="POST" action="{{ route('admin.businesses.testers.store', $editing) }}" class="stack" style="gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft);" data-once>
+                    @csrf
+                    <div class="row" style="gap: 12px; align-items: flex-start;">
+                        <div class="field" style="flex: 1 1 200px;">
+                            <label for="tester_name">Nombre</label>
+                            <input id="tester_name" class="input" type="text" name="tester_name" value="{{ old('tester_name') }}" maxlength="60" required autocomplete="off">
+                            @error('tester_name', 'tester') <div class="error">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="field" style="flex: 1 1 200px;">
+                            <label for="tester_phone">WhatsApp a 10 dígitos</label>
+                            <input id="tester_phone" class="input" type="tel" name="tester_phone" value="{{ old('tester_phone') }}" maxlength="20" required autocomplete="off" inputmode="tel">
+                            @error('tester_phone', 'tester') <div class="error">{{ $message }}</div> @enderror
+                        </div>
+                    </div>
+                    <div><button type="submit" class="btn btn-dark">Agregar betatester</button></div>
+                </form>
+            </section>
+
             <section class="card stack" style="padding: 24px; gap: 16px; max-width: 760px;" aria-labelledby="users-title">
                 <div class="stack" style="gap: 2px;">
                     <h2 id="users-title" style="font-size: 18px;">Cuentas del mostrador</h2>

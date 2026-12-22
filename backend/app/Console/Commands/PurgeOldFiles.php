@@ -94,7 +94,7 @@ class PurgeOldFiles extends Command
     }
 
     /**
-     * Translations nobody accepted or paid are cancelled; the files of the finished ones last as
+     * Translations nobody accepted or paid are cancelled, unless a receipt waits to be checked; the files of the finished ones last as
      * long as any other at their shop. One that is paid and not delivered keeps its files.
      */
     private static function purgeTranslations(TranslationDesk $desk): void
@@ -102,7 +102,7 @@ class PurgeOldFiles extends Command
         Translation::query()
             ->where(fn ($query) => $query
                 ->where(fn ($query) => $query->whereIn('status', TranslationStatus::drafts())->where('updated_at', '<=', now()->subHours(config('whatsapp.purge_after_hours'))))
-                ->orWhere(fn ($query) => $query->where('status', TranslationStatus::AwaitingPayment)->where('accepted_at', '<=', now()->subDays(TranslationDesk::PAYMENT_DAYS))))
+                ->orWhere(fn ($query) => $query->where('status', TranslationStatus::AwaitingPayment)->whereNull('receipt_at')->where('accepted_at', '<=', now()->subDays(TranslationDesk::PAYMENT_DAYS))))
             ->eachById(fn (Translation $translation) => $desk->cancel($translation));
 
         Translation::query()
@@ -127,6 +127,7 @@ class PurgeOldFiles extends Command
     {
         LogoOrder::query()
             ->where('status', LogoOrderStatus::Chosen)
+            ->whereNull('receipt_at')
             ->where('accepted_at', '<=', now()->subDays(LogoDesk::PAYMENT_DAYS))
             ->eachById(fn (LogoOrder $order) => $desk->cancel($order));
 

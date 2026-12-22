@@ -55,6 +55,7 @@ class TranslationController extends Controller
             'translates' => ! $business->isHosted(),
             'monthTotal' => (float) (clone $paid)->sum('total'),
             'monthCount' => (clone $paid)->count(),
+            'monthWays' => Translation::paidByWay($paid, 'total'),
             'pagePrice' => (float) $business->sender()->price_translation,
             'maxFiles' => self::MAX_FILES,
         ]);
@@ -104,10 +105,10 @@ class TranslationController extends Controller
         return $this->back("Traducción {$translation->folio} registrada.", $translation);
     }
 
-    public function paid(Business $business, Translation $translation, TranslationDesk $desk): RedirectResponse
+    public function paid(Request $request, Business $business, Translation $translation, TranslationDesk $desk): RedirectResponse
     {
         $this->onlyProvider($business, $translation);
-        $paid = $desk->markPaid($translation, Translation::VIA_COUNTER);
+        $paid = $desk->markPaid($translation, $request->input('via') === Translation::VIA_TRANSFER ? Translation::VIA_TRANSFER : Translation::VIA_COUNTER);
 
         return $this->back($paid
             ? "Pago de {$translation->folio} registrado. Entrégala a más tardar ".TranslationDesk::when($translation->due_at).'.'
@@ -169,6 +170,18 @@ class TranslationController extends Controller
         $file = $translation->files()->findOrFail($file);
 
         return $this->download($translation, $file->path, $file->name);
+    }
+
+    /**
+     * The customer's transfer receipt, to compare with the bank. Its type was checked when it arrived.
+     */
+    public function receipt(Business $business, Translation $translation): StreamedResponse
+    {
+        $this->onlyProvider($business, $translation);
+        $disk = Storage::disk(config('printing.disk'));
+        abort_if($translation->receipt_path === null || ! $disk->exists($translation->receipt_path), 404);
+
+        return $disk->response($translation->receipt_path, 'comprobante-'.$translation->folio.'.'.pathinfo($translation->receipt_path, PATHINFO_EXTENSION), ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function result(Translation $translation, int $file): StreamedResponse

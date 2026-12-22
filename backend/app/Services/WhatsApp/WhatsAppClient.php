@@ -77,7 +77,7 @@ class WhatsAppClient
      *
      * @param  array<string, string>  $rows  [id => title]
      */
-    public function sendList(Business $business, Customer $customer, string $body, string $button, array $rows): ?string
+    public function sendList(Business $business, Customer $customer, string $body, string $button, array $rows, array $descriptions = []): ?string
     {
         return $this->send($business, $customer, 'interactive', ['interactive' => [
             'type' => 'list',
@@ -86,10 +86,11 @@ class WhatsAppClient
                 'button' => Str::limit($button, 20, ''),
                 'sections' => [[
                     'title' => Str::limit($button, 24, ''),
-                    'rows' => collect($rows)->take(10)->map(fn (string $title, string|int $id): array => [
+                    'rows' => collect($rows)->take(10)->map(fn (string $title, string|int $id): array => array_filter([
                         'id' => (string) $id,
                         'title' => Str::limit($title, 24, ''),
-                    ])->values()->all(),
+                        'description' => Str::limit($descriptions[$id] ?? '', 72, ''),
+                    ], fn (string $text): bool => $text !== ''))->values()->all(),
                 ]],
             ],
         ]], $body);

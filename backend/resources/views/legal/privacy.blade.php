@@ -41,8 +41,9 @@
             <li>Los archivos que nos mandas para imprimir y los mensajes de la conversación con nuestro asistente.</li>
             <li>Los datos de tu pedido: folio, número de páginas, copias, color o blanco y negro, tipo de papel, precio y fechas.</li>
             <li>Si nos escribes desde uno de nuestros códigos QR, en qué material lo viste.</li>
+            <li>Si pagas una traducción o un logo por transferencia, la foto del comprobante que nos mandas. Solo la usamos para encontrar tu depósito.</li>
         </ul>
-        <p>No te pedimos datos sensibles ni datos bancarios. Aun así, tus archivos pueden contenerlos; solo los usamos para imprimirlos.</p>
+        <p>No te pedimos datos sensibles, ni tus claves o números de tarjeta. Aun así, tus archivos pueden contenerlos; solo los usamos para imprimirlos.</p>
     </section>
 
     <section>
@@ -61,7 +62,7 @@
         <ul>
             <li>Los archivos que mandas se borran automáticamente a los <strong>{{ $fileDays }} días</strong>.</li>
             <li>Si no confirmas tu pedido, sus archivos se borran a las <strong>{{ $purgeHours }} horas</strong> de tu último mensaje.</li>
-            <li>Si pides una traducción, el documento y su traducción se borran a los <strong>{{ $fileDays }} días</strong> de entregarla.</li>
+            <li>Si pides una traducción, el documento y su traducción se borran a los <strong>{{ $fileDays }} días</strong> de entregarla. El comprobante de tu transferencia se borra junto con los archivos de ese pedido.</li>
             <li>Los datos del pedido, sin tus archivos, se conservan para las cuentas del negocio hasta que pidas que se borren.</li>
         </ul>
     </section>
@@ -73,7 +74,7 @@
             <li><strong>WhatsApp (Meta Platforms)</strong>, por donde nos escribes y te contestamos.</li>
             <li><strong>Hostinger</strong>, donde está el servidor que guarda tus archivos y pedidos.</li>
             <li><strong>Claude (Anthropic)</strong>, solo si pides una traducción: ahí se sube tu documento para traducirlo. No les mandamos tu nombre ni tu celular, pero tu documento puede traerlos.</li>
-            <li><strong>Mercado Pago</strong>, solo si pagas una traducción en línea. Tus datos de pago los captura Mercado Pago; nosotros no los vemos ni los guardamos.</li>
+            <li><strong>Mercado Pago</strong>, solo si pagas en línea una traducción o un logo. Tus datos de pago los captura Mercado Pago; nosotros no los vemos ni los guardamos.</li>
         </ul>
         <p>También los entregaríamos a una autoridad si la ley nos obliga.</p>
     </section>

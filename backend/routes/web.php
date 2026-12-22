@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\BankController;
 use App\Http\Controllers\Admin\BankImageController;
 use App\Http\Controllers\Admin\BankSearchController;
 use App\Http\Controllers\Admin\BankTopicController;
+use App\Http\Controllers\Admin\BetaTesterController;
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
@@ -73,6 +74,7 @@ Route::middleware('business')->group(function (): void {
             Route::post('finish', 'finish')->middleware('throttle:20,1')->name('finish');
             Route::post('delivered', 'delivered')->name('delivered');
             Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('receipt', 'receipt')->name('receipt');
             Route::get('files/{file}/original', 'original')->name('original');
             Route::get('files/{file}/result', 'result')->name('result');
         });
@@ -84,6 +86,7 @@ Route::middleware('business')->group(function (): void {
             Route::post('paid', 'paid')->name('paid');
             Route::post('delivered', 'delivered')->name('delivered');
             Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('receipt', 'receipt')->name('receipt');
             Route::get('original', 'original')->name('original');
             Route::get('videos/{render}/{format}', 'video')->whereIn('format', ['cuadrado', 'vertical'])->name('video');
         });
@@ -125,6 +128,8 @@ Route::middleware(['central', 'auth', 'superadmin'])->prefix('admin')->name('adm
     Route::resource('businesses', BusinessController::class)->except(['show', 'destroy']);
     Route::get('businesses/{business}/qr.svg', [BusinessController::class, 'qr'])->name('businesses.qr');
     Route::post('businesses/{business}/users', [BusinessUserController::class, 'store'])->name('businesses.users.store');
+    Route::post('businesses/{business}/testers', [BetaTesterController::class, 'store'])->name('businesses.testers.store');
+    Route::delete('businesses/{business}/testers/{tester}', [BetaTesterController::class, 'destroy'])->name('businesses.testers.destroy');
 
     Route::prefix('bank')->name('bank.')->group(function (): void {
         Route::get('/', [BankController::class, 'index'])->name('index');

@@ -2,11 +2,15 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Enums\ModuleLevel;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Support\OpeningHours;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Create or edit a business from the superadmin panel.
@@ -42,18 +46,27 @@ class SaveBusinessRequest extends FormRequest
             $this->merge(['whatsapp_phone_number_id' => null, 'bot_whatsapp' => null]);
         }
 
-        if ($this->has('translation_shown')) {
-            $this->merge(['offers_translation' => $this->boolean('offers_translation')]);
+        if ($this->has('transfer_clabe')) {
+            $this->merge([
+                'transfer_bank' => Str::squish((string) $this->input('transfer_bank')) ?: null,
+                'transfer_clabe' => preg_replace('/[\s-]+/', '', (string) $this->input('transfer_clabe')) ?: null,
+                'transfer_holder' => Str::squish((string) $this->input('transfer_holder')) ?: null,
+            ]);
         }
 
-        if ($this->has('logo_shown')) {
-            $this->merge(['offers_logo' => $this->boolean('offers_logo')]);
-        }
-
-        // The form sends the activities left on; what is stored is the ones turned off.
-        if ($this->has('activities_shown')) {
-            $on = array_map(strval(...), (array) $this->input('activities', []));
-            $this->merge(['disabled_activities' => array_values(array_diff(array_keys(Business::ACTIVITIES), $on))]);
+        // The form sends who gets each module: nobody, beta testers or everybody.
+        if (is_array($this->input('modules'))) {
+            $levels = $this->input('modules');
+            $with = fn (ModuleLevel $level, array $modules): array => array_values(array_filter(
+                array_keys($modules),
+                fn (string $module): bool => ($levels[$module] ?? null) === $level->value,
+            ));
+            $this->merge([
+                'disabled_activities' => $with(ModuleLevel::Off, Business::ACTIVITIES),
+                'offers_translation' => ($levels[Business::MODULE_TRANSLATION] ?? null) !== ModuleLevel::Off->value,
+                'offers_logo' => ($levels[Business::MODULE_LOGO] ?? null) !== ModuleLevel::Off->value,
+                'beta_modules' => $with(ModuleLevel::Beta, Business::MODULES),
+            ]);
         }
 
         // The form's hours[mon][open|close|closed] become opening_hours[mon] = [open, close] or null.
@@ -110,7 +123,18 @@ class SaveBusinessRequest extends FormRequest
         /** @var Business|null $business */
         $business = $this->route('business');
 
-        return Business::rules($business);
+        // Every module or none, so that one missing never opens by accident.
+        return Business::rules($business) + ($this->has('modules')
+            ? ['modules' => ['array:'.implode(',', array_keys(Business::MODULES)), 'required_array_keys:'.implode(',', array_keys(Business::MODULES))], 'modules.*' => [Rule::enum(ModuleLevel::class)]]
+            : []);
+    }
+
+    /**
+     * The modules are saved as the columns prepareForValidation() made of them.
+     */
+    public function validated($key = null, $default = null): mixed
+    {
+        return data_get(Arr::except(parent::validated(), 'modules'), $key, $default);
     }
 
     /**
@@ -137,8 +161,14 @@ class SaveBusinessRequest extends FormRequest
             'primary_color.regex' => 'El color debe tener el formato #RRGGBB.',
             'watermark_text.max' => 'La marca de agua puede tener máximo 40 caracteres.',
             'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',
+            'modules.*' => 'Elige quién lo ve: nadie, solo betatesters o todos.',
             'price_translation.*' => 'Escribe el precio por página, de 0.50 a 1000 pesos.',
             'price_logo.*' => 'Escribe el precio por logo, de 10 a 10000 pesos.',
+            'transfer_bank.required_with' => 'Escribe el banco, o deja vacíos los tres datos.',
+            'transfer_clabe.required_with' => 'Escribe la CLABE, o deja vacíos los tres datos.',
+            'transfer_holder.required_with' => 'Escribe a nombre de quién está la cuenta, o deja vacíos los tres datos.',
+            'transfer_bank.max' => 'El banco puede tener máximo 40 caracteres.',
+            'transfer_holder.max' => 'El nombre puede tener máximo 80 caracteres.',
             'opening_hours.*.*.required' => 'Escribe la hora de apertura y la de cierre, o marca el día como cerrado.',
             'opening_hours.*.*.date_format' => 'Escribe las horas así: 09:00.',
         ];

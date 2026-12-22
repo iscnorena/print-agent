@@ -79,7 +79,7 @@ class PuzzleConversation
         }
 
         $state = $this->state($customer);
-        if (! $orderIsQuoting && ($asked = self::asksForPuzzle($input)) !== null && $business->offers($asked['kind'])) {
+        if (! $orderIsQuoting && ($asked = self::asksForPuzzle($input)) !== null && $business->offersTo($asked['kind'], $customer)) {
             $this->start($business, $customer, $asked['kind'], $asked['topic']);
 
             return true;

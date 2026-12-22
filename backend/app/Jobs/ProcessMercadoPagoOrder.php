@@ -40,7 +40,7 @@ class ProcessMercadoPagoOrder implements ShouldBeUnique, ShouldQueue
     public function handle(MercadoPagoClient $mercadoPago, TranslationDesk $translations, LogoDesk $logos): void
     {
         $order = $mercadoPago->order($this->orderId);
-        $payable = self::payableFor((string) ($order['external_reference'] ?? ''));
+        $payable = OnlinePayments::payableFor((string) ($order['external_reference'] ?? ''));
         if ($payable === null) {
             logger()->warning('Mercado Pago: an order for nothing of ours', ['order' => $this->orderId]);
 
@@ -84,16 +84,5 @@ class ProcessMercadoPagoOrder implements ShouldBeUnique, ShouldQueue
         } catch (Throwable $e) {
             logger()->warning('Mercado Pago: fee not recorded', ['order' => $this->orderId, 'error' => $e->getMessage()]);
         }
-    }
-
-    private static function payableFor(string $reference): Translation|LogoOrder|null
-    {
-        if (preg_match('/^(translation|logo)-(\d+)$/', $reference, $match) !== 1) {
-            return null;
-        }
-
-        return $match[1] === 'logo'
-            ? LogoOrder::with(['business', 'provider', 'customer'])->find((int) $match[2])
-            : Translation::with(['business', 'provider', 'customer', 'files'])->find((int) $match[2]);
     }
 }

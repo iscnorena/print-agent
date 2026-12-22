@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\BusinessPlan;
+use App\Enums\ModuleLevel;
 use App\Enums\PageClass;
 use App\Enums\QrSource;
+use App\Rules\Clabe;
 use App\Support\OpeningHours;
 use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
@@ -26,7 +28,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -61,6 +63,18 @@ class Business extends Model
         self::ACTIVITY_WORD_SEARCH => 'Sopa de letras',
         self::ACTIVITY_CROSSWORD => 'Crucigrama',
         self::ACTIVITY_RAFFLE => 'Lista de rifa',
+    ];
+
+    public const MODULE_TRANSLATION = 'translation';
+
+    public const MODULE_LOGO = 'logo';
+
+    /**
+     * Everything the bot does besides printing, each one off, for beta testers, or for everybody.
+     */
+    public const MODULES = self::ACTIVITIES + [
+        self::MODULE_TRANSLATION => 'Traducir al español',
+        self::MODULE_LOGO => 'Animar mi logo',
     ];
 
     /**
@@ -98,12 +112,17 @@ class Business extends Model
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
             'disabled_activities' => ['sometimes', 'nullable', 'array'],
             'disabled_activities.*' => [Rule::in(array_keys(self::ACTIVITIES))],
+            'beta_modules' => ['sometimes', 'nullable', 'array'],
+            'beta_modules.*' => [Rule::in(array_keys(self::MODULES))],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'is_active' => ['boolean'],
             'offers_translation' => ['sometimes', 'boolean'],
             'price_translation' => ['sometimes', 'numeric', 'min:0.5', 'max:1000'],
             'offers_logo' => ['sometimes', 'boolean'],
             'price_logo' => ['sometimes', 'numeric', 'min:10', 'max:10000'],
+            'transfer_bank' => ['nullable', 'required_with:transfer_clabe,transfer_holder', 'string', 'max:40'],
+            'transfer_clabe' => ['nullable', 'required_with:transfer_bank,transfer_holder', new Clabe],
+            'transfer_holder' => ['nullable', 'required_with:transfer_bank,transfer_clabe', 'string', 'max:80'],
             'opening_hours' => ['sometimes', 'array'],
             'opening_hours.*' => ['nullable', 'array:0,1'],
             'opening_hours.*.*' => ['required', 'date_format:H:i'],
@@ -251,7 +270,7 @@ class Business extends Model
     }
 
     /**
-     * Whether the bot offers one of its extras here. New ones start turned on.
+     * Whether one of the homework and raffle extras is on here, for everybody or for beta testers. New ones start on.
      */
     public function offers(string $activity): bool
     {
@@ -259,7 +278,65 @@ class Business extends Model
     }
 
     /**
-     * Whether customers here can order translations. The shop whose bot serves them does the
+     * Who gets one of the bot's extras at this shop.
+     */
+    public function moduleLevel(string $module): ModuleLevel
+    {
+        $on = match ($module) {
+            self::MODULE_TRANSLATION => (bool) $this->offers_translation,
+            self::MODULE_LOGO => (bool) $this->offers_logo,
+            default => $this->offers($module),
+        };
+
+        return match (true) {
+            ! $on => ModuleLevel::Off,
+            in_array($module, $this->beta_modules ?? [], true) => ModuleLevel::Beta,
+            default => ModuleLevel::On,
+        };
+    }
+
+    /**
+     * Whether an extra is still being tested for this shop's customers. Translations and logos are made
+     * and charged by the shop whose bot serves them, so its level counts too.
+     */
+    public function isTesting(string $module): bool
+    {
+        return in_array(ModuleLevel::Beta, $this->moduleLevels($module), true);
+    }
+
+    /**
+     * Whether the bot offers one of its extras to this customer. All of it goes through here:
+     * the menu, the greeting and what they ask for in words.
+     */
+    public function offersTo(string $module, Customer $customer): bool
+    {
+        return ! in_array(ModuleLevel::Off, $this->moduleLevels($module), true)
+            && (! $this->isTesting($module) || $this->isBetaTester($customer));
+    }
+
+    /**
+     * On this shop's list, or on that of the shop whose bot serves it.
+     */
+    public function isBetaTester(Customer $customer): bool
+    {
+        return $customer->phone !== null && BetaTester::query()
+            ->whereIn('business_id', [$this->id, $this->sender()->id])
+            ->where('phone', $customer->phone)
+            ->exists();
+    }
+
+    /**
+     * @return array<int, ModuleLevel>
+     */
+    private function moduleLevels(string $module): array
+    {
+        $shops = in_array($module, [self::MODULE_TRANSLATION, self::MODULE_LOGO], true) ? [$this, $this->sender()] : [$this];
+
+        return array_map(fn (self $shop): ModuleLevel => $shop->moduleLevel($module), $shops);
+    }
+
+    /**
+     * Whether translations are on here, for everybody or for beta testers. The shop whose bot serves them does the
      * translating and gets the money, so it has to offer them too.
      */
     public function translates(): bool
@@ -268,7 +345,7 @@ class Business extends Model
     }
 
     /**
-     * Whether the counter shows "Logos": the shop that charges them, also when only the pilot has ordered.
+     * Whether the counter shows "Logos": the shop that charges them, also with orders from when it was on.
      */
     public function sellsLogos(): bool
     {
@@ -276,12 +353,11 @@ class Business extends Model
     }
 
     /**
-     * Whether this customer can order an animated logo here. The pilot's phones can before it opens to everybody.
+     * Whether customers can pay this business by transfer: its account is filled in.
      */
-    public function animatesLogos(Customer $customer): bool
+    public function acceptsTransfers(): bool
     {
-        return ($this->offers_logo && $this->sender()->offers_logo)
-            || ($customer->phone !== null && in_array($customer->phone, config('logos.pilot_phones'), true));
+        return filled($this->transfer_bank) && filled($this->transfer_clabe) && filled($this->transfer_holder);
     }
 
     /**
@@ -558,6 +634,16 @@ class Business extends Model
     }
 
     /**
+     * Phones that get the extras still being tested.
+     *
+     * @return HasMany<BetaTester, $this>
+     */
+    public function betaTesters(): HasMany
+    {
+        return $this->hasMany(BetaTester::class);
+    }
+
+    /**
      * @return HasMany<Cashier, $this>
      */
     public function cashiers(): HasMany
@@ -620,6 +706,7 @@ class Business extends Model
             'price_translation' => 'decimal:2',
             'file_retention_days' => 'integer',
             'disabled_activities' => 'array',
+            'beta_modules' => 'array',
             'telegram_chat_ids' => 'array',
             'opening_hours' => 'array',
             'closed_until' => 'datetime',

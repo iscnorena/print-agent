@@ -25,6 +25,10 @@ class PaymentEvent extends Model
 
     public const UNEXPECTED = 'unexpected';
 
+    public const RECEIPT = 'receipt';
+
+    public const NOT_RECEIPT = 'not_a_receipt';
+
     protected function casts(): array
     {
         return [

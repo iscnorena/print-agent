@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * A customer's logo to animate.
  */
-#[Fillable(['business_id', 'provider_id', 'customer_id', 'status', 'folio', 'logo_name', 'logo_path', 'logo_mime', 'animation', 'price', 'payment_link', 'accepted_at', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'delivered_at', 'files_deleted_at'])]
+#[Fillable(['business_id', 'provider_id', 'customer_id', 'status', 'folio', 'logo_name', 'logo_path', 'logo_mime', 'animation', 'price', 'payment_link', 'accepted_at', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'receipt_path', 'receipt_media_id', 'receipt_at', 'delivered_at', 'files_deleted_at'])]
 class LogoOrder extends Model
 {
     use PaysOnline;
@@ -22,6 +22,13 @@ class LogoOrder extends Model
     public const VIA_COUNTER = 'counter';
 
     public const VIA_MERCADO_PAGO = 'mercadopago';
+
+    public const VIA_TRANSFER = 'transfer';
+
+    public static function statusToPay(): LogoOrderStatus
+    {
+        return LogoOrderStatus::Chosen;
+    }
 
     public function paymentReference(): string
     {
@@ -154,6 +161,7 @@ class LogoOrder extends Model
             'accepted_at' => 'datetime',
             'paid_at' => 'datetime',
             'payment_link_expires_at' => 'datetime',
+            'receipt_at' => 'datetime',
             'payment_fee' => 'decimal:2',
             'delivered_at' => 'datetime',
             'files_deleted_at' => 'datetime',
