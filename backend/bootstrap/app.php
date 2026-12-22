@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureUserCanOperateBusiness;
 use App\Http\Middleware\IdentifyBusiness;
 use App\Http\Middleware\RequireBusiness;
 use App\Http\Middleware\RequireCentralDomain;
+use App\Models\Business;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -31,6 +32,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'operates' => EnsureUserCanOperateBusiness::class,
             'superadmin' => EnsureSuperadmin::class,
         ]);
+
+        // Someone already logged in who opens /login goes to their own page. Laravel's default is "/", which is the customers' page on a business's host.
+        $middleware->redirectUsersTo(fn (): string => route(app()->bound(Business::class) ? 'operator.print-jobs.index' : 'admin.businesses.index'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
