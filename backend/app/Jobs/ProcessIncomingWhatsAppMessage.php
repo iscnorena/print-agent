@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\QrSource;
+use App\Enums\Sticker;
 use App\Exceptions\MediaRejected;
 use App\Models\Business;
 use App\Models\Cashier;
@@ -20,6 +21,7 @@ use App\Services\Bot\OrderConversation;
 use App\Services\Bot\PickupQuestion;
 use App\Services\Bot\PuzzleConversation;
 use App\Services\Bot\RaffleConversation;
+use App\Services\Bot\Stickers;
 use App\Services\Bot\TopicConversation;
 use App\Services\Bot\TranslationConversation;
 use App\Services\Orders\OrderCollector;
@@ -48,7 +50,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos, TransferReceipts $receipts, GuestDoor $door): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos, TransferReceipts $receipts, GuestDoor $door, Stickers $stickers): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -61,7 +63,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos, $receipts, $door): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos, $receipts, $door, $stickers): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -119,6 +121,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
             if ($reply !== null) {
                 $whatsApp->sendText($business, $customer, $reply);
+                if ($reply === self::THANKS_REPLY) {
+                    $stickers->send($shop, $customer, Sticker::Hello);
+                }
             }
 
             $record->update(['status' => 'processed', 'processed_at' => now()]);

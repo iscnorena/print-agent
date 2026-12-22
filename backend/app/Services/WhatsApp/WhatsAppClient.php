@@ -57,6 +57,14 @@ class WhatsAppClient
     }
 
     /**
+     * A sticker (WebP, 512 x 512) already uploaded with uploadMedia(). Its name is only for our record.
+     */
+    public function sendSticker(Business $business, Customer $customer, string $mediaId, string $name): ?string
+    {
+        return $this->send($business, $customer, 'sticker', ['sticker' => ['id' => $mediaId]], $name);
+    }
+
+    /**
      * An MP4 already uploaded with uploadMedia(), with a short caption.
      */
     public function sendVideo(Business $business, Customer $customer, string $mediaId, string $caption): ?string

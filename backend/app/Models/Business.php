@@ -8,6 +8,7 @@ use App\Enums\ModuleLevel;
 use App\Enums\PageClass;
 use App\Enums\QrSource;
 use App\Rules\Clabe;
+use App\Services\Bot\Stickers;
 use App\Support\OpeningHours;
 use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
@@ -29,7 +30,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'bot_name', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'guests_only', 'cashier_menus', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'bot_name', 'sticker_set', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'guests_only', 'cashier_menus', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -109,6 +110,7 @@ class Business extends Model
             ],
             'bot_whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'bot_name' => ['nullable', 'string', 'max:30'],
+            'sticker_set' => ['sometimes', 'nullable', Rule::in(array_keys(Stickers::SETS))],
             'human_whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'watermark_text' => ['nullable', 'string', 'max:40'],
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
