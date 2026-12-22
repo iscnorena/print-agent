@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\BetaTesterController;
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\BotPageController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\CashController;
 use App\Http\Controllers\Operator\CashierScreenController;
@@ -48,6 +49,9 @@ Route::middleware('business')->group(function (): void {
     Route::get('q/{code}', QrController::class)->where('code', '[a-z]')->middleware('throttle:120,1')->name('qr');
     // A shop's own QR when another shop's bot serves it. Also on paper: never change it.
     Route::get('s/{shop}', PickupLinkController::class)->where('shop', '[a-z0-9-]+')->middleware('throttle:120,1')->name('pickup');
+
+    // The bot's own page, linked from the shop's site.
+    Route::get('bot', BotPageController::class)->name('bot');
 
     Route::get('subir', [UploadController::class, 'create'])->name('customer.uploads.create');
     Route::post('subir', [UploadController::class, 'store'])->middleware('throttle:10,1')->name('customer.uploads.store');
