@@ -4,6 +4,7 @@ use App\Console\Commands\KeepTranslationWindows;
 use App\Enums\BusinessPlan;
 use App\Enums\TranslationStatus;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
+use App\Jobs\ProcessMercadoPagoOrder;
 use App\Jobs\QuoteTranslation;
 use App\Models\Business;
 use App\Models\Customer;
@@ -12,6 +13,7 @@ use App\Models\Order;
 use App\Models\Translation;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
+use App\Services\Payments\MercadoPagoClient;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -38,11 +40,12 @@ beforeEach(function () {
         'services.mercadopago.token' => null,
         'services.mercadopago.webhook_secret' => null,
     ]);
-    $this->payment = ['status' => 'approved', 'currency_id' => 'MXN', 'transaction_amount' => 3];
+    $this->order = ['status' => 'processed', 'status_detail' => 'accredited', 'currency' => 'MXN', 'total_paid_amount' => '3.00', 'transactions' => ['payments' => [['status' => 'processed', 'reference_id' => '1234']]]];
     Http::fake([
         'api.telegram.org/*' => Http::response(['ok' => true]),
-        'api.mercadopago.com/checkout/preferences' => Http::response(['init_point' => 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=1']),
-        'api.mercadopago.com/v1/payments/*' => fn () => Http::response($this->payment),
+        'api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response(['id' => 'ORD0'.substr((string) $request->header('X-Idempotency-Key')[0], -1), 'checkout_url' => 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=1']),
+        'api.mercadopago.com/v1/orders/*' => fn () => Http::response($this->order),
+        'api.mercadopago.com/v1/payments/*' => Http::response(['fee_details' => [['fee_payer' => 'collector', 'amount' => 0.35], ['fee_payer' => 'payer', 'amount' => 9]]]),
         'lookaside.test/*' => Http::response(pdfWithColor([0, 0, 0])),
         'graph.facebook.com/*/media-*' => Http::response(['url' => 'https://lookaside.test/f', 'mime_type' => 'application/pdf', 'file_size' => 900]),
         'graph.facebook.com/*/media' => Http::response(['id' => 'uploaded-1']),
@@ -194,44 +197,80 @@ it('waits for the next message when WhatsApp no longer lets the bot write', func
     expect($translation->fresh()->status)->toBe(TranslationStatus::Delivered)->and(botSaid())->toContain('manual (español).pdf');
 });
 
-it('takes online payments only with a valid signature, approved and complete, and once', function () {
+it('takes online payments only with a valid signature, accredited and complete, and once', function () {
     config(['services.mercadopago.token' => 'mp-token', 'services.mercadopago.webhook_secret' => 'secret']);
     $translation = orderedTranslation();
-    expect($translation->payment_link)->toStartWith('https://www.mercadopago.com.mx/')->and(botSaid())->toContain('Paga $3 en línea');
-    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'checkout/preferences')
-        && $request['items'][0]['unit_price'] == 3 && $request['external_reference'] === "translation-{$translation->id}" && ! str_contains($request->body(), 'Ana'));
+    expect($translation->payment_link)->toStartWith('https://www.mercadopago.com.mx/')->and(botSaid())->toContain('Paga $3 en línea')->toContain('La liga dura 48 horas');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'v1/orders') && $request->header('X-Idempotency-Key') === ["translation-{$translation->id}-1"]
+        && $request['type'] === 'online' && $request['total_amount'] === '3.00' && $request['expiration_time'] === 'PT48H'
+        && $request['external_reference'] === "translation-{$translation->id}" && $request['config']['statement_descriptor'] === 'Servicio de Papeleria' && ! str_contains($request->body(), 'Ana'));
 
     onPlatform();
     $notify = function (string $id, string $secret = 'secret') {
         $signature = hash_hmac('sha256', "id:{$id};request-id:req-1;ts:1700000000;", $secret);
 
-        return $this->postJson("/api/webhook/mercadopago?data.id={$id}&type=payment", ['type' => 'payment', 'data' => ['id' => $id]], ['x-signature' => "ts=1700000000,v1={$signature}", 'x-request-id' => 'req-1']);
-    };
-    $this->payment['external_reference'] = "translation-{$translation->id}";
+        $response = $this->postJson("/api/webhook/mercadopago?data.id={$id}&type=order", ['type' => 'order', 'data' => ['id' => $id]], ['x-signature' => "ts=1700000000,v1={$signature}", 'x-request-id' => 'req-1']);
+        runMercadoPagoNotices();
 
-    $notify('900', 'other')->assertUnauthorized();
-    $this->payment['status'] = 'pending';
-    $notify('900')->assertOk();
-    $this->payment = ['status' => 'approved', 'transaction_amount' => 1] + $this->payment;
-    $notify('900')->assertOk();
+        return $response;
+    };
+    $this->order['external_reference'] = "translation-{$translation->id}";
+
+    $notify('ORD01', 'other')->assertUnauthorized();
+    // Old-style payment notices are not ours to act on.
+    $this->postJson('/api/webhook/mercadopago?data.id=900&type=payment', [], ['x-signature' => 'ts=1700000000,v1='.hash_hmac('sha256', 'id:900;request-id:req-1;ts:1700000000;', 'secret'), 'x-request-id' => 'req-1'])->assertOk();
+    Queue::assertNotPushed(ProcessMercadoPagoOrder::class);
+
+    $this->order = ['status' => 'action_required', 'status_detail' => 'waiting_payment'] + $this->order;
+    $notify('ORD01')->assertOk();
+    $notify('ORD01')->assertOk();
+    $this->order = ['status' => 'processed', 'status_detail' => 'accredited', 'total_paid_amount' => '1.00'] + $this->order;
+    $notify('ORD01')->assertOk();
     expect($translation->fresh()->status)->toBe(TranslationStatus::AwaitingPayment);
 
-    $this->payment['transaction_amount'] = 3;
-    $notify('900')->assertOk();
-    $notify('900')->assertOk();
-    expect($translation->fresh()->status)->toBe(TranslationStatus::InProgress)
-        ->and($translation->fresh()->payment_reference)->toBe('900')
-        ->and(substr_count(botSaid(), 'Recibimos tu pago'))->toBe(1);
+    $this->order['total_paid_amount'] = '3.00';
+    $notify('ORD01')->assertOk();
+    $notify('ORD01')->assertOk();
+    $translation->refresh();
+    expect($translation->status)->toBe(TranslationStatus::InProgress)
+        ->and($translation->payment_reference)->toBe('ORD01')
+        ->and((float) $translation->payment_fee)->toBe(0.35)
+        ->and(substr_count(botSaid(), 'Recibimos tu pago'))->toBe(1)
+        ->and($translation->paymentEvents->pluck('event')->all())->toBe(['link_created', 'not_paid', 'amount_mismatch', 'paid']);
 
     // A second, different payment is for a person to see.
-    $notify('901')->assertOk();
-    expect($translation->fresh()->payment_reference)->toBe('900');
-    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'api.telegram.org') && str_contains($request['text'], '(901)'));
+    $notify('ORD02')->assertOk();
+    expect($translation->fresh()->payment_reference)->toBe('ORD01')
+        ->and($translation->paymentEvents()->pluck('event')->last())->toBe('unexpected');
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'api.telegram.org') && str_contains($request['text'], '(ORD02)'));
+});
+
+it('sends a new payment link when the customer asks after it expired', function () {
+    config(['services.mercadopago.token' => 'mp-token', 'services.mercadopago.webhook_secret' => 'secret']);
+    $translation = orderedTranslation();
+    customerSends('¿ya está mi traducción?');
+    expect(Http::recorded(fn (Request $request) => str_ends_with($request->url(), 'v1/orders')))->toHaveCount(1);
+
+    $this->travel(49)->hours();
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]))
+        ->get(route('operator.print-jobs.translations'))->assertOk()->assertDontSee('Liga de pago');
+    customerSends('¿ya está mi traducción?');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'v1/orders') && $request->header('X-Idempotency-Key') === ["translation-{$translation->id}-2"]);
+    expect($translation->fresh()->payment_order_id)->toBe('ORD02')
+        ->and($translation->fresh()->hasLivePaymentLink())->toBeTrue()
+        ->and(substr_count(botSaid(), 'Paga $3 en línea'))->toBe(3);
+});
+
+it('accepts a signature made with the order id as it comes', function () {
+    $signature = hash_hmac('sha256', 'id:ORD01ABC;request-id:r;ts:1;', 'secret');
+    expect(MercadoPagoClient::validSignature("ts=1,v1={$signature}", 'r', 'ORD01ABC', 'secret'))->toBeTrue()
+        ->and(MercadoPagoClient::validSignature("ts=1,v1={$signature}", 'r', 'ORD01ABD', 'secret'))->toBeFalse();
 });
 
 it('refuses Mercado Pago notices while it is not set up', function () {
     onPlatform();
-    $this->postJson('/api/webhook/mercadopago?data.id=1&type=payment')->assertServiceUnavailable();
+    $this->postJson('/api/webhook/mercadopago?data.id=ORD1&type=order')->assertServiceUnavailable();
 });
 
 it('lets a hosted shop order and print, while the host charges and translates', function () {

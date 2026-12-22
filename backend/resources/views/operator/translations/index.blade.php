@@ -159,7 +159,7 @@
                                         <button type="submit" class="link-btn">Cancelar</button>
                                     </form>
                                 @endif
-                                @if ($translation->payment_link)
+                                @if ($translation->hasLivePaymentLink())
                                     <div class="tr-link">
                                         <input class="input" type="text" readonly value="{{ $translation->payment_link }}" aria-label="Liga de pago">
                                         <button type="button" class="btn btn-outline" data-copy>Copiar liga</button>

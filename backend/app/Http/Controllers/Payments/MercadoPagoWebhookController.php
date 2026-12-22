@@ -3,21 +3,18 @@
 namespace App\Http\Controllers\Payments;
 
 use App\Http\Controllers\Controller;
-use App\Models\LogoOrder;
-use App\Models\Translation;
-use App\Services\Logos\LogoDesk;
+use App\Jobs\ProcessMercadoPagoOrder;
 use App\Services\Payments\MercadoPagoClient;
-use App\Services\Translations\TranslationDesk;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Mercado Pago says a payment changed: ask it for the payment itself, and only an approved one
- * for the full amount counts. An error answer makes it try again later.
+ * Mercado Pago says an order changed: check that it signed the notice, answer at once,
+ * and look at the order in the queue.
  */
 class MercadoPagoWebhookController extends Controller
 {
-    public function __invoke(Request $request, MercadoPagoClient $mercadoPago, TranslationDesk $desk, LogoDesk $logos): Response
+    public function __invoke(Request $request, MercadoPagoClient $mercadoPago): Response
     {
         abort_unless($mercadoPago->enabled(), 503);
 
@@ -33,30 +30,9 @@ class MercadoPagoWebhookController extends Controller
             logger()->warning('Mercado Pago: invalid webhook signature', ['ip' => $request->ip()]);
             abort(401);
         }
-        if (($request->query('type') ?? $request->json('type')) !== 'payment' || preg_match('/^\d{1,30}$/', $id) !== 1) {
-            return response('', 200);
-        }
 
-        $payment = $mercadoPago->payment($id);
-        $order = preg_match('/^(translation|logo)-(\d+)$/', (string) ($payment['external_reference'] ?? ''), $match) === 1
-            ? ($match[1] === 'logo'
-                ? LogoOrder::with(['business', 'provider', 'customer'])->find((int) $match[2])
-                : Translation::with(['business', 'provider', 'customer', 'files'])->find((int) $match[2]))
-            : null;
-        if ($order === null || ($payment['status'] ?? null) !== 'approved') {
-            return response('', 200);
-        }
-        $total = (float) ($order instanceof LogoOrder ? $order->price : $order->total);
-        if (($payment['currency_id'] ?? null) !== 'MXN' || round((float) ($payment['transaction_amount'] ?? 0), 2) < $total) {
-            logger()->error('Mercado Pago: a payment does not match its order', ['payment' => $id, 'reference' => $match[0]]);
-
-            return response('', 200);
-        }
-
-        if ($order instanceof LogoOrder) {
-            $logos->markPaid($order, LogoOrder::VIA_MERCADO_PAGO, $id);
-        } else {
-            $desk->markPaid($order, Translation::VIA_MERCADO_PAGO, $id);
+        if (($request->query('type') ?? $request->json('type')) === 'order' && preg_match('/^ORD[0-9A-Z]{1,50}$/i', $id) === 1) {
+            ProcessMercadoPagoOrder::dispatch($id);
         }
 
         return response('', 200);

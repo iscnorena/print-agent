@@ -34,11 +34,12 @@ beforeEach(function () {
         'services.mercadopago.token' => null,
         'services.mercadopago.webhook_secret' => null,
     ]);
-    $this->payment = ['status' => 'approved', 'currency_id' => 'MXN', 'transaction_amount' => 500];
+    $this->order = ['status' => 'processed', 'status_detail' => 'accredited', 'currency' => 'MXN', 'total_paid_amount' => '500.00', 'transactions' => ['payments' => [['status' => 'processed', 'reference_id' => '1234']]]];
     Http::fake([
         'api.telegram.org/*' => Http::response(['ok' => true]),
-        'api.mercadopago.com/checkout/preferences' => Http::response(['init_point' => 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=1']),
-        'api.mercadopago.com/v1/payments/*' => fn () => Http::response($this->payment),
+        'api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response(['id' => 'ORD0'.substr((string) $request->header('X-Idempotency-Key')[0], -1), 'checkout_url' => 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=1']),
+        'api.mercadopago.com/v1/orders/*' => fn () => Http::response($this->order),
+        'api.mercadopago.com/v1/payments/*' => Http::response(['fee_details' => [['fee_payer' => 'collector', 'amount' => 0.35], ['fee_payer' => 'payer', 'amount' => 9]]]),
         'graph.facebook.com/*/media' => Http::response(['id' => 'uploaded-1']),
         '*' => fn () => Http::response(['messages' => [['id' => 'wamid.'.fake()->uuid()]]]),
     ]);
@@ -133,33 +134,38 @@ it('takes online payments only signed, approved and complete, and once', functio
     config(['services.mercadopago.token' => 'mp-token', 'services.mercadopago.webhook_secret' => 'secret']);
     $order = chosenLogo();
     expect(sentByBot())->toContain('Paga $500 en línea: https://www.mercadopago.com.mx/');
-    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'checkout/preferences')
-        && $request['items'][0]['unit_price'] == 500 && $request['external_reference'] === "logo-{$order->id}" && ! str_contains($request->body(), 'Ana'));
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), 'v1/orders') && $request->header('X-Idempotency-Key') === ["logo-{$order->id}-1"]
+        && $request['total_amount'] === '500.00' && $request['external_reference'] === "logo-{$order->id}" && ! str_contains($request->body(), 'Ana'));
 
     onPlatform();
     $notify = function (string $id, string $secret = 'secret') {
         $signature = hash_hmac('sha256', "id:{$id};request-id:req-1;ts:1700000000;", $secret);
 
-        return $this->postJson("/api/webhook/mercadopago?data.id={$id}&type=payment", ['type' => 'payment', 'data' => ['id' => $id]], ['x-signature' => "ts=1700000000,v1={$signature}", 'x-request-id' => 'req-1']);
+        $response = $this->postJson("/api/webhook/mercadopago?data.id={$id}&type=order", ['type' => 'order', 'data' => ['id' => $id]], ['x-signature' => "ts=1700000000,v1={$signature}", 'x-request-id' => 'req-1']);
+        runMercadoPagoNotices();
+
+        return $response;
     };
-    $this->payment['external_reference'] = "logo-{$order->id}";
-    $notify('900', 'other')->assertUnauthorized();
-    $this->payment['status'] = 'pending';
-    $notify('900')->assertOk();
-    $this->payment['status'] = 'approved';
-    $this->payment['transaction_amount'] = 499;
-    $notify('900')->assertOk();
+    $this->order['external_reference'] = "logo-{$order->id}";
+    $notify('ORD01', 'other')->assertUnauthorized();
+    $this->order['status'] = 'action_required';
+    $notify('ORD01')->assertOk();
+    $this->order['status'] = 'processed';
+    $this->order['total_paid_amount'] = '499.00';
+    $notify('ORD01')->assertOk();
     expect($order->refresh()->paid_at)->toBeNull();
 
-    $this->payment['transaction_amount'] = 500;
-    $notify('900')->assertOk();
-    $notify('900')->assertOk();
-    expect($order->refresh()->status)->toBe(LogoOrderStatus::Paid)->and($order->payment_reference)->toBe('900')
-        ->and($order->renders()->where('is_final', true)->count())->toBe(1);
+    $this->order['total_paid_amount'] = '500.00';
+    $notify('ORD01')->assertOk();
+    $notify('ORD01')->assertOk();
+    expect($order->refresh()->status)->toBe(LogoOrderStatus::Paid)->and($order->payment_reference)->toBe('ORD01')
+        ->and((float) $order->payment_fee)->toBe(0.35)
+        ->and($order->renders()->where('is_final', true)->count())->toBe(1)
+        ->and($order->paymentEvents->pluck('event')->all())->toBe(['link_created', 'not_paid', 'amount_mismatch', 'paid']);
 
     // A second, different payment is for a person to see.
-    $notify('901')->assertOk();
-    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'telegram') && str_contains($request['text'], '901'));
+    $notify('ORD02')->assertOk();
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'telegram') && str_contains($request['text'], 'ORD02'));
 });
 
 it('goes on with a logo paid online after it was cancelled', function () {

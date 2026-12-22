@@ -356,6 +356,9 @@ class LogoConversation
         }
         // Writing to us is what let it go out just now.
         if ($order->delivered_at?->gt(now()->subMinute()) !== true) {
+            if ($order->status === LogoOrderStatus::Chosen) {
+                $this->desk->paymentLink($order);
+            }
             $this->whatsApp->sendText($business, $customer, self::progress($order));
         }
 

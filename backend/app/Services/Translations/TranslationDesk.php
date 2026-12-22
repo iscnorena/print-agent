@@ -11,6 +11,7 @@ use App\Services\Alerts\TelegramClient;
 use App\Services\Documents\PreparedFile;
 use App\Services\Orders\OrderQuote;
 use App\Services\Payments\MercadoPagoClient;
+use App\Services\Payments\OnlinePayments;
 use App\Services\WhatsApp\WhatsAppClient;
 use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
@@ -34,7 +35,7 @@ class TranslationDesk
     public const PRINT_PREFIX = 'translation-print:';
 
     public function __construct(
-        private MercadoPagoClient $mercadoPago,
+        private OnlinePayments $payments,
         private WhatsAppClient $whatsApp,
         private TelegramClient $telegram,
     ) {}
@@ -80,15 +81,18 @@ class TranslationDesk
             'status' => TranslationStatus::AwaitingPayment,
             'accepted_at' => now(),
         ]);
-        $translation->update(['payment_link' => $this->mercadoPago->paymentLink(
-            "translation-{$translation->id}",
-            "Traducción {$translation->folio}",
-            (float) $translation->total,
-            self::PAYMENT_DAYS,
-        )]);
+        $this->paymentLink($translation);
 
         $this->tellProvider($translation, 'Nueva traducción, falta que la paguen');
         $this->tellCustomer($translation, "Tu folio de traducción es *{$translation->folio}*.\n\n".self::paymentText($translation));
+    }
+
+    /**
+     * The link to pay online, made again when the one the customer had expired.
+     */
+    public function paymentLink(Translation $translation): ?string
+    {
+        return $this->payments->link($translation, "Traducción {$translation->folio}");
     }
 
     public static function paymentText(Translation $translation): string
@@ -96,8 +100,8 @@ class TranslationDesk
         $total = OrderQuote::money((float) $translation->total);
         $counter = 'en el mostrador de '.$translation->provider->pickupPlace().' con tu folio';
 
-        return ($translation->payment_link !== null
-            ? "Paga {$total} en línea: {$translation->payment_link}\n\nTambién puedes pagar {$counter}."
+        return ($translation->hasLivePaymentLink()
+            ? "Paga {$total} en línea: {$translation->payment_link}"."\n\nLa liga dura ".MercadoPagoClient::expireHours().' horas; si se vence, escríbeme y te mando otra.'."\n\nTambién puedes pagar {$counter}."
             : "Paga {$total} {$counter}.")
             ."\n\nTe la entregamos 1 día después de tu pago. ".self::ASK_US;
     }

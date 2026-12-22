@@ -37,12 +37,17 @@ return [
     ],
 
     /*
-    | Online payments for translations (Checkout Pro): https://www.mercadopago.com.mx/developers/panel/app
-    | Webhook: https://<base domain>/api/webhook/mercadopago, event "Pagos". Without both, customers pay at the counter.
+    | Online payments (Checkout Pro, Orders API): https://www.mercadopago.com.mx/developers/panel/app
+    | Webhook: https://<base domain>/api/webhook/mercadopago, event "Order". Without both, customers pay at the counter.
     */
     'mercadopago' => [
         'token' => env('MERCADOPAGO_ACCESS_TOKEN'),
         'webhook_secret' => env('MERCADOPAGO_WEBHOOK_SECRET'),
+        // Where the customer lands after paying; empty: Mercado Pago's own page.
+        'back_url' => env('MERCADOPAGO_BACK_URL'),
+        // What the card statement says, 22 characters at most.
+        'statement_descriptor' => env('MERCADOPAGO_STATEMENT_DESCRIPTOR', 'Servicio de Papeleria'),
+        'expire_hours' => (int) env('MERCADOPAGO_EXPIRA_HORAS', 48),
     ],
 
     /*

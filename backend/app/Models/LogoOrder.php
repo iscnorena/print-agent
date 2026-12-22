@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\LogoAnimation;
 use App\Enums\LogoOrderStatus;
 use App\Enums\LogoRenderStatus;
+use App\Models\Concerns\PaysOnline;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,12 +14,24 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * A customer's logo to animate.
  */
-#[Fillable(['business_id', 'provider_id', 'customer_id', 'status', 'folio', 'logo_name', 'logo_path', 'logo_mime', 'animation', 'price', 'payment_link', 'accepted_at', 'paid_at', 'paid_via', 'payment_reference', 'delivered_at', 'files_deleted_at'])]
+#[Fillable(['business_id', 'provider_id', 'customer_id', 'status', 'folio', 'logo_name', 'logo_path', 'logo_mime', 'animation', 'price', 'payment_link', 'accepted_at', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'delivered_at', 'files_deleted_at'])]
 class LogoOrder extends Model
 {
+    use PaysOnline;
+
     public const VIA_COUNTER = 'counter';
 
     public const VIA_MERCADO_PAGO = 'mercadopago';
+
+    public function paymentReference(): string
+    {
+        return "logo-{$this->id}";
+    }
+
+    public function amountDue(): float
+    {
+        return round((float) $this->price, 2);
+    }
 
     /** When the logo does not arrive, the customer's files go back to being to print. */
     private const EMPTY_DRAFT_HOURS = 2;
@@ -140,6 +153,8 @@ class LogoOrder extends Model
             'price' => 'decimal:2',
             'accepted_at' => 'datetime',
             'paid_at' => 'datetime',
+            'payment_link_expires_at' => 'datetime',
+            'payment_fee' => 'decimal:2',
             'delivered_at' => 'datetime',
             'files_deleted_at' => 'datetime',
         ];
