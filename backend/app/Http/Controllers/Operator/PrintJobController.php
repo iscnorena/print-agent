@@ -10,6 +10,7 @@ use App\Enums\PaperSize;
 use App\Enums\PrinterStatus;
 use App\Enums\PrintJobStatus;
 use App\Enums\ReprintReason;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Operator\QueuePrintJobRequest;
 use App\Http\Requests\Operator\ReprintOrderRequest;
@@ -57,6 +58,7 @@ class PrintJobController extends Controller
             'telegramLink' => $telegram->enabled() ? $telegram->startLink($business->telegramLinkCode()) : null,
             'agentVersion' => $agent->available() ? $agent->version() : null,
             'reprintReasons' => ReprintReason::cases(),
+            'cashierAccounts' => $business->users()->where('role', UserRole::Cashier)->orderBy('name')->get(),
             ...$this->lists($business),
         ]);
     }

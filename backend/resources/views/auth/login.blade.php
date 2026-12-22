@@ -24,14 +24,14 @@
                     @error('email') <div class="error">{{ $message }}</div> @enderror
                 </div>
                 <div class="field">
-                    <label for="password">Contraseña</label>
+                    <label for="password">{{ $business ? 'Contraseña o PIN' : 'Contraseña' }}</label>
                     <input id="password" class="input" type="password" name="password" required autocomplete="current-password">
                 </div>
                 <label class="check"><input type="checkbox" name="remember" value="1"> Mantener la sesión abierta</label>
                 <button type="submit" class="btn" style="min-height: 52px; font-size: 16px;">Entrar</button>
             </form>
 
-            <p class="hint" style="text-align: center;">¿Olvidaste tu contraseña? Pide al administrador que la cambie.</p>
+            <p class="hint" style="text-align: center;">{{ $business ? '¿Olvidaste tu contraseña o tu PIN? Pide en la papelería que te lo cambien.' : '¿Olvidaste tu contraseña? Pide al administrador que la cambie.' }}</p>
         </div>
     </main>
 @endsection

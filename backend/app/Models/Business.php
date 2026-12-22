@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BusinessPlan;
+use App\Enums\CashierMenu;
 use App\Enums\ModuleLevel;
 use App\Enums\PageClass;
 use App\Enums\QrSource;
@@ -28,7 +29,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'guests_only', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'guests_only', 'cashier_menus', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -635,6 +636,26 @@ class Business extends Model
     }
 
     /**
+     * Whether a menu is turned on for this shop's cashier accounts. They start with the counter and the cash.
+     */
+    public function hasCashierMenu(CashierMenu $menu): bool
+    {
+        return in_array($menu->value, $this->cashier_menus ?? [CashierMenu::Counter->value, CashierMenu::Cash->value], true);
+    }
+
+    /**
+     * The menus its cashiers see: turned on and offered by the shop, never none.
+     *
+     * @return array<int, CashierMenu>
+     */
+    public function cashierMenus(): array
+    {
+        $menus = array_filter(CashierMenu::cases(), fn (CashierMenu $menu): bool => $this->hasCashierMenu($menu) && $menu->isOfferedBy($this));
+
+        return $menus === [] ? [CashierMenu::Counter] : array_values($menus);
+    }
+
+    /**
      * People the counter registered to use the bot.
      *
      * @return HasMany<Guest, $this>
@@ -719,6 +740,7 @@ class Business extends Model
             'disabled_activities' => 'array',
             'beta_modules' => 'array',
             'guests_only' => 'boolean',
+            'cashier_menus' => 'array',
             'telegram_chat_ids' => 'array',
             'opening_hours' => 'array',
             'closed_until' => 'datetime',

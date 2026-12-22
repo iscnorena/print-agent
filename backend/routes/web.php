@@ -10,11 +10,13 @@ use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\CashController;
+use App\Http\Controllers\Operator\CashierScreenController;
 use App\Http\Controllers\Operator\GuestController;
 use App\Http\Controllers\Operator\ImageSearchController;
 use App\Http\Controllers\Operator\LogoController;
 use App\Http\Controllers\Operator\OrderController;
 use App\Http\Controllers\Operator\PdfToolController;
+use App\Http\Controllers\Operator\PinController;
 use App\Http\Controllers\Operator\PrintJobController;
 use App\Http\Controllers\Operator\ReportController;
 use App\Http\Controllers\Operator\TranslationController;
@@ -68,6 +70,14 @@ Route::middleware('business')->group(function (): void {
         Route::post('cash/cashiers', [CashController::class, 'store'])->name('cash.cashiers.store');
         Route::put('cash/cashiers/{cashier}', [CashController::class, 'update'])->whereNumber('cashier')->name('cash.cashiers.update');
         Route::delete('cash/cashiers/{cashier}', [CashController::class, 'destroy'])->whereNumber('cashier')->name('cash.cashiers.destroy');
+        Route::get('pin', [PinController::class, 'edit'])->name('pin');
+        Route::put('pin', [PinController::class, 'update'])->middleware('throttle:20,1')->name('pin.update');
+        Route::prefix('cashier-screen')->name('cashier-screen.')->controller(CashierScreenController::class)->group(function (): void {
+            Route::put('menus', 'menus')->name('menus');
+            Route::post('accounts', 'store')->middleware('throttle:20,1')->name('store');
+            Route::post('accounts/{user}/pin', 'resetPin')->whereNumber('user')->name('reset-pin');
+            Route::delete('accounts/{user}', 'destroy')->whereNumber('user')->name('destroy');
+        });
         Route::get('guests', [GuestController::class, 'index'])->name('guests');
         Route::post('guests', [GuestController::class, 'store'])->middleware('throttle:60,1')->name('guests.store');
         Route::post('guests/{guest}/code', [GuestController::class, 'renew'])->whereNumber('guest')->name('guests.renew');
