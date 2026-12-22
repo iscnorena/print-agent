@@ -140,7 +140,7 @@
                                         @csrf
                                         <button type="submit" class="link-btn">Cancelar</button>
                                     </form>
-                                    @if ($order->payment_link)
+                                    @if ($order->hasLivePaymentLink())
                                         <div class="lg-pay">
                                             <input class="input" type="text" readonly value="{{ $order->payment_link }}" aria-label="Liga de pago">
                                             <button type="button" class="btn btn-outline" data-copy>Copiar liga</button>

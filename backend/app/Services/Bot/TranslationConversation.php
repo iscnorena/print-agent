@@ -193,6 +193,9 @@ class TranslationConversation
             ->latest('id')
             ->first();
         if ($current !== null) {
+            if ($current->status === TranslationStatus::AwaitingPayment) {
+                $this->desk->paymentLink($current);
+            }
             $this->whatsApp->sendText($business, $customer, match ($current->status) {
                 TranslationStatus::AwaitingPayment => "Tu traducción *{$current->folio}* espera tu pago.\n\n".TranslationDesk::paymentText($current),
                 TranslationStatus::InProgress => $current->isLate()

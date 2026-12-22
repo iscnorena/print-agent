@@ -14,6 +14,7 @@ use App\Models\LogoRender;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Orders\OrderQuote;
 use App\Services\Payments\MercadoPagoClient;
+use App\Services\Payments\OnlinePayments;
 use App\Services\WhatsApp\WhatsAppClient;
 use finfo;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ class LogoDesk
 
     private const EXTENSIONS = ['image/svg+xml' => 'svg', 'image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
 
-    public function __construct(private TelegramClient $telegram, private MercadoPagoClient $mercadoPago, private WhatsAppClient $whatsApp) {}
+    public function __construct(private TelegramClient $telegram, private OnlinePayments $payments, private WhatsAppClient $whatsApp) {}
 
     public function start(Business $business, ?Customer $customer): LogoOrder
     {
@@ -138,10 +139,18 @@ class LogoDesk
             'animation' => $sample->animation,
             'accepted_at' => now(),
         ]);
-        $order->update(['payment_link' => $this->mercadoPago->paymentLink("logo-{$order->id}", "Logo animado {$order->folio}", (float) $order->price, self::PAYMENT_DAYS)]);
+        $this->paymentLink($order);
 
         $this->tellProvider($order, 'Quieren un logo animado, falta que lo paguen');
         $this->write($order, "Tu folio es *{$order->folio}*.\n\n".self::paymentText($order));
+    }
+
+    /**
+     * The link to pay online, made again when the one the customer had expired.
+     */
+    public function paymentLink(LogoOrder $order): ?string
+    {
+        return $this->payments->link($order, "Logo animado {$order->folio}");
     }
 
     public static function paymentText(LogoOrder $order): string
@@ -149,8 +158,8 @@ class LogoDesk
         $price = OrderQuote::money((float) $order->price);
         $counter = 'en el mostrador de '.$order->provider->pickupPlace().' con tu folio';
 
-        return ($order->payment_link !== null
-            ? "Paga {$price} en línea: {$order->payment_link}\n\nTambién puedes pagar {$counter}."
+        return ($order->hasLivePaymentLink()
+            ? "Paga {$price} en línea: {$order->payment_link}"."\n\nLa liga dura ".MercadoPagoClient::expireHours().' horas; si se vence, escríbeme y te mando otra.'."\n\nTambién puedes pagar {$counter}."
             : "Paga {$price} {$counter}.")
             ."\n\nCon tu pago te mando por aquí los dos videos sin marca de agua: cuadrado y vertical.";
     }

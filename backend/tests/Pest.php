@@ -2,14 +2,19 @@
 
 use App\Enums\OrderFileKind;
 use App\Exceptions\MediaRejected;
+use App\Jobs\ProcessMercadoPagoOrder;
 use App\Models\Business;
 use App\Services\Documents\DocumentConverter;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 use Tests\TestCase;
 
 /*
@@ -264,4 +269,24 @@ function fakeWikipedia(bool $found = true): void
         },
         'upload.wikimedia.org/*' => Http::response($picture),
     ]);
+}
+
+/**
+ * Run the Mercado Pago notices the webhook queued, as the queue would, freeing each one's lock.
+ */
+function runMercadoPagoNotices(): void
+{
+    static $ran = new WeakMap;
+    // A real (sync) queue already ran them.
+    if (! Queue::getFacadeRoot() instanceof QueueFake) {
+        return;
+    }
+    foreach (Queue::pushed(ProcessMercadoPagoOrder::class) as $job) {
+        if (isset($ran[$job])) {
+            continue;
+        }
+        $ran[$job] = true;
+        app()->call([$job, 'handle']);
+        (new UniqueLock(app(Repository::class)))->release($job);
+    }
 }

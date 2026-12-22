@@ -173,15 +173,19 @@ scp "impresiones@179.236.87.145:/var/backups/impresiones/*" .\respaldos\
 | Cambié el `.env` y no se nota | `bash deploy/actualizar.sh` (la configuración queda en caché) |
 | ¿Afecté a los otros proyectos? | `curl -I https://gestoria.allsytems.tech/up` y `curl -I https://directoriocopala.allsytems.tech/up` deben dar 200 |
 
-## Cobrar traducciones en línea (Mercado Pago, opcional)
+## Cobrar en línea traducciones y logos (Mercado Pago, opcional)
 
-Sin esto, las traducciones se pagan en el mostrador.
+Sin esto, se pagan en el mostrador. Usa una aplicación propia de Impresiones, nunca la de la gestoría.
 
 1. En https://www.mercadopago.com.mx/developers/panel/app crea una aplicación de **Checkout Pro** con la
    cuenta de Mercado Pago de la papelería y activa sus credenciales de producción.
 2. En la aplicación → **Webhooks** → modo productivo: URL
-   `https://impresiones.allsytems.tech/api/webhook/mercadopago` y el evento **Pagos**. Guarda la clave secreta que te da.
+   `https://impresiones.allsytems.tech/api/webhook/mercadopago` y el evento **Order**. Guarda la clave secreta que te da.
 3. En el servidor (`sudo -iu impresiones`, `nano /var/www/impresiones/.env`) pon `MERCADOPAGO_ACCESS_TOKEN`
    (el Access Token de producción) y `MERCADOPAGO_WEBHOOK_SECRET` (la clave del paso 2). No los compartas por chat.
+   Opcionales: `MERCADOPAGO_STATEMENT_DESCRIPTOR` (lo que sale en el estado de cuenta, 22 letras como máximo;
+   por omisión «Servicio de Papeleria»), `MERCADOPAGO_EXPIRA_HORAS` (cuánto dura cada liga, 48 por omisión; si vence,
+   el bot manda otra cuando el cliente pregunta) y `MERCADOPAGO_BACK_URL` (a dónde regresa tras pagar).
+   Cada cobro guarda su historial en la tabla `payment_events` y la comisión de Mercado Pago en `payment_fee`.
 4. `cd /var/www/impresiones && php artisan config:cache && php artisan queue:restart`
 5. Pide una traducción desde tu celular, págala y revisa que en **Traducciones** pase a «Por traducir».

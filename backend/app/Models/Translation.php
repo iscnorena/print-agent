@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\TranslationStatus;
+use App\Models\Concerns\PaysOnline;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -15,15 +16,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'business_id', 'provider_id', 'customer_id', 'folio', 'status', 'page_price', 'total', 'last_file_at', 'quoted_at', 'accepted_at',
-    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at', 'window_asked_at',
+    'payment_link', 'paid_at', 'paid_via', 'payment_reference', 'payment_order_id', 'payment_link_expires_at', 'payment_fee', 'due_at', 'ready_at', 'delivered_at', 'cancelled_at', 'files_deleted_at', 'window_asked_at',
 ])]
 class Translation extends Model
 {
+    use PaysOnline;
+
     public const DUE_HOURS = 24;
 
     public const VIA_COUNTER = 'counter';
 
     public const VIA_MERCADO_PAGO = 'mercadopago';
+
+    public function paymentReference(): string
+    {
+        return "translation-{$this->id}";
+    }
+
+    public function amountDue(): float
+    {
+        return round((float) $this->total, 2);
+    }
 
     /** A draft without files stops taking the customer's files after this long. */
     private const EMPTY_DRAFT_HOURS = 2;
@@ -144,6 +157,8 @@ class Translation extends Model
             'quoted_at' => 'datetime',
             'accepted_at' => 'datetime',
             'paid_at' => 'datetime',
+            'payment_link_expires_at' => 'datetime',
+            'payment_fee' => 'decimal:2',
             'due_at' => 'datetime',
             'ready_at' => 'datetime',
             'delivered_at' => 'datetime',
