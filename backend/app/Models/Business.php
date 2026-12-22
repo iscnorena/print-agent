@@ -28,7 +28,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'beta_modules', 'guests_only', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -112,6 +112,7 @@ class Business extends Model
             'file_retention_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
             'disabled_activities' => ['sometimes', 'nullable', 'array'],
             'disabled_activities.*' => [Rule::in(array_keys(self::ACTIVITIES))],
+            'guests_only' => ['sometimes', 'boolean'],
             'beta_modules' => ['sometimes', 'nullable', 'array'],
             'beta_modules.*' => [Rule::in(array_keys(self::MODULES))],
             'primary_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
@@ -634,6 +635,16 @@ class Business extends Model
     }
 
     /**
+     * People the counter registered to use the bot.
+     *
+     * @return HasMany<Guest, $this>
+     */
+    public function guests(): HasMany
+    {
+        return $this->hasMany(Guest::class);
+    }
+
+    /**
      * Phones that get the extras still being tested.
      *
      * @return HasMany<BetaTester, $this>
@@ -707,6 +718,7 @@ class Business extends Model
             'file_retention_days' => 'integer',
             'disabled_activities' => 'array',
             'beta_modules' => 'array',
+            'guests_only' => 'boolean',
             'telegram_chat_ids' => 'array',
             'opening_hours' => 'array',
             'closed_until' => 'datetime',

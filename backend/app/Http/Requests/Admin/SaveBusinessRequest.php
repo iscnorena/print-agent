@@ -46,6 +46,10 @@ class SaveBusinessRequest extends FormRequest
             $this->merge(['whatsapp_phone_number_id' => null, 'bot_whatsapp' => null]);
         }
 
+        if ($this->has('bot_access')) {
+            $this->merge(['guests_only' => $this->input('bot_access') === 'guests']);
+        }
+
         if ($this->has('transfer_clabe')) {
             $this->merge([
                 'transfer_bank' => Str::squish((string) $this->input('transfer_bank')) ?: null,

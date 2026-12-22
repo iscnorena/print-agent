@@ -1,4 +1,4 @@
-{{-- Header for logged-in staff. $active: "counter" | "pdf" | "translations" | "logos" | "cash" | "reports" | "waste" | "admin" | "bank". --}}
+{{-- Header for logged-in staff. $active: "counter" | "pdf" | "translations" | "logos" | "cash" | "guests" | "reports" | "waste" | "admin" | "bank". --}}
 <header class="topbar">
     <div class="topbar-inner">
         <span class="brand">
@@ -16,6 +16,9 @@
                     <a href="{{ route('operator.print-jobs.logos') }}" @if ($active === 'logos') aria-current="page" @endif>Logos</a>
                 @endif
                 <a href="{{ route('operator.print-jobs.cash') }}" @if ($active === 'cash') aria-current="page" @endif>Caja</a>
+                @if ($active === 'guests' || $business->sender()->whatsapp_phone_number_id !== null)
+                    <a href="{{ route('operator.print-jobs.guests') }}" @if ($active === 'guests') aria-current="page" @endif>Invitados</a>
+                @endif
                 <a href="{{ route('operator.print-jobs.reports') }}" @if ($active === 'reports') aria-current="page" @endif>Reportes</a>
                 <a href="{{ route('operator.print-jobs.waste') }}" @if ($active === 'waste') aria-current="page" @endif>Merma</a>
                 @if (auth()->user()->isSuperadmin())

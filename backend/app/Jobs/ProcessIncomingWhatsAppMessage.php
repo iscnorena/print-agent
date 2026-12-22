@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
 use App\Services\Bot\CashConversation;
+use App\Services\Bot\GuestDoor;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\LogoConversation;
 use App\Services\Bot\OrderConversation;
@@ -47,7 +48,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos, TransferReceipts $receipts): void
+    public function handle(OrderCollector $collector, OrderConversation $conversation, WhatsAppClient $whatsApp, ImageSearchConversation $images, TopicConversation $topics, PuzzleConversation $puzzles, RaffleConversation $raffles, PickupQuestion $pickup, CashConversation $cash, TranslationConversation $translations, TranslationDesk $desk, LogoConversation $logos, TransferReceipts $receipts, GuestDoor $door): void
     {
         $record = WhatsAppMessage::with('business')->find($this->messageId);
 
@@ -60,7 +61,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         $business = $record->business;
 
         // One message per customer at a time, in arrival order.
-        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos, $receipts): void {
+        Cache::lock("whatsapp-customer:{$business->id}:{$from}", 150)->block(30, function () use ($record, $message, $from, $business, $collector, $conversation, $whatsApp, $images, $topics, $puzzles, $raffles, $pickup, $cash, $translations, $desk, $logos, $receipts, $door): void {
             $customer = self::customer($business, $from, $record->payload['contact']['profile']['name'] ?? null);
 
             $record->update([
@@ -74,6 +75,23 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $desk->deliverPending($customer);
             $logos->tellPending($customer);
 
+            // A shop's cashier sending the quick sales: texts are for the cash register, not the print bot.
+            $cashier = ($message['type'] ?? null) === 'text' ? Cashier::writingTo($business, $from) : null;
+
+            // A bot only for guests: their code lets them in, and then they are greeted like anyone.
+            $text = in_array($message['type'] ?? null, ['text', 'interactive', 'button'], true) ? self::input($message) : null;
+            if ($cashier === null && $text !== null && $door->open($business, $customer, $from, $text)) {
+                $message = ['type' => 'text', 'text' => ['body' => 'Hola']];
+            } elseif ($cashier === null && $door->stops($business, $customer, $from, $text)) {
+                if ($text !== null) {
+                    // Where they saw the printed code counts even if they are not in yet.
+                    self::arrival($business, $customer, $record, $text);
+                }
+                $record->update(['status' => 'processed', 'processed_at' => now()]);
+
+                return;
+            }
+
             $photo = self::photoId($message);
             // The prize of the raffle being made goes on its sheet, not in the order.
             $forRaffle = $photo !== null && $raffles->isWaiting($customer, Order::openFor($customer)?->status === OrderStatus::Quoting);
@@ -85,8 +103,6 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $paying = ! $forRaffle && ! $toTranslate && ! $isLogo ? $receipts->orderFor($customer, $message) : null;
             // Orders go to the shop where the customer picks up: this one, or one its bot serves.
             $shop = $customer->shopFor($business);
-            // A shop's cashier sending the quick sales: texts are for the cash register, not the print bot.
-            $cashier = ($message['type'] ?? null) === 'text' ? Cashier::writingTo($business, $from) : null;
             $reply = $cashier !== null ? $cash->answer($cashier, self::input($message)) : ($forRaffle ? $this->takeFile($business, fn () => $raffles->addPhoto($customer, $photo)) : match (true) {
                 $toTranslate => $this->takeFile($business, fn () => $translations->addFile($customer, (string) ($message[$message['type']]['id'] ?? ''), $message['document']['filename'] ?? null)),
                 $isLogo => $this->takeFile($business, fn () => $logos->addLogo($customer, (string) ($message[$message['type']]['id'] ?? ''), $message['document']['filename'] ?? null)),

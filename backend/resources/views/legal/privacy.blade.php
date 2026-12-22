@@ -38,6 +38,7 @@
         <p>Cuando nos mandas archivos por WhatsApp o desde nuestra página para enviar archivos, guardamos:</p>
         <ul>
             <li>Tu número de celular y el nombre de tu perfil de WhatsApp o el que escribas.</li>
+            <li>Si te registras en el mostrador como invitado del asistente, tu nombre y tu celular, hasta que pidas que se borren.</li>
             <li>Los archivos que nos mandas para imprimir y los mensajes de la conversación con nuestro asistente.</li>
             <li>Los datos de tu pedido: folio, número de páginas, copias, color o blanco y negro, tipo de papel, precio y fechas.</li>
             <li>Si nos escribes desde uno de nuestros códigos QR, en qué material lo viste.</li>

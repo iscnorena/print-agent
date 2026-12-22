@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Customer\UploadController;
 use App\Http\Controllers\Operator\CashController;
+use App\Http\Controllers\Operator\GuestController;
 use App\Http\Controllers\Operator\ImageSearchController;
 use App\Http\Controllers\Operator\LogoController;
 use App\Http\Controllers\Operator\OrderController;
@@ -67,6 +68,11 @@ Route::middleware('business')->group(function (): void {
         Route::post('cash/cashiers', [CashController::class, 'store'])->name('cash.cashiers.store');
         Route::put('cash/cashiers/{cashier}', [CashController::class, 'update'])->whereNumber('cashier')->name('cash.cashiers.update');
         Route::delete('cash/cashiers/{cashier}', [CashController::class, 'destroy'])->whereNumber('cashier')->name('cash.cashiers.destroy');
+        Route::get('guests', [GuestController::class, 'index'])->name('guests');
+        Route::post('guests', [GuestController::class, 'store'])->middleware('throttle:60,1')->name('guests.store');
+        Route::post('guests/{guest}/code', [GuestController::class, 'renew'])->whereNumber('guest')->name('guests.renew');
+        Route::get('guests/{guest}/card', [GuestController::class, 'card'])->whereNumber('guest')->name('guests.card');
+        Route::delete('guests/{guest}', [GuestController::class, 'destroy'])->whereNumber('guest')->name('guests.destroy');
         Route::get('translations', [TranslationController::class, 'index'])->name('translations');
         Route::post('translations', [TranslationController::class, 'store'])->middleware('throttle:20,1')->name('translations.store');
         Route::prefix('translations/{translation}')->whereNumber(['translation', 'file'])->name('translations.')->controller(TranslationController::class)->group(function (): void {
