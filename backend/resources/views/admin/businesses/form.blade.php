@@ -234,6 +234,20 @@
                 </fieldset>
 
                 <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
+                    <legend class="label" style="margin-bottom: 4px;">Datos para transferencia</legend>
+                    <span class="hint">El bot se los da a quien pida una traducción o un logo animado. Déjalos vacíos para no ofrecer transferencias. Si el bot de otro negocio atiende a esta papelería, se usan los de ese negocio.</span>
+                    <label for="transfer_bank" style="margin-top: 10px;">Banco</label>
+                    <input id="transfer_bank" class="input" name="transfer_bank" value="{{ old('transfer_bank', $editing->transfer_bank) }}" autocomplete="off" maxlength="40">
+                    @error('transfer_bank') <div class="error">{{ $message }}</div> @enderror
+                    <label for="transfer_clabe" style="margin-top: 10px;">CLABE</label>
+                    <input id="transfer_clabe" class="input" name="transfer_clabe" value="{{ old('transfer_clabe', $editing->transfer_clabe) }}" autocomplete="off" inputmode="numeric" maxlength="24" placeholder="18 dígitos">
+                    @error('transfer_clabe') <div class="error">{{ $message }}</div> @enderror
+                    <label for="transfer_holder" style="margin-top: 10px;">A nombre de</label>
+                    <input id="transfer_holder" class="input" name="transfer_holder" value="{{ old('transfer_holder', $editing->transfer_holder) }}" autocomplete="off" maxlength="80">
+                    @error('transfer_holder') <div class="error">{{ $message }}</div> @enderror
+                </fieldset>
+
+                <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
                     <legend class="label" style="margin-bottom: 4px;">Traducción del inglés al español</legend>
                     <span class="hint">Se pide por el bot o en la pestaña Traducciones del mostrador. Si el bot de otro negocio atiende a esta papelería, ese negocio traduce y cobra con su precio, y aquí solo se imprime; los dos deben tenerla encendida.</span>
                     <input type="hidden" name="translation_shown" value="1">

@@ -13,8 +13,9 @@ use App\Models\LogoOrder;
 use App\Models\LogoRender;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Orders\OrderQuote;
-use App\Services\Payments\MercadoPagoClient;
 use App\Services\Payments\OnlinePayments;
+use App\Services\Payments\PaymentText;
+use App\Services\Payments\TransferReceipts;
 use App\Services\WhatsApp\WhatsAppClient;
 use finfo;
 use Illuminate\Support\Facades\DB;
@@ -150,18 +151,23 @@ class LogoDesk
      */
     public function paymentLink(LogoOrder $order): ?string
     {
+        TransferReceipts::customerPays($order->customer);
+
         return $this->payments->link($order, "Logo animado {$order->folio}");
     }
 
     public static function paymentText(LogoOrder $order): string
     {
-        $price = OrderQuote::money((float) $order->price);
-        $counter = 'en el mostrador de '.$order->provider->pickupPlace().' con tu folio';
-
-        return ($order->hasLivePaymentLink()
-            ? "Paga {$price} en línea: {$order->payment_link}"."\n\nLa liga dura ".MercadoPagoClient::expireHours().' horas; si se vence, escríbeme y te mando otra.'."\n\nTambién puedes pagar {$counter}."
-            : "Paga {$price} {$counter}.")
+        return PaymentText::for($order)
             ."\n\nCon tu pago te mando por aquí los dos videos sin marca de agua: cuadrado y vertical.";
+    }
+
+    /**
+     * The customer sent a transfer's receipt: whoever charges looks for the deposit.
+     */
+    public function tellReceipt(LogoOrder $order): void
+    {
+        $this->tellProvider($order, 'Llegó el comprobante de una transferencia de un logo animado. Busca el depósito en tu banco antes de marcar el pago');
     }
 
     /**

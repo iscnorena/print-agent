@@ -197,7 +197,9 @@ class TranslationConversation
                 $this->desk->paymentLink($current);
             }
             $this->whatsApp->sendText($business, $customer, match ($current->status) {
-                TranslationStatus::AwaitingPayment => "Tu traducción *{$current->folio}* espera tu pago.\n\n".TranslationDesk::paymentText($current),
+                TranslationStatus::AwaitingPayment => $current->receipt_at !== null
+                    ? "Ya tengo tu comprobante de la traducción *{$current->folio}*. En cuanto confirmemos el depósito te aviso y empezamos."
+                    : "Tu traducción *{$current->folio}* espera tu pago.\n\n".TranslationDesk::paymentText($current),
                 TranslationStatus::InProgress => $current->isLate()
                     ? "Tu traducción *{$current->folio}* está por terminarse. Te la mando por aquí en cuanto quede."
                     : "Tu traducción *{$current->folio}* sigue en proceso. Te la entregamos a más tardar ".TranslationDesk::when($current->due_at).'. Te la mando por aquí en cuanto quede.',

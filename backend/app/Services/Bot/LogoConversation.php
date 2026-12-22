@@ -368,7 +368,9 @@ class LogoConversation
     private static function progress(LogoOrder $order): string
     {
         return match ($order->status) {
-            LogoOrderStatus::Chosen => "Tengo apartado tu logo *{$order->folio}*.\n\n".LogoDesk::paymentText($order),
+            LogoOrderStatus::Chosen => $order->receipt_at !== null
+                ? "Ya tengo tu comprobante del logo *{$order->folio}*. En cuanto confirmemos el depósito te mando tus videos."
+                : "Tengo apartado tu logo *{$order->folio}*.\n\n".LogoDesk::paymentText($order),
             LogoOrderStatus::Paid => $order->inReview() !== null
                 ? "Una persona está viendo tu logo *{$order->folio}*. Te lo mando por aquí en cuanto quede."
                 : "Ya casi están los videos de tu logo *{$order->folio}*. Te los mando por aquí en cuanto queden.",

@@ -243,3 +243,22 @@ it('turns translations on and sets their price per page', function () {
 
     $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('Ofrecer traducciones');
 });
+
+it('keeps the account for transfers only when it is complete and its CLABE checks out', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    $put = fn (array $fields) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', ...$fields,
+    ]);
+
+    $put(['transfer_bank' => 'BBVA', 'transfer_clabe' => '0321 8000 0118 3597 19', 'transfer_holder' => ' Ana  Pérez '])->assertSessionHasNoErrors();
+    expect($business->fresh()->acceptsTransfers())->toBeTrue()
+        ->and($business->fresh()->transfer_clabe)->toBe('032180000118359719')->and($business->fresh()->transfer_holder)->toBe('Ana Pérez');
+
+    // One wrong digit, and one field missing.
+    $put(['transfer_bank' => 'BBVA', 'transfer_clabe' => '032180000118359718', 'transfer_holder' => 'Ana Pérez'])->assertSessionHasErrors('transfer_clabe');
+    $put(['transfer_bank' => 'BBVA', 'transfer_clabe' => '032180000118359719', 'transfer_holder' => ''])->assertSessionHasErrors('transfer_holder');
+    $this->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('Datos para transferencia');
+
+    $put(['transfer_bank' => '', 'transfer_clabe' => '', 'transfer_holder' => ''])->assertSessionHasNoErrors();
+    expect($business->fresh()->acceptsTransfers())->toBeFalse();
+});

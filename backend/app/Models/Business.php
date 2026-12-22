@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BusinessPlan;
 use App\Enums\PageClass;
 use App\Enums\QrSource;
+use App\Rules\Clabe;
 use App\Support\OpeningHours;
 use Carbon\CarbonInterface;
 use Database\Factories\BusinessFactory;
@@ -26,7 +27,7 @@ use Illuminate\Validation\Rule;
  * host's WhatsApp number and pick up at this shop, which sets the price at its
  * counter. On the "Apoyo" plan it also lives inside the host's address.
  */
-#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo'])]
+#[Fillable(['name', 'plan', 'host_business_id', 'address', 'subdomain', 'custom_domain', 'whatsapp_phone_number_id', 'bot_whatsapp', 'human_whatsapp', 'primary_color', 'is_active', 'price_bw', 'price_color_half', 'price_color_full', 'price_oficio_extra', 'watermark_text', 'file_retention_days', 'disabled_activities', 'telegram_chat_ids', 'telegram_link_code', 'opening_hours', 'closed_until', 'offers_translation', 'price_translation', 'offers_logo', 'price_logo', 'transfer_bank', 'transfer_clabe', 'transfer_holder'])]
 class Business extends Model
 {
     /** @use HasFactory<BusinessFactory> */
@@ -104,6 +105,9 @@ class Business extends Model
             'price_translation' => ['sometimes', 'numeric', 'min:0.5', 'max:1000'],
             'offers_logo' => ['sometimes', 'boolean'],
             'price_logo' => ['sometimes', 'numeric', 'min:10', 'max:10000'],
+            'transfer_bank' => ['nullable', 'required_with:transfer_clabe,transfer_holder', 'string', 'max:40'],
+            'transfer_clabe' => ['nullable', 'required_with:transfer_bank,transfer_holder', new Clabe],
+            'transfer_holder' => ['nullable', 'required_with:transfer_bank,transfer_clabe', 'string', 'max:80'],
             'opening_hours' => ['sometimes', 'array'],
             'opening_hours.*' => ['nullable', 'array:0,1'],
             'opening_hours.*.*' => ['required', 'date_format:H:i'],
@@ -273,6 +277,14 @@ class Business extends Model
     public function sellsLogos(): bool
     {
         return ! $this->isHosted() && ($this->offers_logo || LogoOrder::query()->where('provider_id', $this->id)->exists());
+    }
+
+    /**
+     * Whether customers can pay this business by transfer: its account is filled in.
+     */
+    public function acceptsTransfers(): bool
+    {
+        return filled($this->transfer_bank) && filled($this->transfer_clabe) && filled($this->transfer_holder);
     }
 
     /**

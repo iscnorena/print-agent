@@ -66,7 +66,7 @@
                 </p>
             </div>
             @if ($translates)
-                <p class="tr-month"><strong>{{ $money($monthTotal) }}</strong> <span class="hint">{{ $monthCount === 1 ? '1 pagada' : $monthCount.' pagadas' }} este mes</span></p>
+                <p class="tr-month"><strong>{{ $money($monthTotal) }}</strong> <span class="hint">{{ $monthCount === 1 ? '1 pagada' : $monthCount.' pagadas' }} este mes</span>@if ($monthWays !== '') <span class="hint" style="display: block;">{{ $monthWays }}</span> @endif</p>
             @endif
         </div>
 
@@ -99,7 +99,7 @@
                                 {{ $customer->profile_name ?: 'Sin nombre' }}, {{ $customer->formattedPhone() ?? 'sin celular' }}.
                                 {{ \App\Models\Translation::countPages($translation->pages()) }}.
                                 @if ($translation->business_id !== $business->id) Se imprime en {{ $translation->business->name }}. @endif
-                                @if ($translation->paid_at) Pagada {{ $translation->paid_via === \App\Models\Translation::VIA_MERCADO_PAGO ? 'en línea' : 'en mostrador' }}. @endif
+                                @if ($translation->paid_at) Pagada {{ $translation->paidViaText() }}. @endif
                                 @if ($status === 'in_progress')
                                     <span @class(['tr-due', 'is-late' => $translation->isLate()])>{{ $translation->isLate() ? 'Atrasada: era para' : 'Entregar' }} {{ $when($translation->due_at) }}.</span>
                                 @elseif ($status === 'cancelled')
@@ -147,13 +147,28 @@
                         @error('results', $bag) <div class="error" style="padding: 0 18px 12px;">{{ $message }}</div> @enderror
                         @error('results.*', $bag) <div class="error" style="padding: 0 18px 12px;">{{ $message }}</div> @enderror
 
+                        @if ($mine && $kept && $translation->receipt_path)
+                            <div class="tr-foot">
+                                <span><b>Comprobante de transferencia</b> <span class="muted">recibido {{ $when($translation->receipt_at) }}</span></span>
+                                <a href="{{ route('operator.print-jobs.translations.receipt', $translation) }}" target="_blank" rel="noopener">Ver comprobante</a>
+                                @if ($status === 'awaiting_payment') <span class="hint" style="width: 100%;">Busca en tu banco un depósito de {{ $money($translation->total) }} con el concepto {{ $translation->transferConcept() }} antes de marcarla pagada.</span> @endif
+                            </div>
+                        @endif
+
                         @if ($status === 'awaiting_payment')
                             <div class="tr-foot">
                                 @if ($mine)
                                     <form method="POST" action="{{ route('operator.print-jobs.translations.paid', $translation) }}" data-once>
                                         @csrf
-                                        <button type="submit" class="btn btn-dark">Ya pagó {{ $money($translation->total) }}</button>
+                                        <button type="submit" @class(['btn', $translation->receipt_at ? 'btn-outline' : 'btn-dark'])>{{ $translation->receipt_at || $translation->provider->acceptsTransfers() ? 'Pagó en mostrador' : 'Ya pagó '.$money($translation->total) }}</button>
                                     </form>
+                                    @if ($translation->receipt_at || $translation->provider->acceptsTransfers())
+                                        <form method="POST" action="{{ route('operator.print-jobs.translations.paid', $translation) }}" data-once onsubmit="return confirm('¿Ya viste el depósito de {{ $money($translation->total) }} en tu banco? Una foto se puede falsificar.')">
+                                            @csrf
+                                            <input type="hidden" name="via" value="transfer">
+                                            <button type="submit" @class(['btn', $translation->receipt_at ? 'btn-dark' : 'btn-outline'])>Pagó por transferencia</button>
+                                        </form>
+                                    @endif
                                     <form method="POST" action="{{ route('operator.print-jobs.translations.cancel', $translation) }}" onsubmit="return confirm('¿Cancelar la traducción {{ $translation->folio }}?')">
                                         @csrf
                                         <button type="submit" class="link-btn">Cancelar</button>

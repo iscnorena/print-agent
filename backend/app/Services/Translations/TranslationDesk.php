@@ -10,8 +10,9 @@ use App\Models\TranslationFile;
 use App\Services\Alerts\TelegramClient;
 use App\Services\Documents\PreparedFile;
 use App\Services\Orders\OrderQuote;
-use App\Services\Payments\MercadoPagoClient;
 use App\Services\Payments\OnlinePayments;
+use App\Services\Payments\PaymentText;
+use App\Services\Payments\TransferReceipts;
 use App\Services\WhatsApp\WhatsAppClient;
 use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
@@ -92,18 +93,23 @@ class TranslationDesk
      */
     public function paymentLink(Translation $translation): ?string
     {
+        TransferReceipts::customerPays($translation->customer);
+
         return $this->payments->link($translation, "Traducción {$translation->folio}");
     }
 
     public static function paymentText(Translation $translation): string
     {
-        $total = OrderQuote::money((float) $translation->total);
-        $counter = 'en el mostrador de '.$translation->provider->pickupPlace().' con tu folio';
-
-        return ($translation->hasLivePaymentLink()
-            ? "Paga {$total} en línea: {$translation->payment_link}"."\n\nLa liga dura ".MercadoPagoClient::expireHours().' horas; si se vence, escríbeme y te mando otra.'."\n\nTambién puedes pagar {$counter}."
-            : "Paga {$total} {$counter}.")
+        return PaymentText::for($translation)
             ."\n\nTe la entregamos 1 día después de tu pago. ".self::ASK_US;
+    }
+
+    /**
+     * The customer sent a transfer's receipt: whoever charges looks for the deposit.
+     */
+    public function tellReceipt(Translation $translation): void
+    {
+        $this->tellProvider($translation, 'Llegó el comprobante de una transferencia de una traducción. Busca el depósito en tu banco antes de marcar el pago');
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Location;
 use App\Models\Order;
+use App\Models\OrderFile;
 use App\Models\Translation;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
@@ -387,4 +388,122 @@ it('gives the counter a notice whose link makes the bot deliver', function () {
         ->and(Translation::count())->toBe(1)
         // The PDF and the question to print it, nothing else.
         ->and(substr_count(botSaid(), '---') - $before)->toBe(2);
+});
+
+/** The provider's account, and what Meta hands over for a picture. */
+function withTransfers(): void
+{
+    test()->gabbana->update(['transfer_bank' => 'BBVA', 'transfer_clabe' => '032180000118359719', 'transfer_holder' => 'Ana Pérez']);
+}
+
+function customerSendsPicture(string $id, array $extra = []): void
+{
+    customerSends(['type' => 'image', 'image' => ['id' => $id, 'mime_type' => 'image/jpeg', ...$extra]]);
+}
+
+it('offers the transfer only to a provider with its account filled in', function () {
+    orderedTranslation();
+    expect(botSaid())->not->toContain('CLABE');
+
+    withTransfers();
+    $translation = orderedTranslation();
+    expect(botSaid())->toContain('o por transferencia:')->toContain('CLABE: 032180000118359719')->toContain('A nombre de: Ana Pérez')
+        ->toContain("Concepto: T{$translation->id}\n")->toContain('Te la entregamos 1 día después de tu pago');
+});
+
+it('keeps the picture sent while a translation waits for its payment as its receipt, and a person confirms it', function () {
+    withTransfers();
+    $translation = orderedTranslation();
+    customerSendsPicture('media-receipt');
+
+    $translation->refresh();
+    expect($translation->receipt_media_id)->toBe('media-receipt')
+        // It never pays by itself.
+        ->and($translation->status)->toBe(TranslationStatus::AwaitingPayment)
+        ->and($translation->paymentEvents->pluck('event')->all())->toBe(['receipt'])
+        ->and(Order::count())->toBe(0)
+        ->and(botSaid())->toContain("Recibí tu comprobante de *{$translation->folio}*");
+    Storage::disk('local')->assertExists($translation->receipt_path);
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), 'api.telegram.org') && str_contains($request['text'], 'Llegó el comprobante'));
+
+    customerSends('¿cómo vas?');
+    expect(botSaid())->toContain('Ya tengo tu comprobante de la traducción');
+
+    onBusiness($this->gabbana);
+    $this->actingAs(User::factory()->create(['business_id' => $this->gabbana->id]));
+    $this->get(route('operator.print-jobs.translations'))->assertOk()->assertSee('Ver comprobante')->assertSee('Pagó por transferencia')->assertSee('Pagó en mostrador')->assertSee("con el concepto T{$translation->id} ", false);
+    $this->get(route('operator.print-jobs.translations.receipt', $translation))->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+    $this->post(route('operator.print-jobs.translations.paid', $translation), ['via' => 'transfer'])->assertRedirect();
+
+    expect($translation->fresh()->status)->toBe(TranslationStatus::InProgress)->and($translation->fresh()->paid_via)->toBe('transfer')
+        ->and(botSaid())->toContain('Recibimos tu pago');
+    $this->get(route('operator.print-jobs.translations'))->assertSee('Pagada por transferencia')->assertSee('$3 por transferencia');
+});
+
+it('prints a file that was taken as a receipt by mistake', function () {
+    withTransfers();
+    $translation = orderedTranslation();
+    customerSendsPicture('media-photo');
+    $path = $translation->fresh()->receipt_path;
+    tapButton("receipt-to-print:translation-{$translation->id}");
+
+    expect($translation->fresh()->receipt_path)->toBeNull()->and($translation->fresh()->receipt_at)->toBeNull()
+        ->and(Order::sole()->files()->sole()->wa_media_id)->toBe('media-photo');
+    Storage::disk('local')->assertMissing($path);
+
+    // The next ones follow it to the order.
+    customerSendsPicture('media-photo-2');
+    expect($translation->fresh()->receipt_path)->toBeNull()->and(Order::sole()->files()->count())->toBe(2);
+});
+
+it('does not take another customer\'s receipt out', function () {
+    withTransfers();
+    $translation = orderedTranslation();
+    customerSendsPicture('media-receipt');
+    $translation->update(['customer_id' => Customer::factory()->create(['business_id' => $this->gabbana->id, 'phone' => '7449999999'])->id]);
+    tapButton("receipt-to-print:translation-{$translation->id}");
+
+    expect($translation->fresh()->receipt_path)->not->toBeNull()->and(Order::count())->toBe(0);
+});
+
+it('goes on printing what is to print', function (Closure $before, array $extra, bool $isReceipt) {
+    withTransfers();
+    $translation = orderedTranslation();
+    $before();
+    customerSendsPicture('media-photo', $extra);
+
+    expect($translation->fresh()->receipt_media_id === 'media-photo')->toBe($isReceipt)->and(OrderFile::where('wa_media_id', 'media-photo')->exists())->toBe(! $isReceipt);
+})->with([
+    'said they want to print' => [fn () => customerSends('quiero imprimir'), [], false],
+    'said so, but the text says receipt' => [fn () => customerSends('quiero imprimir'), ['caption' => 'Mi comprobante'], true],
+    'already sent the receipt' => [fn () => customerSendsPicture('media-receipt'), [], false],
+    'asked how to pay again' => [function () {
+        customerSends('quiero imprimir');
+        customerSends('¿ya está mi traducción?');
+    }, [], true],
+    'the provider takes no transfers' => [fn () => test()->gabbana->update(['transfer_clabe' => null]), [], false],
+]);
+
+it('shows the receipt only to the shop that charges', function () {
+    withTransfers();
+    $translation = orderedTranslation();
+    customerSendsPicture('media-receipt');
+    $shop = Business::factory()->create(['subdomain' => 'lupita', 'plan' => BusinessPlan::Support, 'host_business_id' => $this->gabbana->id, 'offers_translation' => true]);
+    $translation->update(['business_id' => $shop->id]);
+
+    onBusiness($shop);
+    $this->actingAs(User::factory()->create(['business_id' => $shop->id]));
+    $this->get(route('operator.print-jobs.translations'))->assertOk()->assertSee($translation->folio)->assertDontSee('Ver comprobante')->assertDontSee('Pagó por transferencia');
+    $this->get(route('operator.print-jobs.translations.receipt', $translation))->assertNotFound();
+});
+
+it('does not cancel an unpaid translation whose receipt nobody has checked', function () {
+    withTransfers();
+    $forgotten = orderedTranslation();
+    $sent = orderedTranslation();
+    customerSendsPicture('media-receipt');
+    $this->travel(8)->days();
+    $this->artisan('files:purge')->assertSuccessful();
+
+    expect($forgotten->fresh()->status)->toBe(TranslationStatus::Cancelled)->and($sent->fresh()->status)->toBe(TranslationStatus::AwaitingPayment);
 });

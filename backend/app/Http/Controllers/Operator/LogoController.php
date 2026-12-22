@@ -55,6 +55,7 @@ class LogoController extends Controller
             'price' => (float) $business->price_logo,
             'monthTotal' => (float) (clone $paid)->sum('price'),
             'monthCount' => (clone $paid)->count(),
+            'monthWays' => LogoOrder::paidByWay($paid, 'price'),
         ]);
     }
 
@@ -91,9 +92,9 @@ class LogoController extends Controller
         return $this->back("Los videos de {$logoOrder->folio} se están haciendo otra vez.", $logoOrder);
     }
 
-    public function paid(LogoOrder $logoOrder, LogoDesk $desk): RedirectResponse
+    public function paid(Request $request, LogoOrder $logoOrder, LogoDesk $desk): RedirectResponse
     {
-        return $this->back($desk->markPaid($logoOrder, LogoOrder::VIA_COUNTER)
+        return $this->back($desk->markPaid($logoOrder, $request->input('via') === LogoOrder::VIA_TRANSFER ? LogoOrder::VIA_TRANSFER : LogoOrder::VIA_COUNTER)
             ? "Pago de {$logoOrder->folio} registrado. Los videos quedan en unos minutos."
             : "El logo {$logoOrder->folio} ya estaba pagado o cancelado.", $logoOrder);
     }
@@ -124,6 +125,17 @@ class LogoController extends Controller
         abort_if($logoOrder->logo_path === null || ! $disk->exists($logoOrder->logo_path), 404);
 
         return $disk->download($logoOrder->logo_path, str_replace(['/', '\\', '%'], '-', (string) $logoOrder->logo_name), ['Cache-Control' => 'private, no-store', 'Content-Type' => 'application/octet-stream']);
+    }
+
+    /**
+     * The customer's transfer receipt, to compare with the bank. Its type was checked when it arrived.
+     */
+    public function receipt(LogoOrder $logoOrder): StreamedResponse
+    {
+        $disk = Storage::disk(config('printing.disk'));
+        abort_if($logoOrder->receipt_path === null || ! $disk->exists($logoOrder->receipt_path), 404);
+
+        return $disk->response($logoOrder->receipt_path, 'comprobante-'.$logoOrder->folio.'.'.pathinfo($logoOrder->receipt_path, PATHINFO_EXTENSION), ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function video(Request $request, LogoOrder $logoOrder, int $render, string $format): BinaryFileResponse

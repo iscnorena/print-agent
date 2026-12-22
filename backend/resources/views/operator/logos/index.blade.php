@@ -52,7 +52,7 @@
                 <h1 style="font-size: 26px;">Logos animados</h1>
                 <p class="muted">{{ $money($price) }} por logo, con video cuadrado y vertical.</p>
             </div>
-            <p class="lg-month"><strong>{{ $money($monthTotal) }}</strong> <span class="hint">{{ $monthCount === 1 ? '1 pagado' : $monthCount.' pagados' }} este mes</span></p>
+            <p class="lg-month"><strong>{{ $money($monthTotal) }}</strong> <span class="hint">{{ $monthCount === 1 ? '1 pagado' : $monthCount.' pagados' }} este mes</span>@if ($monthWays !== '') <span class="hint" style="display: block;">{{ $monthWays }}</span> @endif</p>
         </div>
 
         @if (collect($groups)->every(fn ($group) => $group->isEmpty()))
@@ -93,7 +93,7 @@
                                 {{ $order->customer?->profile_name ?: 'Sin nombre' }}, {{ $order->customer?->formattedPhone() ?? 'sin celular' }}.
                                 @if ($animation) {{ $animation->label() }}. @endif
                                 @if ($order->business_id !== $business->id) Pedido en {{ $order->business->name }}. @endif
-                                @if ($order->paid_at) Pagado {{ $order->paid_via === \App\Models\LogoOrder::VIA_MERCADO_PAGO ? 'en línea' : 'en mostrador' }}. @endif
+                                @if ($order->paid_at) Pagado {{ $order->paidViaText() }}. @endif
                                 @if ($status === 'cancelled') <b>Cancelado.</b> @endif
                                 @if ($order->delivered_at) Entregado {{ $when($order->delivered_at) }}. @endif
                             </p>
@@ -109,6 +109,14 @@
                                         @endforeach
                                     @endif
                                 </div>
+                            @endif
+
+                            @if ($kept && $order->receipt_path)
+                                <p>
+                                    <b>Comprobante de transferencia</b> <span class="muted">recibido {{ $when($order->receipt_at) }}</span>
+                                    <a style="display: block;" href="{{ route('operator.print-jobs.logos.receipt', $order) }}" target="_blank" rel="noopener">Ver comprobante</a>
+                                    @if ($status === 'chosen') <span class="hint" style="display: block;">Busca en tu banco un depósito de {{ $money($order->price ?? 0) }} con el concepto {{ $order->transferConcept() }} antes de marcarlo pagado.</span> @endif
+                                </p>
                             @endif
 
                             <div class="lg-foot">
@@ -134,8 +142,15 @@
                                 @elseif ($status === 'chosen')
                                     <form method="POST" action="{{ route('operator.print-jobs.logos.paid', $order) }}" data-once>
                                         @csrf
-                                        <button type="submit" class="btn btn-dark">Ya pagó {{ $money($order->price ?? 0) }}</button>
+                                        <button type="submit" @class(['btn', $order->receipt_at ? 'btn-outline' : 'btn-dark'])>{{ $order->receipt_at || $order->provider->acceptsTransfers() ? 'Pagó en mostrador' : 'Ya pagó '.$money($order->price ?? 0) }}</button>
                                     </form>
+                                    @if ($order->receipt_at || $order->provider->acceptsTransfers())
+                                        <form method="POST" action="{{ route('operator.print-jobs.logos.paid', $order) }}" data-once onsubmit="return confirm('¿Ya viste el depósito de {{ $money($order->price ?? 0) }} en tu banco? Una foto se puede falsificar.')">
+                                            @csrf
+                                            <input type="hidden" name="via" value="transfer">
+                                            <button type="submit" @class(['btn', $order->receipt_at ? 'btn-dark' : 'btn-outline'])>Pagó por transferencia</button>
+                                        </form>
+                                    @endif
                                     <form method="POST" action="{{ route('operator.print-jobs.logos.cancel', $order) }}" onsubmit="return confirm('¿Cancelar el logo {{ $order->folio }}?')">
                                         @csrf
                                         <button type="submit" class="link-btn">Cancelar</button>

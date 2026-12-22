@@ -46,6 +46,20 @@ class OnlinePayments
     }
 
     /**
+     * The order behind "translation-12" or "logo-7".
+     */
+    public static function payableFor(string $reference): Translation|LogoOrder|null
+    {
+        if (preg_match('/^(translation|logo)-(\d+)$/', $reference, $match) !== 1) {
+            return null;
+        }
+
+        return $match[1] === 'logo'
+            ? LogoOrder::with(['business', 'provider', 'customer'])->find((int) $match[2])
+            : Translation::with(['business', 'provider', 'customer', 'files'])->find((int) $match[2]);
+    }
+
+    /**
      * @param  array<string, mixed>  $detail
      * @param  bool  $once  Mercado Pago repeats its notices: keep one of each.
      */

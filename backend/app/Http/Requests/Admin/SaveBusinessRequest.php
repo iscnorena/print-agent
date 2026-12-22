@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Support\OpeningHours;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 
 /**
  * Create or edit a business from the superadmin panel.
@@ -44,6 +45,14 @@ class SaveBusinessRequest extends FormRequest
 
         if ($this->has('translation_shown')) {
             $this->merge(['offers_translation' => $this->boolean('offers_translation')]);
+        }
+
+        if ($this->has('transfer_clabe')) {
+            $this->merge([
+                'transfer_bank' => Str::squish((string) $this->input('transfer_bank')) ?: null,
+                'transfer_clabe' => preg_replace('/[\s-]+/', '', (string) $this->input('transfer_clabe')) ?: null,
+                'transfer_holder' => Str::squish((string) $this->input('transfer_holder')) ?: null,
+            ]);
         }
 
         if ($this->has('logo_shown')) {
@@ -139,6 +148,11 @@ class SaveBusinessRequest extends FormRequest
             'file_retention_days.*' => 'Escribe los días para borrar los archivos, de 1 a 365.',
             'price_translation.*' => 'Escribe el precio por página, de 0.50 a 1000 pesos.',
             'price_logo.*' => 'Escribe el precio por logo, de 10 a 10000 pesos.',
+            'transfer_bank.required_with' => 'Escribe el banco, o deja vacíos los tres datos.',
+            'transfer_clabe.required_with' => 'Escribe la CLABE, o deja vacíos los tres datos.',
+            'transfer_holder.required_with' => 'Escribe a nombre de quién está la cuenta, o deja vacíos los tres datos.',
+            'transfer_bank.max' => 'El banco puede tener máximo 40 caracteres.',
+            'transfer_holder.max' => 'El nombre puede tener máximo 80 caracteres.',
             'opening_hours.*.*.required' => 'Escribe la hora de apertura y la de cierre, o marca el día como cerrado.',
             'opening_hours.*.*.date_format' => 'Escribe las horas así: 09:00.',
         ];

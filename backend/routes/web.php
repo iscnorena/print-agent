@@ -73,6 +73,7 @@ Route::middleware('business')->group(function (): void {
             Route::post('finish', 'finish')->middleware('throttle:20,1')->name('finish');
             Route::post('delivered', 'delivered')->name('delivered');
             Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('receipt', 'receipt')->name('receipt');
             Route::get('files/{file}/original', 'original')->name('original');
             Route::get('files/{file}/result', 'result')->name('result');
         });
@@ -84,6 +85,7 @@ Route::middleware('business')->group(function (): void {
             Route::post('paid', 'paid')->name('paid');
             Route::post('delivered', 'delivered')->name('delivered');
             Route::post('cancel', 'cancel')->name('cancel');
+            Route::get('receipt', 'receipt')->name('receipt');
             Route::get('original', 'original')->name('original');
             Route::get('videos/{render}/{format}', 'video')->whereIn('format', ['cuadrado', 'vertical'])->name('video');
         });
