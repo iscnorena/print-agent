@@ -90,8 +90,8 @@ it('runs a shift without ever telling the cashier the totals, and sends the clos
 
     $this->travelTo(Carbon::parse('2026-12-09 13:05', 'America/Mexico_City'));
     expect(cashierWrites('corte'))->toStartWith('Cuenta el dinero que queda en la caja')
-        ->and(cashierWrites('pago 150'))->toBe('✓ Pago $150')
-        ->and(cashierWrites('contado 350'))->toBe('Turno cerrado. Gracias, Sahori.');
+        ->and(cashierWrites('pago 150'))->toStartWith("✓ Pago \$150\n\nSigo esperando cuánto hay")
+        ->and(cashierWrites('contado 350'))->toBe('Turno cerrado: contaste $350. Gracias, Sahori. Si te equivocaste de cantidad, escribe: corregir');
 
     $shift = CashShift::with('entries')->sole();
     expect($shift)->opening_amount->toBe(250.0)->counted_amount->toBe(350.0)
@@ -113,7 +113,44 @@ it('runs a shift without ever telling the cashier the totals, and sends the clos
 
     // Nothing the bot told her had a total in it.
     $texts = Http::recorded()->map(fn ($pair) => $pair[0])->filter(fn ($r) => str_ends_with($r->url(), '/messages') && ($r['type'] ?? null) === 'text')->map(fn ($r) => $r['text']['body'])->implode("\n");
-    expect($texts)->not->toContain('$500')->not->toContain('$350.')->not->toContain('Llevas');
+    expect($texts)->not->toContain('$500')->not->toContain('Llevas');
+});
+
+it('takes the amount after "corte" as the count, not as a sale', function (string $corte, string $count) {
+    cashierWrites('Abrir caja 251');
+    cashierWrites('$295 copias');
+    expect(cashierWrites($corte))->toStartWith('Cuenta el dinero')
+        ->and(cashierWrites($count))->toStartWith('Turno cerrado: contaste $546.');
+
+    $shift = CashShift::with('entries')->sole();
+    expect($shift->isOpen())->toBeFalse()
+        ->and($shift->entries)->toHaveCount(1)
+        ->and($shift->difference())->toBe(0.0)
+        ->and(cashTelegrams()[0])->toEndWith('✅ Cuadra exacto');
+})->with([['Corte', '$546'], ['Cortar', '546'], ['corte de caja', 'hay 546 pesos'], ['Cerrar la caja', 'Conté 546'], ['cerrar turno', '546 en la caja']]);
+
+it('goes on selling while the drawer is counted, and after "seguir"', function () {
+    cashierWrites('abrir caja 100');
+    cashierWrites('corte');
+    expect(cashierWrites('20 copias'))->toStartWith("✓ \$20 · copias\n\nSigo esperando")
+        ->and(cashierWrites('seguir'))->toStartWith('Tu caja sigue abierta')
+        ->and(cashierWrites('30'))->toBe('✓ $30');
+    cashierWrites('corte');
+    cashierWrites('150');
+    expect(CashShift::sole())->counted_amount->toBe(150.0)->and(CashShift::sole()->difference())->toBe(0.0);
+});
+
+it('corrects a wrong count for half an hour, and the shop knows', function () {
+    cashierWrites('abrir caja 100');
+    cashierWrites('corte');
+    cashierWrites('10');
+    expect(cashierWrites('Corregir'))->toStartWith('Cuenta el dinero')
+        ->and(cashTelegrams()[1])->toBe('Sahori va a corregir el conteo de su corte. Había puesto $10.')
+        ->and(cashierWrites('100'))->toStartWith('Turno cerrado: contaste $100.')
+        ->and(CashShift::sole()->difference())->toBe(0.0);
+
+    $this->travel(31)->minutes();
+    expect(cashierWrites('corregir'))->toContain('abrir caja 250')->and(CashShift::sole()->isOpen())->toBeFalse();
 });
 
 it('takes payments with a note and refunds, and tells the shop when money is missing', function () {

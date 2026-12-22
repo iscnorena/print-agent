@@ -283,7 +283,8 @@
                     <li><code>23</code> o <code>150 engargolado</code> por cada venta</li>
                     <li><code>borrar</code> para quitar la última venta</li>
                     <li><code>pago 80 bolsas</code> por lo que sacan de la caja, y <code>devolución 30</code></li>
-                    <li><code>corte</code> al terminar, y luego <code>contado 350</code> con lo que hay en la caja</li>
+                    <li><code>corte</code> al terminar, y luego solo lo que hay en la caja: <code>350</code></li>
+                    <li><code>corregir</code> si se equivocó al poner cuánto había</li>
                 </ul>
             </div>
         </section>

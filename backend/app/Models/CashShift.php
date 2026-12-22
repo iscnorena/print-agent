@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
- * A cashier's shift: from "abrir caja 250" to "contado 350".
+ * A cashier's shift: from "abrir caja 250" to "corte" and what she counted.
  */
-#[Fillable(['business_id', 'cashier_id', 'cashier_name', 'opening_amount', 'opened_at', 'reminded_at', 'closed_at', 'counted_amount', 'closed_without_count'])]
+#[Fillable(['business_id', 'cashier_id', 'cashier_name', 'opening_amount', 'opened_at', 'reminded_at', 'counting_at', 'closed_at', 'counted_amount', 'closed_without_count'])]
 class CashShift extends Model
 {
     /**
@@ -90,6 +90,7 @@ class CashShift extends Model
             'counted_amount' => 'float',
             'opened_at' => 'datetime',
             'reminded_at' => 'datetime',
+            'counting_at' => 'datetime',
             'closed_at' => 'datetime',
             'closed_without_count' => 'boolean',
         ];

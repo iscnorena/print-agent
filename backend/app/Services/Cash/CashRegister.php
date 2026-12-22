@@ -31,8 +31,18 @@ class CashRegister
 
     public function close(CashShift $shift, float $counted): void
     {
-        $shift->update(['closed_at' => now(), 'counted_amount' => $counted]);
+        $shift->update(['closed_at' => now(), 'counted_amount' => $counted, 'counting_at' => null]);
         $this->tell($shift, self::summary($shift->fresh(['entries', 'business'])));
+    }
+
+    /**
+     * The cashier typed the wrong count: the shift waits for it again, and the shop knows what it said before.
+     */
+    public function recount(CashShift $shift): void
+    {
+        $before = $shift->counted_amount;
+        $shift->update(['closed_at' => null, 'counted_amount' => null, 'counting_at' => now()]);
+        $this->tell($shift, "{$shift->cashier_name} va a corregir el conteo de su corte. Había puesto ".OrderQuote::money($before).'.');
     }
 
     /**

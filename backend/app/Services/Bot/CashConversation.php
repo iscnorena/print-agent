@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 
 /**
  * What a cashier writes to the bot: "abrir caja 250", each sale ("23", "150 engargolado"),
- * "borrar", "pago 80 bolsas", "devolución 30", "corte" and "contado 350".
+ * "borrar", "pago 80 bolsas", "devolución 30", and "corte" followed by what is in the drawer ("350").
  * The cashier is never told running totals nor what the drawer should hold.
  */
 class CashConversation
@@ -19,6 +19,11 @@ class CashConversation
     private const AMOUNT = '(\d{1,6}(?:\.\d{1,2})?)';
 
     private const MAX_AMOUNT = 100000;
+
+    /** How long after closing the count can still be corrected. */
+    private const CORRECT_MINUTES = 30;
+
+    private const COUNT_QUESTION = 'Cuenta el dinero que queda en la caja, ya sin los pagos que sacaste, y escríbeme solo cuánto hay. Por ejemplo: 350';
 
     public function __construct(private CashRegister $register) {}
 
@@ -37,10 +42,33 @@ class CashConversation
             return $this->help($cashier, $shift);
         }
 
+        $corrects = preg_match('/^corregir(?: (?:el )?(?:corte|conteo))?$/iu', $text) === 1;
+        if ($shift === null && $corrects && ($closed = $this->lastCount($cashier)) !== null) {
+            $this->register->recount($closed);
+
+            return self::COUNT_QUESTION;
+        }
+
         if ($shift === null) {
             return preg_match('/^(?:pago|devoluci[oó]n|borrar|corte|contado)\b|^'.self::AMOUNT.'\b/iu', $text) === 1
                 ? 'Primero abre la caja, por ejemplo: abrir caja 250'
                 : $this->help($cashier, null);
+        }
+
+        // After "corte", an amount alone is what is in the drawer, not one more sale.
+        $counted = preg_match('/^(?:(?:contado|cont[eé]|hay|son|quedan?) )?'.self::AMOUNT.'(?: pesos)?(?: en (?:la )?caja| en total)?$/iu', $text, $count) === 1;
+        if ($shift->counting_at !== null) {
+            if ($counted) {
+                return $this->close($shift, (float) $count[1]);
+            }
+            if ($corrects) {
+                return self::COUNT_QUESTION;
+            }
+            if (in_array(mb_strtolower($text), ['seguir', 'seguir vendiendo'], true)) {
+                $shift->update(['counting_at' => null]);
+
+                return 'Tu caja sigue abierta. Mándame las ventas; al terminar escribe: corte';
+            }
         }
 
         return match (true) {
@@ -48,8 +76,8 @@ class CashConversation
             preg_match('/^pago '.self::AMOUNT.'(?:\s+(.+))?$/iu', $text, $match) === 1 => $this->add($shift, CashEntryKind::Payment, $match),
             preg_match('/^devoluci[oó]n '.self::AMOUNT.'(?:\s+(.+))?$/iu', $text, $match) === 1 => $this->add($shift, CashEntryKind::Refund, $match),
             preg_match('/^borrar(?: la)?(?: [uú]ltima)?(?: venta)?$/iu', $text) === 1 => $this->void($shift),
-            in_array(mb_strtolower($text), ['corte', 'hacer corte', 'cerrar caja', 'cerrar'], true) => 'Cuenta el dinero que queda en la caja, ya sin los pagos que sacaste, y escríbeme cuánto hay. Por ejemplo: contado 350',
-            preg_match('/^(?:contado|conte|hay) '.self::AMOUNT.'(?: pesos)?$/iu', $text, $match) === 1 => $this->close($cashier, $shift, (float) $match[1]),
+            preg_match('/^(?:hacer )?(?:el )?(?:corte|cortar)(?: de caja| caja)?$|^cerrar(?: (?:la )?caja| (?:el )?turno)?$/iu', $text) === 1 => $this->startCount($shift),
+            $counted => $this->close($shift, (float) $count[1]),
             default => $this->help($cashier, $shift),
         };
     }
@@ -97,7 +125,8 @@ class CashConversation
             default => $kind->label().' ',
         };
 
-        return "✓ {$label}".OrderQuote::money($amount).($note !== null ? " · {$note}" : '');
+        return "✓ {$label}".OrderQuote::money($amount).($note !== null ? " · {$note}" : '')
+            .($shift->counting_at !== null ? "\n\nSigo esperando cuánto hay en la caja. Si vas a seguir vendiendo, escribe: seguir" : '');
     }
 
     /**
@@ -114,14 +143,31 @@ class CashConversation
         return 'Borré la venta de '.OrderQuote::money($last->amount).'.';
     }
 
-    private function close(Cashier $cashier, CashShift $shift, float $counted): string
+    private function startCount(CashShift $shift): string
+    {
+        $shift->update(['counting_at' => now()]);
+
+        return self::COUNT_QUESTION;
+    }
+
+    private function close(CashShift $shift, float $counted): string
     {
         if ($counted > self::MAX_AMOUNT) {
-            return 'Revisa la cantidad, por ejemplo: contado 350';
+            return 'Revisa la cantidad, por ejemplo: 350';
         }
         $this->register->close($shift, $counted);
 
-        return "Turno cerrado. Gracias, {$cashier->name}.";
+        return 'Turno cerrado: contaste '.OrderQuote::money($counted).". Gracias, {$shift->cashier_name}. Si te equivocaste de cantidad, escribe: corregir";
+    }
+
+    /**
+     * The shift she has just closed with a count.
+     */
+    private function lastCount(Cashier $cashier): ?CashShift
+    {
+        $last = $cashier->shifts()->latest('id')->first();
+
+        return $last?->counted_amount !== null && $last->closed_at?->gte(now()->subMinutes(self::CORRECT_MINUTES)) ? $last : null;
     }
 
     private function help(Cashier $cashier, ?CashShift $shift): string
@@ -135,6 +181,6 @@ class CashConversation
             ."• Borrar la última venta: borrar\n"
             ."• Lo que sacas de la caja: pago 80 bolsas\n"
             ."• Una devolución: devolución 30\n"
-            .'• Al terminar: corte';
+            .'• Al terminar: corte, y luego solo cuánto hay en la caja';
     }
 }
