@@ -231,6 +231,16 @@
                     @error('file_retention_days') <div class="error">{{ $message }}</div> @enderror
                 </div>
 
+                <div class="field" style="max-width: 520px;">
+                    @php $access = old('bot_access', $editing->guests_only ? 'guests' : 'all'); @endphp
+                    <label for="bot_access">¿Quién puede usar el bot?</label>
+                    <select id="bot_access" class="input" name="bot_access">
+                        <option value="all" @selected($access === 'all')>Todos</option>
+                        <option value="guests" @selected($access === 'guests')>Solo invitados con código</option>
+                    </select>
+                    <span class="hint">Los invitados se registran en el mostrador, en la pestaña Invitados, y entran con su código. Si el bot de otro negocio atiende a esta papelería, cuenta lo que elijas en ese negocio.</span>
+                </div>
+
                 <fieldset class="field" style="max-width: 520px; border: 0; padding: 0; margin: 0;">
                     <legend class="label" style="margin-bottom: 4px;">Tareas y actividades del bot</legend>
                     <span class="hint">Lo que el bot de WhatsApp ofrece además de imprimir, y a quién. «Solo betatesters» lo ofrece nada más a los números de la lista de abajo; a los demás, como si no existiera.</span>
