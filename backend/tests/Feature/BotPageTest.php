@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\BusinessPlan;
+use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Models\Business;
 
 /*
@@ -38,4 +40,15 @@ it('does not exist for a shop whose bot has no page of its own', function (): vo
     $this->shop->update(['subdomain' => 'lupita']);
     onBusiness($this->shop->fresh());
     $this->get('/bot')->assertNotFound();
+});
+
+it('introduces itself by its name, except to the customers of an Apoyo shop', function (): void {
+    $this->shop->update(['name' => 'Papelería Gabbana', 'plan' => BusinessPlan::Package]);
+    expect(ProcessIncomingWhatsAppMessage::greeting($this->shop))->toStartWith('Hola, soy el asistente de Papelería Gabbana.');
+
+    $this->shop->update(['bot_name' => 'Gabbana Bot']);
+    expect(ProcessIncomingWhatsAppMessage::greeting($this->shop))->toStartWith('Hola, soy Gabbana Bot, el asistente de Papelería Gabbana.');
+
+    $support = Business::factory()->create(['plan' => BusinessPlan::Support, 'host_business_id' => $this->shop->id, 'bot_name' => 'Otro']);
+    expect(ProcessIncomingWhatsAppMessage::greeting($support))->toStartWith('Hola, soy tu asistente para imprimir.');
 });
