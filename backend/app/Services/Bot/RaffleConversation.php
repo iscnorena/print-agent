@@ -83,7 +83,7 @@ class RaffleConversation
             return true;
         }
 
-        if (! $orderIsQuoting && $business->offers(Business::ACTIVITY_RAFFLE) && ($asked = self::asksForRaffle($input)) !== null) {
+        if (! $orderIsQuoting && $business->offersTo(Business::ACTIVITY_RAFFLE, $customer) && ($asked = self::asksForRaffle($input)) !== null) {
             $this->start($business, $customer, $asked['prize']);
 
             return true;

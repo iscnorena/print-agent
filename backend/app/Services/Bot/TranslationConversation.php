@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
  */
 class TranslationConversation
 {
-    public const ACTIVITY = 'translation';
+    public const ACTIVITY = Business::MODULE_TRANSLATION;
 
     public const ACCEPT = 'translation-accept';
 
@@ -213,7 +213,7 @@ class TranslationConversation
 
             return true;
         }
-        if ($asksHowItGoes && ! self::asksToTranslate($text) || ! $business->translates()) {
+        if ($asksHowItGoes && ! self::asksToTranslate($text) || ! $business->offersTo(Business::MODULE_TRANSLATION, $customer)) {
             return false;
         }
         $this->start($business, $customer);

@@ -121,7 +121,7 @@ class ImageSearchConversation
     {
         $this->remember($customer, ['awaiting' => true]);
         $this->whatsApp->sendText($business, $customer, '¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo.'
-            .($business->offers(Business::ACTIVITY_TOPICS) ? ' Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.' : ''));
+            .($business->offersTo(Business::ACTIVITY_TOPICS, $customer) ? ' Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.' : ''));
     }
 
     /**
@@ -187,7 +187,7 @@ class ImageSearchConversation
         foreach (array_keys($options) as $number) {
             $rows["img:{$number}"] = "Imagen {$number}";
         }
-        if ($business->offers(Business::ACTIVITY_TOPICS)) {
+        if ($business->offersTo(Business::ACTIVITY_TOPICS, $customer)) {
             $rows['img:sheet'] = 'Monografía con texto';
         }
         $rows['img:more'] = 'Buscar más';
@@ -202,7 +202,7 @@ class ImageSearchConversation
             'all' => $this->choose($business, $customer, array_keys($this->state($customer)['options'] ?? [])),
             'more' => $this->search($business, $customer, '', more: true),
             'new' => $this->ask($business, $customer),
-            'sheet' => ! $business->offers(Business::ACTIVITY_TOPICS) ? null : $this->topics->make($business, $customer, (string) ($this->state($customer)['query'] ?? '')),
+            'sheet' => ! $business->offersTo(Business::ACTIVITY_TOPICS, $customer) ? null : $this->topics->make($business, $customer, (string) ($this->state($customer)['query'] ?? '')),
             default => $this->choose($business, $customer, [(int) $choice]),
         };
     }

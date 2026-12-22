@@ -49,6 +49,7 @@ class BusinessController extends Controller
             'editing' => $business,
             'hosts' => self::hosts($business),
             'users' => $business->users()->orderBy('name')->get(),
+            'testers' => $business->betaTesters()->orderBy('name')->get(),
         ]);
     }
 

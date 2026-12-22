@@ -24,7 +24,7 @@ use Illuminate\Support\Str;
  */
 class LogoConversation
 {
-    public const ACTIVITY = 'logo';
+    public const ACTIVITY = Business::MODULE_LOGO;
 
     public const CANCEL = 'logo-cancel';
 
@@ -121,7 +121,7 @@ class LogoConversation
             if ($this->answersProgress($business, $customer, $text)) {
                 return true;
             }
-            if (! self::asksToAnimate($text) || ! $business->animatesLogos($customer)) {
+            if (! self::asksToAnimate($text) || ! $business->offersTo(Business::MODULE_LOGO, $customer)) {
                 return false;
             }
             $this->start($business, $customer);

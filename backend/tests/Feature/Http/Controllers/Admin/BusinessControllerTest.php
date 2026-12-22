@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\ModuleLevel;
+use App\Models\BetaTester;
 use App\Models\Business;
 use App\Models\User;
 
@@ -203,45 +205,75 @@ it('rejects invalid input with clear messages', function (array $input, string $
     'taken WhatsApp number' => [['whatsapp_phone_number_id' => '111222333444555'], 'whatsapp_phone_number_id', 'Ese número de WhatsApp ya está en otro negocio.'],
 ]);
 
-it('turns the bot activities on and off, all on by default', function () {
+/** What the form sends: who gets each module, everybody unless said otherwise. */
+function moduleFields(array $levels = []): array
+{
+    return ['modules' => [...array_fill_keys(array_keys(Business::MODULES), 'on'), ...$levels]];
+}
+
+it('opens each module to nobody, to beta testers or to everybody', function () {
     $business = Business::factory()->create(['subdomain' => 'gabbana']);
-    expect($business->fresh()->offers(Business::ACTIVITY_WORD_SEARCH))->toBeTrue();
-
-    $put = fn (array $on) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
-        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1',
-        'activities_shown' => '1', 'activities' => $on,
-    ])->assertRedirect(route('admin.businesses.index'));
-
-    $put([Business::ACTIVITY_IMAGES, Business::ACTIVITY_TOPICS]);
-    $business->refresh();
-    expect($business->disabled_activities)->toBe([Business::ACTIVITY_WORD_SEARCH, Business::ACTIVITY_CROSSWORD, Business::ACTIVITY_RAFFLE])
-        ->and($business->offers(Business::ACTIVITY_IMAGES))->toBeTrue()
-        ->and($business->offers(Business::ACTIVITY_CROSSWORD))->toBeFalse();
-
-    $put([]);
-    expect($business->fresh()->disabled_activities)->toBe(array_keys(Business::ACTIVITIES));
-
-    $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))
-        ->assertOk()
-        ->assertSee('Tareas y actividades del bot')
-        ->assertSee('Sopa de letras');
-});
-
-it('turns translations on and sets their price per page', function () {
-    $business = Business::factory()->create(['subdomain' => 'gabbana']);
-    expect($business->fresh()->translates())->toBeFalse();
+    expect($business->fresh()->moduleLevel(Business::ACTIVITY_WORD_SEARCH))->toBe(ModuleLevel::On)
+        ->and($business->fresh()->moduleLevel(Business::MODULE_LOGO))->toBe(ModuleLevel::Off);
     $put = fn (array $fields) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
-        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', 'translation_shown' => '1', ...$fields,
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', ...$fields,
     ]);
 
-    $put(['offers_translation' => '1', 'price_translation' => '1.50'])->assertRedirect(route('admin.businesses.index'));
+    $levels = ['images' => 'on', 'topics' => 'beta', 'wordsearch' => 'off', 'crossword' => 'off', 'raffle' => 'beta', 'translation' => 'beta', 'logo' => 'off'];
+    $put(moduleFields($levels))->assertRedirect(route('admin.businesses.index'));
+    $business->refresh();
+    expect(collect(Business::MODULES)->map(fn ($name, string $module) => $business->moduleLevel($module)->value)->all())->toBe($levels)
+        ->and($business->translates())->toBeTrue();
+
+    // Saving something else leaves them as they were.
+    $put([])->assertSessionHasNoErrors();
+    expect($business->fresh()->moduleLevel(Business::MODULE_TRANSLATION))->toBe(ModuleLevel::Beta);
+
+    $this->get(route('admin.businesses.edit', $business))->assertOk()
+        ->assertSee('Sopa de letras')->assertSee('Solo betatesters')->assertSee('Todavía no hay nadie en la lista');
+
+    $put(moduleFields(['translation' => 'todos']))->assertSessionHasErrors('modules.translation');
+    $put(['modules' => ['images' => 'on']])->assertSessionHasErrors('modules');
+    expect($business->fresh()->moduleLevel(Business::MODULE_LOGO))->toBe(ModuleLevel::Off);
+
+    $put(moduleFields());
+    expect($business->fresh()->beta_modules)->toBe([])->and($business->fresh()->disabled_activities)->toBe([]);
+});
+
+it('sets the price per translated page', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    $put = fn (array $fields) => $this->actingAs($this->superadmin)->put(route('admin.businesses.update', $business), [
+        'name' => 'Gabbana', 'subdomain' => 'gabbana', 'primary_color' => '#C8157A', 'is_active' => '1', ...moduleFields(), ...$fields,
+    ]);
+
+    $put(['price_translation' => '1.50'])->assertRedirect(route('admin.businesses.index'));
     expect($business->fresh()->translates())->toBeTrue()->and((float) $business->fresh()->price_translation)->toBe(1.5);
-
     $put(['price_translation' => '0'])->assertSessionHasErrors(['price_translation' => 'Escribe el precio por página, de 0.50 a 1000 pesos.']);
-    $put(['price_translation' => '1'])->assertSessionHasNoErrors();
-    expect($business->fresh()->translates())->toBeFalse();
+});
 
-    $this->actingAs($this->superadmin)->get(route('admin.businesses.edit', $business))->assertOk()->assertSee('Ofrecer traducciones');
+it('keeps the list of beta testers', function () {
+    $business = Business::factory()->create(['subdomain' => 'gabbana']);
+    $add = fn (string $name, string $phone) => $this->actingAs($this->superadmin)->post(route('admin.businesses.testers.store', $business), ['tester_name' => $name, 'tester_phone' => $phone]);
+
+    $add('Eli', '+52 1 744 123 4567')->assertRedirect(route('admin.businesses.edit', $business).'#testers');
+    $tester = BetaTester::sole();
+    expect($tester->phone)->toBe('7441234567')->and($tester->business_id)->toBe($business->id);
+    $add('Otra vez', '7441234567')->assertSessionHasErrorsIn('tester', ['tester_phone' => 'Ese número ya está en la lista.']);
+    $add('', '123')->assertSessionHasErrorsIn('tester', ['tester_name', 'tester_phone']);
+    $this->get(route('admin.businesses.edit', $business))->assertSee('744 123 4567')->assertSee('Quitar a Eli');
+
+    // Not through another shop's address.
+    $other = Business::factory()->create();
+    $this->delete(route('admin.businesses.testers.destroy', [$other, $tester]))->assertNotFound();
+    $this->delete(route('admin.businesses.testers.destroy', [$business, $tester]))->assertRedirect();
+    expect(BetaTester::count())->toBe(0);
+});
+
+it('lets only the superadmin touch the beta testers', function () {
+    $business = Business::factory()->create();
+    $this->actingAs(User::factory()->create(['business_id' => $business->id]))
+        ->post(route('admin.businesses.testers.store', $business), ['tester_name' => 'Eli', 'tester_phone' => '7441234567']);
+    expect(BetaTester::count())->toBe(0);
 });
 
 it('keeps the account for transfers only when it is complete and its CLABE checks out', function () {

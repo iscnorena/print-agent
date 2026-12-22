@@ -211,9 +211,8 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         $business = $customer->shopFor($host);
-        $activities = self::activities($business, $images);
-        $options = $activities + ($business->translates() ? [TranslationConversation::ACTIVITY => 'Traducir al español'] : [])
-            + ($business->animatesLogos($customer) ? [LogoConversation::ACTIVITY => 'Animar mi logo'] : []);
+        $options = self::modules($business, $customer, $images);
+        $activities = array_intersect_key($options, Business::ACTIVITIES);
 
         // "¿A qué hora cierran?": answered at any point, the pending question stays as it was.
         if (self::asksForHours($input)) {
@@ -225,6 +224,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             $whatsApp->sendList($business, $customer, '¿Qué necesitas?', 'Ver actividades', array_combine(
                 array_map(fn (string $key): string => "act:{$key}", array_keys($options)),
                 $options,
+            ), array_fill_keys(
+                array_map(fn (string $key): string => "act:{$key}", array_filter(array_keys($options), $business->isTesting(...))),
+                '(prueba)',
             ));
 
             return null;
@@ -313,7 +315,7 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         }
 
         // "Monografía de Benito Juárez": a sheet with Wikipedia's text and picture joins the order.
-        if (! $quoting && $business->offers(Business::ACTIVITY_TOPICS) && ($topic = TopicConversation::asksForTopic($input)) !== null) {
+        if (! $quoting && isset($activities[Business::ACTIVITY_TOPICS]) && ($topic = TopicConversation::asksForTopic($input)) !== null) {
             $images->stopWaiting($customer);
             $topics->make($business, $customer, $topic);
 
@@ -396,15 +398,15 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
     ];
 
     /**
-     * The extras this shop offers, as [key => name]. Image search also needs the image bank.
+     * The extras this customer gets at this shop, as [key => name]. Image search also needs the image bank.
      *
      * @return array<string, string>
      */
-    public static function activities(Business $business, ImageSearchConversation $images): array
+    public static function modules(Business $business, Customer $customer, ImageSearchConversation $images): array
     {
         return array_filter(
-            Business::ACTIVITIES,
-            fn (string $key): bool => $business->offers($key) && ($key !== Business::ACTIVITY_IMAGES || $images->available()),
+            Business::MODULES,
+            fn (string $key): bool => $business->offersTo($key, $customer) && ($key !== Business::ACTIVITY_IMAGES || $images->available()),
             ARRAY_FILTER_USE_KEY,
         );
     }

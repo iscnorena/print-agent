@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\BankController;
 use App\Http\Controllers\Admin\BankImageController;
 use App\Http\Controllers\Admin\BankSearchController;
 use App\Http\Controllers\Admin\BankTopicController;
+use App\Http\Controllers\Admin\BetaTesterController;
 use App\Http\Controllers\Admin\BusinessController;
 use App\Http\Controllers\Admin\BusinessUserController;
 use App\Http\Controllers\Auth\LoginController;
@@ -127,6 +128,8 @@ Route::middleware(['central', 'auth', 'superadmin'])->prefix('admin')->name('adm
     Route::resource('businesses', BusinessController::class)->except(['show', 'destroy']);
     Route::get('businesses/{business}/qr.svg', [BusinessController::class, 'qr'])->name('businesses.qr');
     Route::post('businesses/{business}/users', [BusinessUserController::class, 'store'])->name('businesses.users.store');
+    Route::post('businesses/{business}/testers', [BetaTesterController::class, 'store'])->name('businesses.testers.store');
+    Route::delete('businesses/{business}/testers/{tester}', [BetaTesterController::class, 'destroy'])->name('businesses.testers.destroy');
 
     Route::prefix('bank')->name('bank.')->group(function (): void {
         Route::get('/', [BankController::class, 'index'])->name('index');

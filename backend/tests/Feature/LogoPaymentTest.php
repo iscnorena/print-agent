@@ -333,16 +333,17 @@ it('turns logos on and sets their price from the platform\'s panel', function ()
     $shop = Business::factory()->create(['subdomain' => 'lupita']);
     expect($shop->fresh()->offers_logo)->toBeFalse()->and((float) $shop->fresh()->price_logo)->toBe(500.0);
     onPlatform();
-    $put = fn (array $fields) => $this->actingAs($admin)->put(route('admin.businesses.update', $shop), [
-        'name' => 'Lupita', 'subdomain' => 'lupita', 'primary_color' => '#C8157A', 'is_active' => '1', 'logo_shown' => '1', ...$fields,
+    $put = fn (string $logo, string $price) => $this->actingAs($admin)->put(route('admin.businesses.update', $shop), [
+        'name' => 'Lupita', 'subdomain' => 'lupita', 'primary_color' => '#C8157A', 'is_active' => '1', 'price_logo' => $price,
+        'modules' => [...array_fill_keys(array_keys(Business::MODULES), 'on'), 'logo' => $logo],
     ]);
 
-    $put(['offers_logo' => '1', 'price_logo' => '650'])->assertSessionHasNoErrors();
+    $put('on', '650')->assertSessionHasNoErrors();
     expect($shop->fresh()->offers_logo)->toBeTrue()->and((float) $shop->fresh()->price_logo)->toBe(650.0);
-    $put(['price_logo' => '0'])->assertSessionHasErrors('price_logo');
-    $put(['price_logo' => '650'])->assertSessionHasNoErrors();
+    $put('off', '0')->assertSessionHasErrors('price_logo');
+    $put('off', '650')->assertSessionHasNoErrors();
     expect($shop->fresh()->offers_logo)->toBeFalse();
-    $this->get(route('admin.businesses.edit', $shop))->assertOk()->assertSee('Ofrecer logos animados');
+    $this->get(route('admin.businesses.edit', $shop))->assertOk()->assertSee('Quién puede pedir logos animados');
 });
 
 it('takes a transfer for a logo once a person saw the deposit', function () {
