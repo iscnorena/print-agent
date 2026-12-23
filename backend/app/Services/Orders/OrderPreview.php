@@ -9,15 +9,16 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * One JPEG with the first sheets of the order as they will print (gray pages
- * in gray), marked "VISTA PREVIA" so it cannot pass for the real thing.
+ * in gray, landscape ones as they are), marked "VISTA PREVIA" so it cannot pass for the real thing.
  */
 class OrderPreview
 {
     private const MAX_SHEETS = 6;
 
-    private const THUMB_WIDTH = 300;
+    /** Sides of a letter sheet. */
+    private const SHORT = 300;
 
-    private const THUMB_HEIGHT = 388;
+    private const LONG = 388;
 
     private const GAP = 16;
 
@@ -38,26 +39,33 @@ class OrderPreview
             }
         }
 
+        $thumbs = array_map(fn (array $sheet): GdImage => imagecreatefromstring($this->pdfTools->renderPage($sheet[0], $sheet[1], 40, $sheet[2])), $sheets);
+        $portrait = array_filter($thumbs, fn (GdImage $thumb): bool => imagesx($thumb) <= imagesy($thumb));
+        // Spaces lie down only when every sheet does; mixed, the landscape ones go smaller, never squashed.
+        [$cellWidth, $cellHeight] = $thumbs !== [] && $portrait === [] ? [self::LONG, self::SHORT] : [self::SHORT, self::LONG];
+
         $cols = min(3, max(1, count($sheets)));
         $rows = (int) ceil(count($sheets) / $cols);
         $more = $total - count($sheets);
         $footer = $more > 0 ? 40 : 0;
 
         $canvas = imagecreatetruecolor(
-            $cols * self::THUMB_WIDTH + ($cols + 1) * self::GAP,
-            $rows * self::THUMB_HEIGHT + ($rows + 1) * self::GAP + $footer,
+            $cols * $cellWidth + ($cols + 1) * self::GAP,
+            $rows * $cellHeight + ($rows + 1) * self::GAP + $footer,
         );
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 226, 229, 234));
         $border = imagecolorallocate($canvas, 180, 186, 196);
 
-        foreach ($sheets as $i => [$path, $page, $gray]) {
-            $thumb = imagecreatefromstring($this->pdfTools->renderPage($path, $page, 40, $gray));
-            $x = self::GAP + ($i % $cols) * (self::THUMB_WIDTH + self::GAP);
-            $y = self::GAP + intdiv($i, $cols) * (self::THUMB_HEIGHT + self::GAP);
+        foreach ($thumbs as $i => $thumb) {
+            $scale = min($cellWidth / imagesx($thumb), $cellHeight / imagesy($thumb));
+            $width = (int) round(imagesx($thumb) * $scale);
+            $height = (int) round(imagesy($thumb) * $scale);
+            $x = self::GAP + ($i % $cols) * ($cellWidth + self::GAP) + intdiv($cellWidth - $width, 2);
+            $y = self::GAP + intdiv($i, $cols) * ($cellHeight + self::GAP) + intdiv($cellHeight - $height, 2);
 
-            imagecopyresampled($canvas, $thumb, $x, $y, 0, 0, self::THUMB_WIDTH, self::THUMB_HEIGHT, imagesx($thumb), imagesy($thumb));
-            imagerectangle($canvas, $x, $y, $x + self::THUMB_WIDTH - 1, $y + self::THUMB_HEIGHT - 1, $border);
-            self::watermark($canvas, $x, $y, $order->business->watermarkText());
+            imagecopyresampled($canvas, $thumb, $x, $y, 0, 0, $width, $height, imagesx($thumb), imagesy($thumb));
+            imagerectangle($canvas, $x, $y, $x + $width - 1, $y + $height - 1, $border);
+            self::watermark($canvas, $x + $width / 2, $y + $height / 2, $width, $order->business->watermarkText());
             imagedestroy($thumb);
         }
 
@@ -76,19 +84,17 @@ class OrderPreview
     /**
      * "VISTA PREVIA" and the business's text across a sheet, diagonal and half transparent.
      */
-    private static function watermark(GdImage $canvas, int $x, int $y, string $businessText): void
+    private static function watermark(GdImage $canvas, float $centerX, float $centerY, int $sheetWidth, string $businessText): void
     {
         $font = resource_path('fonts/DejaVuSans-Bold.ttf');
         $angle = 35.0;
         $color = imagecolorallocatealpha($canvas, 200, 21, 122, 70);
-        $centerX = $x + self::THUMB_WIDTH / 2;
-        $centerY = $y + self::THUMB_HEIGHT / 2;
 
         // Each line as big as fits along the diagonal, the second one a bit smaller.
         $lines = [['VISTA PREVIA', 26, -18], [$businessText, 15, 18]];
 
         foreach ($lines as [$text, $maxSize, $offset]) {
-            $size = self::fitSize($font, $text, $maxSize, self::THUMB_WIDTH * 0.95);
+            $size = self::fitSize($font, $text, $maxSize, min($sheetWidth, self::SHORT) * 0.95);
             $box = imagettfbbox($size, 0, $font, $text);
             $width = $box[2] - $box[0];
 

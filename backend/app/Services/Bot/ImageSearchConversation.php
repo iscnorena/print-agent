@@ -64,14 +64,16 @@ class ImageSearchConversation
     }
 
     /**
-     * Option numbers written by the customer: "2 y 5", "1, 3, 4", "la 6". Null when it is not that.
+     * Option numbers written by the customer: "2 y 5", "1, 3, 4", "la 6", "1-4", "de la 1 a la 4". Null when it is not that.
      *
      * @return list<int>|null
      */
     public static function numbers(string $input): ?array
     {
         $text = Str::of($input)->lower()->ascii()
-            ->replaceMatches('/\b(la|las|el|los|y|e|imagen|imagenes|numero|numeros|quiero|dame|porfa|por favor)\b/', ' ')
+            ->replaceMatches('/\b(la|las|el|los|del|de|y|e|imagen|imagenes|numero|numeros|quiero|dame|porfa|por favor)\b/', ' ')
+            // "1-4", "1 a 4", "1 al 4": every number between them.
+            ->replaceMatches('/\b(\d{1,2})\s*(?:-|–|—|\b(?:a|al|hasta)\b)\s*(\d{1,2})\b/u', fn (array $range): string => implode(' ', range((int) $range[1], (int) $range[2])))
             ->toString();
         if (preg_match('/^[\d\s,.;+]+$/', $text) !== 1 || preg_match_all('/\d+/', $text, $matches) === 0) {
             return null;
@@ -235,7 +237,7 @@ class ImageSearchConversation
             }
             $this->whatsApp->sendButtons($business, $customer, match (true) {
                 ! $more => "Encontré esta de «{$query}». Si quieres ver otras, toca Ver más.",
-                $number === $last => "Imagen {$number}. Si quieres varias, escribe sus números, por ejemplo: 1 y {$number}.",
+                $number === $last => "Imagen {$number}. Si quieres varias, escribe sus números, por ejemplo: 1 y {$number}, o 1-{$number} para todas.",
                 default => "Imagen {$number}",
             }, $buttons, $mediaId, $number === $last && $offersTopics ? 'Para buscar otra cosa, escribe: imagen de…' : null);
             if ($number !== $last) {
