@@ -108,7 +108,7 @@ class ImageSearchConversation
             $this->choose($business, $customer, array_keys($state['options']));
         } elseif (! $orderIsQuoting && isset($state['options']) && ($numbers = self::numbers($input)) !== null) {
             $this->choose($business, $customer, $numbers);
-        } elseif (! $orderIsQuoting && self::asksForImage($input)) {
+        } elseif (! $orderIsQuoting && (self::asksForImage($input) || $this->bank->isSchoolSheet($input))) {
             $this->search($business, $customer, $input);
         } else {
             return false;
@@ -173,7 +173,9 @@ class ImageSearchConversation
 
         try {
             $mediaId = $this->whatsApp->uploadMedia($business, $this->sheet->render($choices), 'imagenes.jpg', 'image/jpeg');
-            $this->whatsApp->sendImage($business, $customer, $mediaId, "Imágenes de «{$query}». Escribe los números de las que quieras, por ejemplo: 2 y 5.");
+            $this->whatsApp->sendImage($business, $customer, $mediaId, count($options) === 1
+                ? "Encontré esta de «{$query}»."
+                : "Imágenes de «{$query}». Escribe los números de las que quieras, por ejemplo: ".self::example(count($options)).'.');
         } catch (MediaRejected|RequestException) {
             $this->whatsApp->sendText($business, $customer, 'No pude mostrarte las imágenes. Intenta otra vez en un momento.');
 
@@ -193,7 +195,17 @@ class ImageSearchConversation
         $rows['img:more'] = 'Buscar más';
         $rows['img:new'] = 'Otra búsqueda';
         Sleep::for(self::LIST_DELAY_SECONDS)->seconds();
-        $this->whatsApp->sendList($business, $customer, '¿Cuáles quieres imprimir? Escribe sus números, por ejemplo: 2 y 5. O elige aquí todas, o una por una.', 'Elegir imagen', $rows);
+        $this->whatsApp->sendList($business, $customer, count($options) === 1
+            ? 'Para imprimirla escribe 1, o elígela aquí. Si quieres otra, elige Buscar más.'
+            : '¿Cuáles quieres imprimir? Escribe sus números, por ejemplo: '.self::example(count($options)).'. O elige aquí todas, o una por una.', 'Elegir imagen', $rows);
+    }
+
+    /**
+     * Two numbers that are among the options.
+     */
+    private static function example(int $options): string
+    {
+        return $options < 5 ? '1 y 2' : '2 y 5';
     }
 
     private function chooseFromList(Business $business, Customer $customer, string $choice): void
@@ -222,7 +234,9 @@ class ImageSearchConversation
 
         $valid = array_values(array_filter($numbers, fn (int $number): bool => isset($options[$number])));
         if ($valid === []) {
-            $this->whatsApp->sendText($business, $customer, 'Escribe números del 1 al '.count($options).', por ejemplo: 2 y 5.');
+            $this->whatsApp->sendText($business, $customer, count($options) === 1
+                ? 'Solo te mandé una: escribe 1 para imprimirla.'
+                : 'Escribe números del 1 al '.count($options).', por ejemplo: '.self::example(count($options)).'.');
 
             return;
         }

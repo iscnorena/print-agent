@@ -32,7 +32,7 @@ class BankController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'type' => ['nullable', 'in:photo,illustration'],
             'source' => ['nullable', 'in:pixabay,wikimedia,own'],
-            'status' => ['nullable', 'in:unreviewed,edited,hidden,no_picture'],
+            'status' => ['nullable', 'in:unreviewed,edited,hidden,no_picture,sheets'],
             'sort' => ['nullable', 'in:recent,used,name'],
         ]);
         $kind = $filters['kind'] ?? 'images';
@@ -162,6 +162,7 @@ class BankController extends Controller
         return match ($status) {
             'hidden' => $query->whereNotNull('hidden_at'),
             'unreviewed' => $query->whereNull('hidden_at')->whereNull('reviewed_at'),
+            'sheets' => $isTopic ? $query->whereRaw('1 = 0') : $query->whereNull('hidden_at')->whereNotNull('asked_as'),
             'edited' => $query->whereNull('hidden_at')->whereNotNull('edited_at'),
             'no_picture' => $isTopic ? $query->whereNull('hidden_at')->whereNull('image_path') : $query->whereRaw('1 = 0'),
             default => $query->whereNull('hidden_at'),

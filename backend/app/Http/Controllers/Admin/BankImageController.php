@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BankImage;
 use App\Models\ImageSearch;
 use App\Services\Bank\BankCurator;
+use App\Services\Images\ImageBank;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -24,6 +25,8 @@ class BankImageController extends Controller
 
     private const KIND = ['required', 'in:photo,illustration'];
 
+    private const ASKED_AS = ['nullable', 'string', 'max:1000'];
+
     public function __construct(private BankCurator $curator) {}
 
     public function store(Request $request): RedirectResponse
@@ -32,6 +35,7 @@ class BankImageController extends Controller
             'files' => ['required', 'array', 'max:10'],
             'files.*' => ['file', 'max:'.config('printing.max_upload_kb')],
             'tags' => self::TAGS,
+            'asked_as' => self::ASKED_AS,
             'kind' => self::KIND,
         ], attributes: ['files' => 'imágenes', 'tags' => 'etiquetas']);
 
@@ -39,7 +43,7 @@ class BankImageController extends Controller
         $failed = [];
         foreach ($validated['files'] as $file) {
             try {
-                $this->curator->addImage((string) $file->getContent(), $validated['tags'], $validated['kind']);
+                $this->curator->addImage((string) $file->getContent(), $validated['tags'], $validated['kind'], self::lines($validated['asked_as'] ?? null));
                 $added++;
             } catch (MediaRejected) {
                 $failed[] = $file->getClientOriginalName();
@@ -67,6 +71,7 @@ class BankImageController extends Controller
     {
         $validated = $request->validate([
             'tags' => self::TAGS,
+            'asked_as' => self::ASKED_AS,
             'kind' => self::KIND,
             'file' => ['nullable', 'file', 'max:'.config('printing.max_upload_kb')],
         ], attributes: ['file' => 'imagen', 'tags' => 'etiquetas']);
@@ -79,9 +84,19 @@ class BankImageController extends Controller
                 throw ValidationException::withMessages(['file' => 'No se pudo abrir esa imagen. Prueba con una JPG o PNG.']);
             }
         }
-        $this->curator->describeImage($bankImage, $validated['tags'], $validated['kind']);
+        $this->curator->describeImage($bankImage, $validated['tags'], $validated['kind'], self::lines($validated['asked_as'] ?? null));
 
         return back()->with('status', $file !== null ? 'Imagen reemplazada.' : 'Cambios guardados.');
+    }
+
+    /**
+     * One way of asking per line, without those that say nothing ("una imagen").
+     */
+    private static function lines(?string $text): ?string
+    {
+        $lines = array_filter(array_map(trim(...), preg_split('/\R/u', (string) $text) ?: []), fn (string $line): bool => ImageBank::words($line) !== []);
+
+        return $lines === [] ? null : implode("\n", array_unique($lines));
     }
 
     public function file(BankImage $bankImage, string $size): StreamedResponse

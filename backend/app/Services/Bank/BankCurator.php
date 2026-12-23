@@ -28,7 +28,7 @@ class BankCurator
     /**
      * @throws MediaRejected when it is not a picture
      */
-    public function addImage(string $contents, string $tags, string $kind): BankImage
+    public function addImage(string $contents, string $tags, string $kind, ?string $askedAs = null): BankImage
     {
         $jpeg = $this->jpeg($contents);
 
@@ -37,7 +37,8 @@ class BankCurator
             'source_id' => (string) Str::ulid(),
             'kind' => $kind,
             'tags' => $tags,
-            'keywords' => ImageBank::keywords($tags),
+            'keywords' => ImageBank::keywords($tags, (string) $askedAs),
+            'asked_as' => $askedAs,
             'reviewed_at' => now(),
             ...$this->store($jpeg),
         ]);
@@ -56,9 +57,9 @@ class BankCurator
         Storage::disk(config('printing.disk'))->delete($old);
     }
 
-    public function describeImage(BankImage $image, string $tags, string $kind): void
+    public function describeImage(BankImage $image, string $tags, string $kind, ?string $askedAs = null): void
     {
-        $image->fill(['tags' => $tags, 'keywords' => ImageBank::keywords($tags), 'kind' => $kind]);
+        $image->fill(['tags' => $tags, 'keywords' => ImageBank::keywords($tags, (string) $askedAs), 'asked_as' => $askedAs, 'kind' => $kind]);
         if ($image->isDirty()) {
             $image->fill(['edited_at' => now()])->save();
         }

@@ -24,7 +24,7 @@
                         <img class="whole" loading="lazy" src="{{ $image->adminUrl('thumb') }}" alt="">
                         <div class="shelf-text">
                             <strong>{{ $image->tags }}</strong>
-                            <span>{{ $image->uses_count === 1 ? 'Elegida 1 vez' : "Elegida {$image->uses_count} veces" }}</span>
+                            <span>{{ $image->uses_count === 1 ? 'Elegida 1 vez' : "Elegida {$image->uses_count} veces" }}{{ $image->asked_as ? ', lámina escolar' : '' }}</span>
                         </div>
                     </a>
                     <div class="shelf-actions">

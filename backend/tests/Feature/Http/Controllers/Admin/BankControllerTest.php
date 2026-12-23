@@ -189,3 +189,16 @@ it('chooses the images of a topic, and the bot keeps that choice', function () {
     $this->delete(route('admin.bank.searches.destroy', $topic));
     expect(ImageSearch::count())->toBe(0)->and(BankImage::count())->toBe(3);
 });
+
+it('keeps how a school sheet is asked for', function () {
+    bankImage('comida');
+    $this->post(route('admin.bank.images.store'), ['files' => [uploadOf(photoJpeg(9, 9, 9, 500, 400), 'a.jpg')], 'tags' => 'nutrición', 'kind' => 'illustration', 'asked_as' => " plato del buen comer \r\n\r\nuna imagen\r\nplato del bien comer"])->assertSessionHasNoErrors();
+    $image = BankImage::firstWhere('source', 'own');
+    expect($image->asked_as)->toBe("plato del buen comer\nplato del bien comer")->and($image->keywords)->toContain(' plato ');
+
+    $this->get(route('admin.bank.index', ['status' => 'sheets']))->assertOk()->assertSee('nutrición')->assertSee('lámina escolar')->assertDontSee('<strong>comida', false);
+    $this->get(route('admin.bank.images.edit', $image))->assertOk()->assertSee('plato del bien comer')->assertSee('>nutrición</textarea>', false);
+
+    $this->put(route('admin.bank.images.update', $image), ['tags' => 'nutrición', 'kind' => 'illustration', 'asked_as' => ''])->assertSessionHasNoErrors();
+    expect($image->fresh()->asked_as)->toBeNull();
+});

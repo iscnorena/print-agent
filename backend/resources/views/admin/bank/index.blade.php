@@ -27,7 +27,7 @@
             @if ($kind !== 'searches')
                 @php
                     $selects = [
-                        'status' => ['Estado', ['' => 'Todas las visibles', 'unreviewed' => 'Sin revisar', 'edited' => 'Editadas', ...($kind === 'topics' ? ['no_picture' => 'Sin retrato'] : []), 'hidden' => 'Ocultas']],
+                        'status' => ['Estado', ['' => 'Todas las visibles', 'unreviewed' => 'Sin revisar', 'edited' => 'Editadas', ...($kind === 'images' ? ['sheets' => 'Láminas escolares'] : []), ...($kind === 'topics' ? ['no_picture' => 'Sin retrato'] : []), 'hidden' => 'Ocultas']],
                         ...($kind === 'images' ? [
                             'type' => ['Tipo', ['' => 'Fotos e ilustraciones', 'photo' => 'Solo fotos', 'illustration' => 'Solo ilustraciones']],
                             'source' => ['Origen', ['' => 'Cualquier origen', 'pixabay' => 'Pixabay', 'wikimedia' => 'Wikimedia', 'own' => 'Subidas por mí']],
@@ -64,6 +64,11 @@
                             <label for="tags">Palabras con las que se encuentran</label>
                             <input class="input" id="tags" name="tags" value="{{ old('tags') }}" maxlength="1000" placeholder="contaminación, aire, fábrica, humo" required>
                             <p class="hint">Se usan las mismas para todas las que subas juntas.</p>
+                        </div>
+                        <div class="field">
+                            <label for="asked_as">Es una lámina escolar: así la piden (opcional)</label>
+                            <textarea class="input" id="asked_as" name="asked_as" rows="3" maxlength="1000" placeholder="plato del buen comer&#10;plato del bien comer">{{ old('asked_as') }}</textarea>
+                            <p class="hint">Una forma por línea. Cuando alguien la pide así, sale primero esta imagen.</p>
                         </div>
                         <div class="row">
                             <label class="check"><input type="radio" name="kind" value="illustration" checked> Ilustración</label>

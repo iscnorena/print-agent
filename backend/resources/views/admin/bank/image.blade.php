@@ -30,12 +30,17 @@
                     @method('PUT')
                     @php
                         // Words customers found it with that are not in its tags: shown, so they can be taken out.
-                        $learned = array_diff(\App\Services\Images\ImageBank::words($image->keywords), \App\Services\Images\ImageBank::words($image->tags));
+                        $learned = array_diff(\App\Services\Images\ImageBank::words($image->keywords), \App\Services\Images\ImageBank::words($image->tags.' '.$image->asked_as));
                     @endphp
                     <div class="field">
                         <label for="tags">Palabras con las que se encuentra</label>
                         <textarea class="input" id="tags" name="tags" rows="5" maxlength="1000" required>{{ old('tags', implode(', ', [$image->tags, ...$learned])) }}</textarea>
                         <p class="hint">Sepáralas con comas. Los acentos no importan.</p>
+                    </div>
+                    <div class="field">
+                        <label for="asked_as">Es una lámina escolar: así la piden (opcional)</label>
+                        <textarea class="input" id="asked_as" name="asked_as" rows="3" maxlength="1000" placeholder="plato del buen comer&#10;plato del bien comer">{{ old('asked_as', $image->asked_as) }}</textarea>
+                        <p class="hint">Una forma por línea. Cuando alguien la pide así, sale primero esta imagen.</p>
                     </div>
                     <div class="row">
                         <label class="check"><input type="radio" name="kind" value="illustration" @checked(old('kind', $image->kind) === 'illustration')> Ilustración</label>
