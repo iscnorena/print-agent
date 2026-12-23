@@ -6,6 +6,7 @@ use App\Enums\OrderFileKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderStep;
 use App\Enums\PrintJobStatus;
+use App\Enums\Sticker;
 use App\Jobs\NotifyShopOfOrder;
 use App\Jobs\ProcessIncomingWhatsAppMessage;
 use App\Models\Business;
@@ -48,6 +49,7 @@ class OrderConversation
         private OrderPreview $preview,
         private OrderSubmission $submission,
         private PickupQuestion $pickup,
+        private Stickers $stickers,
     ) {}
 
     /**
@@ -471,6 +473,7 @@ class OrderConversation
         if (! $order->business->showsPrices()) {
             NotifyShopOfOrder::dispatch($order->id);
             $this->say($order, "Listo. Tu folio es *{$order->folio}*. Pasa a recogerlo a {$order->business->pickupPlace()}; ahí te dan el precio.".($order->paper_note !== null ? " Pediste papel {$order->paper_note}." : '').ProcessIncomingWhatsAppMessage::closedNote($order->business));
+            $this->stickers->send($order->business, $order->customer, Sticker::Received);
 
             return;
         }
@@ -478,6 +481,7 @@ class OrderConversation
         $this->say($order, $queued
             ? "Listo. Tu folio es *{$order->folio}*. Ya lo estamos imprimiendo; total {$total}.{$paper}"
             : "Listo. Tu folio es *{$order->folio}*. Tu pedido está guardado; se imprime cuando pases a {$order->business->name}.{$paper}".ProcessIncomingWhatsAppMessage::closedNote($order->business));
+        $this->stickers->send($order->business, $order->customer, Sticker::Received);
     }
 
     private function cancel(Order $order): void

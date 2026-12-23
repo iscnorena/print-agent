@@ -4,8 +4,10 @@ namespace App\Jobs;
 
 use App\Enums\OrderStatus;
 use App\Enums\PrintJobStatus;
+use App\Enums\Sticker;
 use App\Models\Order;
 use App\Models\PrintJob;
+use App\Services\Bot\Stickers;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -20,7 +22,7 @@ class NotifyOrderPrinted implements ShouldQueue
 
     public function __construct(public int $orderId) {}
 
-    public function handle(WhatsAppClient $whatsApp): void
+    public function handle(WhatsAppClient $whatsApp, Stickers $stickers): void
     {
         $order = Order::with(['printJobs', 'business', 'customer'])->find($this->orderId);
 
@@ -41,6 +43,7 @@ class NotifyOrderPrinted implements ShouldQueue
 
         if ($whatsApp->withinServiceWindow($order->business, $order->customer)) {
             $whatsApp->sendText($order->business, $order->customer, $text);
+            $stickers->send($order->business, $order->customer, Sticker::Thanks);
         } else {
             // Outside the 24-hour window only a Meta-approved template may be sent.
             logger()->info('WhatsApp: order printed but the customer is outside the 24-hour window; not notified', ['order_id' => $order->id]);

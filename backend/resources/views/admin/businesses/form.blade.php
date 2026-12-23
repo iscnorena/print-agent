@@ -205,6 +205,18 @@
                 </div>
 
                 <div class="field" style="max-width: 520px;">
+                    <label for="sticker_set">Stickers en el chat</label>
+                    <select id="sticker_set" class="input" name="sticker_set">
+                        <option value="">Sin stickers</option>
+                        @foreach (\App\Services\Bot\Stickers::SETS as $set => $setName)
+                            <option value="{{ $set }}" @selected(old('sticker_set', $editing->sticker_set) === $set)>{{ $setName }}</option>
+                        @endforeach
+                    </select>
+                    <span class="hint">El bot manda uno al confirmar un pedido, al recibir un pago, al terminar de imprimir y cuando le dan las gracias.</span>
+                    @error('sticker_set') <div class="error">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="field" style="max-width: 520px;">
                     <label for="watermark_text">Marca de agua de la vista previa <span class="hint">(opcional)</span></label>
                     <input id="watermark_text" class="input" type="text" name="watermark_text" value="{{ old('watermark_text', $editing->watermark_text) }}" maxlength="40" autocomplete="off" placeholder="{{ $editing->name ?: 'Papelería Gabbana' }}">
                     <span class="hint">Sale debajo de "VISTA PREVIA" en la imagen que el bot manda antes de confirmar. Si lo dejas vacío, usa el nombre del negocio.</span>

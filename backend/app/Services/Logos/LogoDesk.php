@@ -5,6 +5,7 @@ namespace App\Services\Logos;
 use App\Enums\LogoAnimation;
 use App\Enums\LogoOrderStatus;
 use App\Enums\LogoRenderStatus;
+use App\Enums\Sticker;
 use App\Exceptions\MediaRejected;
 use App\Jobs\TellLogoResult;
 use App\Models\Business;
@@ -12,6 +13,7 @@ use App\Models\Customer;
 use App\Models\LogoOrder;
 use App\Models\LogoRender;
 use App\Services\Alerts\TelegramClient;
+use App\Services\Bot\Stickers;
 use App\Services\Orders\OrderQuote;
 use App\Services\Payments\OnlinePayments;
 use App\Services\Payments\PaymentText;
@@ -45,7 +47,7 @@ class LogoDesk
 
     private const EXTENSIONS = ['image/svg+xml' => 'svg', 'image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
 
-    public function __construct(private TelegramClient $telegram, private OnlinePayments $payments, private WhatsAppClient $whatsApp) {}
+    public function __construct(private TelegramClient $telegram, private OnlinePayments $payments, private WhatsAppClient $whatsApp, private Stickers $stickers) {}
 
     public function start(Business $business, ?Customer $customer): LogoOrder
     {
@@ -195,7 +197,7 @@ class LogoDesk
         $order->refresh();
 
         if ($paid) {
-            $this->write($order, "Recibimos tu pago del logo *{$order->folio}*. Te mando tus videos por aquí en unos minutos. Si tardo, escríbeme: ¿cómo vas?");
+            $this->write($order, "Recibimos tu pago del logo *{$order->folio}*. Te mando tus videos por aquí en unos minutos. Si tardo, escríbeme: ¿cómo vas?", Sticker::Paid);
             if ($via === LogoOrder::VIA_MERCADO_PAGO) {
                 $this->tellProvider($order, 'Pagaron en línea un logo animado, los videos salen solos');
             }
@@ -369,10 +371,13 @@ class LogoDesk
             ->exists();
     }
 
-    private function write(LogoOrder $order, string $text): void
+    private function write(LogoOrder $order, string $text, ?Sticker $sticker = null): void
     {
         if ($order->customer !== null && $this->whatsApp->withinServiceWindow($order->business, $order->customer)) {
             $this->whatsApp->sendText($order->business, $order->customer, $text);
+            if ($sticker !== null) {
+                $this->stickers->send($order->business, $order->customer, $sticker);
+            }
         }
     }
 

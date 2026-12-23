@@ -2,12 +2,14 @@
 
 namespace App\Services\Translations;
 
+use App\Enums\Sticker;
 use App\Enums\TranslationStatus;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\Translation;
 use App\Models\TranslationFile;
 use App\Services\Alerts\TelegramClient;
+use App\Services\Bot\Stickers;
 use App\Services\Documents\PreparedFile;
 use App\Services\Orders\OrderQuote;
 use App\Services\Payments\OnlinePayments;
@@ -39,6 +41,7 @@ class TranslationDesk
         private OnlinePayments $payments,
         private WhatsAppClient $whatsApp,
         private TelegramClient $telegram,
+        private Stickers $stickers,
     ) {}
 
     public function open(Business $shop, Customer $customer): Translation
@@ -142,7 +145,7 @@ class TranslationDesk
         $translation->refresh();
 
         if ($paid) {
-            $this->tellCustomer($translation, "Recibimos tu pago de la traducción *{$translation->folio}*. Te la entregamos a más tardar ".self::when($translation->due_at).'. '.self::ASK_US);
+            $this->tellCustomer($translation, "Recibimos tu pago de la traducción *{$translation->folio}*. Te la entregamos a más tardar ".self::when($translation->due_at).'. '.self::ASK_US, Sticker::Paid);
             if ($via === Translation::VIA_MERCADO_PAGO) {
                 $this->tellProvider($translation, 'Pagaron en línea, ya puedes traducir');
             }
@@ -251,10 +254,13 @@ class TranslationDesk
         return $day.$local->translatedFormat('l j').' a las '.$local->format('g:i a');
     }
 
-    private function tellCustomer(Translation $translation, string $text): void
+    private function tellCustomer(Translation $translation, string $text, ?Sticker $sticker = null): void
     {
         if ($this->whatsApp->withinServiceWindow($translation->business, $translation->customer)) {
             $this->whatsApp->sendText($translation->business, $translation->customer, $text);
+            if ($sticker !== null) {
+                $this->stickers->send($translation->business, $translation->customer, $sticker);
+            }
         }
     }
 
