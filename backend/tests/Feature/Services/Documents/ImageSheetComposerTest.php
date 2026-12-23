@@ -2,6 +2,7 @@
 
 use App\Services\Documents\ImageSheetComposer;
 use App\Services\Documents\PdfTools;
+use App\Services\Documents\ShopLegend;
 use Illuminate\Support\Facades\File;
 
 beforeEach(function () {
@@ -64,3 +65,18 @@ it('prints transparent PNG backgrounds white', function () {
     $page = imagecreatefromstring(app(PdfTools::class)->renderPage("{$this->dir}/out.pdf", 1, 20));
     expect(imagecolorsforindex($page, imagecolorat($page, intdiv(imagesx($page), 2), intdiv(imagesy($page), 2)))['red'])->toBeGreaterThan(240);
 });
+
+it('makes the sheet landscape when its photos are, so the legend goes below them', function (int $width, int $height, int $perSheet, bool $legend, bool $landscape) {
+    $pdf = app(ImageSheetComposer::class)->compose(photoFiles($this->dir, $perSheet, photoJpeg(20, 90, 200, $width, $height)), $perSheet, $legend ? new ShopLegend('Papelería X', '7201369593', 'https://example.test/x') : null);
+
+    // FPDF writes a page's own size only when it is not the document's (portrait).
+    expect(str_contains($pdf, '/MediaBox [0 0 792.00 612.00]'))->toBe($landscape)
+        ->and(substr_count($pdf, '/Type /Page'."\n"))->toBe(1);
+})->with([
+    'landscape' => [1600, 1200, 1, true, true],
+    'portrait' => [1200, 1600, 1, true, false],
+    'almost square' => [900, 822, 1, true, false],
+    'without legend' => [1600, 1200, 1, false, false],
+    'two portrait ones' => [1200, 1600, 2, true, true],
+    'two landscape ones' => [1600, 1200, 2, true, false],
+]);

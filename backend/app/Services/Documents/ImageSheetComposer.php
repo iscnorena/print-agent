@@ -30,6 +30,9 @@ class ImageSheetComposer
     /** Between photos: just enough to cut them apart. */
     private const GAP = 1.5;
 
+    /** A photo is turned only when it comes out at least this much bigger: an almost square one stays upright. */
+    private const WORTH_TURNING = 1.2;
+
     /**
      * @param  list<string>  $imagePaths  local files, JPEG or PNG
      * @param  ShopLegend|null  $legend  at the foot of each sheet; the photos shrink a little to make room, whole as always
@@ -38,8 +41,7 @@ class ImageSheetComposer
     {
         ImageNormalizer::allowMemory();
 
-        [$cols] = self::grid($perSheet);
-        [$cellWidth, $cellHeight] = self::cellSize($perSheet, $legend !== null ? ShopLegend::TOP - self::LEGEND_GAP : self::PAGE_HEIGHT - self::MARGIN);
+        $foot = $legend !== null ? ShopLegend::HEIGHT + self::LEGEND_GAP : self::MARGIN;
 
         $pdf = new FPDF('P', 'mm', [self::PAGE_WIDTH, self::PAGE_HEIGHT]);
         $pdf->SetAutoPageBreak(false);
@@ -49,30 +51,37 @@ class ImageSheetComposer
         File::ensureDirectoryExists($dir);
 
         try {
-            foreach (array_values($imagePaths) as $index => $path) {
-                $slot = $index % $perSheet;
-                if ($slot === 0) {
-                    $pdf->AddPage();
-                    $legend?->draw($pdf);
+            foreach (array_chunk(array_values($imagePaths), max(1, $perSheet)) as $page => $paths) {
+                [$cols] = self::grid($perSheet);
+                [$cellWidth, $cellHeight] = self::cellSize($perSheet, self::PAGE_HEIGHT - $foot);
+                $images = array_map(self::load(...), $paths);
+
+                // All of them on their side: the sheet goes landscape instead, so the legend reads the same way, below them.
+                $landscape = $legend !== null
+                    && array_filter($images, fn (GdImage $image): bool => ! self::turns(imagesx($image), imagesy($image), $cellWidth, $cellHeight)) === [];
+                if ($landscape) {
+                    [$cols, $cellWidth, $cellHeight] = self::landscapeCells($perSheet, $foot);
                 }
+                $pdf->AddPage($landscape ? 'L' : 'P');
+                $legend?->draw($pdf);
 
-                $image = self::load($path);
-                // Turn the photo when that lets it fill more of its cell.
-                if ((imagesx($image) > imagesy($image)) !== ($cellWidth > $cellHeight)) {
-                    $image = imagerotate($image, 90, 0);
+                foreach ($images as $slot => $image) {
+                    if (! $landscape && self::turns(imagesx($image), imagesy($image), $cellWidth, $cellHeight)) {
+                        $image = imagerotate($image, 90, 0);
+                    }
+
+                    $jpeg = "{$dir}/{$page}-{$slot}.jpg";
+                    imagejpeg($image, $jpeg, 88);
+
+                    $scale = min($cellWidth / imagesx($image), $cellHeight / imagesy($image));
+                    $width = imagesx($image) * $scale;
+                    $height = imagesy($image) * $scale;
+                    $x = self::MARGIN + ($slot % $cols) * ($cellWidth + self::GAP) + ($cellWidth - $width) / 2;
+                    $y = self::MARGIN + intdiv($slot, $cols) * ($cellHeight + self::GAP) + ($cellHeight - $height) / 2;
+
+                    $pdf->Image($jpeg, $x, $y, $width, $height, 'JPG');
+                    unset($images[$slot], $image);
                 }
-
-                $jpeg = "{$dir}/{$index}.jpg";
-                imagejpeg($image, $jpeg, 88);
-
-                $scale = min($cellWidth / imagesx($image), $cellHeight / imagesy($image));
-                $width = imagesx($image) * $scale;
-                $height = imagesy($image) * $scale;
-                $x = self::MARGIN + ($slot % $cols) * ($cellWidth + self::GAP) + ($cellWidth - $width) / 2;
-                $y = self::MARGIN + intdiv($slot, $cols) * ($cellHeight + self::GAP) + ($cellHeight - $height) / 2;
-
-                $pdf->Image($jpeg, $x, $y, $width, $height, 'JPG');
-                unset($image);
             }
 
             return $pdf->Output('S');
@@ -114,15 +123,43 @@ class ImageSheetComposer
     }
 
     /**
-     * Dots per inch a photo of this size gets on the sheet: whole, turned to fit best
-     * (as compose() places it), so its long side goes along the space's long side.
+     * The same spaces on a landscape sheet: columns, and the size in mm of each.
+     *
+     * @param  float  $foot  kept clear at the bottom
+     * @return array{int, float, float}
+     */
+    private static function landscapeCells(int $perSheet, float $foot): array
+    {
+        [$rows, $cols] = self::grid($perSheet);
+
+        return [
+            $cols,
+            (self::PAGE_HEIGHT - 2 * self::MARGIN - ($cols - 1) * self::GAP) / $cols,
+            (self::PAGE_WIDTH - self::MARGIN - $foot - ($rows - 1) * self::GAP) / $rows,
+        ];
+    }
+
+    /**
+     * Whether a photo goes on its side, to fill clearly more of its space.
+     */
+    public static function turns(int $width, int $height, float $cellWidth, float $cellHeight): bool
+    {
+        return min($cellWidth / $height, $cellHeight / $width) >= self::WORTH_TURNING * min($cellWidth / $width, $cellHeight / $height);
+    }
+
+    /**
+     * Dots per inch a photo of this size gets on the sheet: whole, upright or
+     * turned as compose() places it.
      */
     public static function dpi(int $width, int $height, int $perSheet): float
     {
         [$cellWidth, $cellHeight] = self::cellSize($perSheet);
-        $mmPerPixel = min(max($cellWidth, $cellHeight) / max($width, $height), min($cellWidth, $cellHeight) / max(1, min($width, $height)));
+        [$width, $height] = [max(1, $width), max(1, $height)];
+        if (self::turns($width, $height, $cellWidth, $cellHeight)) {
+            [$width, $height] = [$height, $width];
+        }
 
-        return 25.4 / $mmPerPixel;
+        return 25.4 / min($cellWidth / $width, $cellHeight / $height);
     }
 
     /**

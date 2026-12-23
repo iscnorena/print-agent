@@ -16,9 +16,10 @@ final readonly class ShopLegend
     /** Where the strip starts on a letter sheet, in mm: nothing else goes below. */
     public const TOP = 259.5;
 
-    private const LEFT = 16.0;
+    /** Height of the strip, also at the foot of a landscape sheet. */
+    public const HEIGHT = 279.4 - self::TOP;
 
-    private const RIGHT = 199.9;
+    private const LEFT = 16.0;
 
     private const QR_SIZE = 14.0;
 
@@ -38,15 +39,16 @@ final readonly class ShopLegend
     }
 
     /**
-     * Draw it on the current page of a letter-size document in millimeters.
+     * Draw it at the foot of the current page, portrait or landscape, of a letter-size document in millimeters.
      */
     public function draw(FPDF $pdf): void
     {
         $pdf->SetDrawColor(190, 190, 190);
         $pdf->SetLineWidth(0.25);
-        $pdf->Line(self::LEFT, self::TOP, self::RIGHT, self::TOP);
+        $top = $pdf->GetPageHeight() - self::HEIGHT;
+        $pdf->Line(self::LEFT, $top, $pdf->GetPageWidth() - self::LEFT, $top);
 
-        $top = self::TOP + 2;
+        $top += 2;
         $x = self::LEFT;
         if ($this->link !== null) {
             QrDrawing::draw($pdf, $this->link, $x, $top, self::QR_SIZE);

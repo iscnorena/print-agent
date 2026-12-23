@@ -669,7 +669,7 @@ describe('image search', function () {
             ['img:p1002' => 'Quiero la 2'],
             ['img:p1003' => 'Quiero la 3'],
             ['img:p1004' => 'Quiero la 4', 'img:more' => 'Ver más', 'img:sheet' => 'Monografía con texto'],
-        ])->and(sentOf('interactive')[3]['interactive']['body']['text'])->toBe('Imagen 4. Si quieres varias, escribe sus números, por ejemplo: 1 y 4.');
+        ])->and(sentOf('interactive')[3]['interactive']['body']['text'])->toBe('Imagen 4. Si quieres varias, escribe sus números, por ejemplo: 1 y 4, o 1-4 para todas.');
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => '¿Tienes otras?']]);
         tapPicture($this->business, 'img:more');
@@ -751,6 +751,15 @@ describe('image search', function () {
         expect(sentTexts()[1])->toBe('Escribe números del 1 al 4, por ejemplo: 1 y 2.');
     });
 
+    it('takes a range of images', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
+        tapPicture($this->business, 'img:more');
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '1-4']]);
+
+        expect(Order::with('files')->sole()->files)->toHaveCount(4)
+            ->and(sentTexts())->toBe(['Listo, agregué las 4 imágenes a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
+    });
+
     it('understands "otra" and "ver más"', function (string $text, bool $more) {
         expect(ImageSearchConversation::wantsMore($text))->toBe($more);
     })->with([['Ver más', true], ['otra', true], ['¿Tienes otras?', true], ['otra imagen', true], ['otra de volcanes', false], ['más copias', false], ['Hola', false]]);
@@ -762,6 +771,12 @@ describe('image search', function () {
         ['1, 3, 4', [1, 3, 4]],
         ['la 6', [6]],
         ['quiero la 2', [2]],
+        ['1-4', [1, 2, 3, 4]],
+        ['1 – 4', [1, 2, 3, 4]],
+        ['1 a 4', [1, 2, 3, 4]],
+        ['de la 1 a la 3', [1, 2, 3]],
+        ['del 1 al 3 y la 6', [1, 2, 3, 6]],
+        ['a las 4', null],
         ['hola', null],
         ['10 copias', null],
     ]);
