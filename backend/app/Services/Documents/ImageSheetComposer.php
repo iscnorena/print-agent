@@ -30,6 +30,9 @@ class ImageSheetComposer
     /** Between photos: just enough to cut them apart. */
     private const GAP = 1.5;
 
+    /** A photo is turned only when it comes out at least this much bigger: an almost square one stays upright. */
+    private const WORTH_TURNING = 1.2;
+
     /**
      * @param  list<string>  $imagePaths  local files, JPEG or PNG
      * @param  ShopLegend|null  $legend  at the foot of each sheet; the photos shrink a little to make room, whole as always
@@ -57,8 +60,7 @@ class ImageSheetComposer
                 }
 
                 $image = self::load($path);
-                // Turn the photo when that lets it fill more of its cell.
-                if ((imagesx($image) > imagesy($image)) !== ($cellWidth > $cellHeight)) {
+                if (self::turns(imagesx($image), imagesy($image), $cellWidth, $cellHeight)) {
                     $image = imagerotate($image, 90, 0);
                 }
 
@@ -114,15 +116,26 @@ class ImageSheetComposer
     }
 
     /**
-     * Dots per inch a photo of this size gets on the sheet: whole, turned to fit best
-     * (as compose() places it), so its long side goes along the space's long side.
+     * Whether a photo goes on its side, to fill clearly more of its space.
+     */
+    public static function turns(int $width, int $height, float $cellWidth, float $cellHeight): bool
+    {
+        return min($cellWidth / $height, $cellHeight / $width) >= self::WORTH_TURNING * min($cellWidth / $width, $cellHeight / $height);
+    }
+
+    /**
+     * Dots per inch a photo of this size gets on the sheet: whole, upright or
+     * turned as compose() places it.
      */
     public static function dpi(int $width, int $height, int $perSheet): float
     {
         [$cellWidth, $cellHeight] = self::cellSize($perSheet);
-        $mmPerPixel = min(max($cellWidth, $cellHeight) / max($width, $height), min($cellWidth, $cellHeight) / max(1, min($width, $height)));
+        [$width, $height] = [max(1, $width), max(1, $height)];
+        if (self::turns($width, $height, $cellWidth, $cellHeight)) {
+            [$width, $height] = [$height, $width];
+        }
 
-        return 25.4 / $mmPerPixel;
+        return 25.4 / min($cellWidth / $width, $cellHeight / $height);
     }
 
     /**
