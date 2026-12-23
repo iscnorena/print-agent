@@ -5,6 +5,13 @@
         @endforeach
     </nav>
 
+    @if ($suggested > 0 && ($filters['status'] ?? '') === '' && $search === '')
+        <p class="bank-tip">
+            {{ $suggested === 1 ? 'Hay 1 imagen que piden mucho.' : "Hay {$suggested} imágenes que piden mucho." }}
+            <a href="{{ route('admin.bank.index', ['status' => 'suggested']) }}">Ver si {{ $suggested === 1 ? 'es lámina escolar' : 'son láminas escolares' }}</a>
+        </p>
+    @endif
+
     @if ($items->isEmpty())
         <div class="empty">
             @if ($search !== '')
@@ -18,17 +25,24 @@
     @elseif ($kind === 'images')
         <div class="shelf">
             @foreach ($items as $image)
-                @php $action = route('admin.bank.images.mark', $image); @endphp
+                @php
+                    $action = route('admin.bank.images.mark', $image);
+                    $suggesting = ($filters['status'] ?? '') === 'suggested';
+                    $askedAs = $suggesting ? $image->mostAskedAs() : null;
+                @endphp
                 <article class="shelf-item">
-                    <a href="{{ route('admin.bank.images.edit', $image) }}">
+                    <a href="{{ route('admin.bank.images.edit', [$image, ...($suggesting ? ['sheet' => 1] : [])]) }}">
                         <img class="whole" loading="lazy" src="{{ $image->adminUrl('thumb') }}" alt="">
                         <div class="shelf-text">
                             <strong>{{ $image->tags }}</strong>
-                            <span>{{ $image->uses_count === 1 ? 'Elegida 1 vez' : "Elegida {$image->uses_count} veces" }}{{ $image->asked_as ? ', lámina escolar' : '' }}</span>
+                            <span>{{ $image->uses_count === 1 ? 'Elegida 1 vez' : "Elegida {$image->uses_count} veces" }}{{ $image->asked_as ? ', lámina escolar' : '' }}{{ $askedAs ? ", sobre todo como «{$askedAs}»" : '' }}</span>
                         </div>
                     </a>
                     <div class="shelf-actions">
-                        @if ($image->hidden_at)
+                        @if ($suggesting)
+                            <a href="{{ route('admin.bank.images.edit', [$image, 'sheet' => 1]) }}">Es lámina</a>
+                            @include('admin.bank.mark', ['mark' => 'not_sheet', 'on' => true, 'label' => 'No es lámina', 'class' => '', 'about' => $image->tags])
+                        @elseif ($image->hidden_at)
                             @include('admin.bank.mark', ['mark' => 'hidden', 'on' => false, 'label' => 'Volver a mostrar', 'class' => '', 'about' => $image->tags])
                         @else
                             @include('admin.bank.mark', ['mark' => 'reviewed', 'on' => $image->reviewed_at === null, 'label' => $image->reviewed_at ? 'Revisada' : 'Está bien', 'class' => $image->reviewed_at ? 'done' : '', 'about' => $image->tags])

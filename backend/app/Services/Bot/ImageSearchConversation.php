@@ -20,9 +20,9 @@ use Illuminate\Support\Str;
 
 /**
  * "Buscar imagen" by WhatsApp: the customer says what they need, gets a
- * numbered picture with a few options and picks one or several (from the list
- * or writing the numbers); each one joins their order as a photo. Remembers the
- * search for a day (no table needed).
+ * numbered picture and takes it or asks for more; several can be chosen writing
+ * their numbers. Each one joins their order as a photo. Remembers the search for
+ * a day (no table needed).
  */
 class ImageSearchConversation
 {
@@ -31,8 +31,11 @@ class ImageSearchConversation
 
     private const STATE_HOURS = 24;
 
-    /** WhatsApp may deliver two messages sent together in any order: the list waits for the picture. */
-    private const LIST_DELAY_SECONDS = 3;
+    /** Pictures sent with "Ver más". */
+    private const MORE = 3;
+
+    /** WhatsApp may deliver messages sent together in any order. */
+    private const BETWEEN_PICTURES_SECONDS = 1;
 
     /** The images are kept once the customer has had time to answer. */
     private const KEEP_DELAY_SECONDS = 30;
@@ -92,6 +95,20 @@ class ImageSearchConversation
     }
 
     /**
+     * "Ver más", "otra", "¿tienes otras?" written instead of tapping the button.
+     */
+    public static function wantsMore(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()
+            ->replaceMatches('/\b(ver|buscar|busca|quiero|dame|mandame|manda|muestrame|tienes|hay|una|unas|imagen|imagenes|porfa|por favor)\b/', ' ')
+            ->replaceMatches('/[^a-z ]/', ' ')
+            ->squish()
+            ->toString();
+
+        return in_array($text, ['mas', 'otra', 'otras', 'otra mas', 'otras mas'], true);
+    }
+
+    /**
      * Take the message when it belongs to an image search. False leaves it to the rest of the bot.
      */
     public function handle(Business $business, Customer $customer, string $input, bool $orderIsQuoting): bool
@@ -104,8 +121,10 @@ class ImageSearchConversation
             $this->ask($business, $customer);
         } elseif ($state['awaiting'] ?? false) {
             $this->search($business, $customer, $input);
+        } elseif (! $orderIsQuoting && isset($state['options']) && self::wantsMore($input)) {
+            $this->search($business, $customer, '', more: true);
         } elseif (! $orderIsQuoting && isset($state['options']) && self::wantsAll($input)) {
-            $this->choose($business, $customer, array_keys($state['options']));
+            $this->chooseAll($business, $customer);
         } elseif (! $orderIsQuoting && isset($state['options']) && ($numbers = self::numbers($input)) !== null) {
             $this->choose($business, $customer, $numbers);
         } elseif (! $orderIsQuoting && (self::asksForImage($input) || $this->bank->isSchoolSheet($input))) {
@@ -134,25 +153,37 @@ class ImageSearchConversation
         }
     }
 
+    /**
+     * One big picture first; "Ver más" sends the next ones, each in its own
+     * message. The numbers go on, so the earlier ones can still be chosen.
+     */
     private function search(Business $business, Customer $customer, string $text, bool $more = false): void
     {
-        $state = $this->state($customer);
+        $state = $more ? $this->state($customer) : [];
         $query = $more ? (string) ($state['query'] ?? '') : ImageBank::topic($text);
-        $shown = $more ? ($state['shown'] ?? []) : [];
+        $shown = $state['shown'] ?? [];
+        $options = $state['options'] ?? [];
+        $wanted = $more ? self::MORE : 1;
         if (! $more) {
             CustomerSearch::record($business, $customer, CustomerSearch::IMAGE, $query);
         }
 
-        try {
-            $choices = $this->bank->search($business, $query, 'all', $shown);
-        } catch (PixabayUnavailable) {
-            $this->whatsApp->sendText($business, $customer, 'Ahorita no pude buscar imágenes. Intenta en un rato, o mándame tu imagen'.($business->showsPrices() ? ' y te digo cuánto cuesta.' : ' para imprimirla.'));
+        // Found before and not shown yet; only when they run out is there another search.
+        $waiting = array_values(array_filter(array_map($this->bank->choice(...), $state['waiting'] ?? [])));
+        if (count($waiting) < $wanted) {
+            try {
+                $waiting = [...$waiting, ...$this->bank->search($business, $query, 'all', [...$shown, ...array_column($waiting, 'key')], mostChosenFirst: true)];
+            } catch (PixabayUnavailable) {
+                if ($waiting === []) {
+                    $this->whatsApp->sendText($business, $customer, 'Ahorita no pude buscar imágenes. Intenta en un rato, o mándame tu imagen'.($business->showsPrices() ? ' y te digo cuánto cuesta.' : ' para imprimirla.'));
 
-            return;
+                    return;
+                }
+            }
         }
 
-        if ($choices === []) {
-            $this->remember($customer, ['awaiting' => true, 'query' => $query, 'shown' => $shown]);
+        if ($waiting === []) {
+            $this->remember($customer, ['awaiting' => true, 'query' => $query, 'shown' => $shown, 'options' => $options, 'waiting' => []]);
             $this->whatsApp->sendText($business, $customer, $more
                 ? "Ya no tengo más imágenes de «{$query}». Escribe otras palabras para buscar algo distinto."
                 : "No encontré imágenes de «{$query}». Escribe otras palabras, por ejemplo más sencillas.");
@@ -160,58 +191,69 @@ class ImageSearchConversation
             return;
         }
 
-        $options = [];
-        foreach ($choices as $index => $choice) {
-            $options[$index + 1] = $choice->key;
+        $pictures = [];
+        $number = count($options);
+        while (count($pictures) < $wanted && $waiting !== []) {
+            $choice = array_shift($waiting);
+            try {
+                $pictures[$number + 1] = [$choice->key, $this->whatsApp->uploadMedia($business, $this->sheet->render($choice, $number + 1), 'imagen.jpg', 'image/jpeg')];
+                $options[++$number] = $choice->key;
+            } catch (MediaRejected) {
+                // That one does not open: the next one takes its place.
+            } catch (RequestException) {
+                array_unshift($waiting, $choice);
+                break;
+            }
+            $shown[] = $choice->key;
         }
         $this->remember($customer, [
             'awaiting' => false,
             'query' => $query,
-            'shown' => [...$shown, ...array_values($options)],
+            'shown' => array_values(array_unique($shown)),
             'options' => $options,
+            'waiting' => array_column($waiting, 'key'),
+            'taken' => $state['taken'] ?? [],
+            // What each picture was found with, also those of earlier searches.
+            'queries' => [...($this->state($customer)['queries'] ?? []), ...array_fill_keys(array_values($options), $query)],
         ]);
-
-        try {
-            $mediaId = $this->whatsApp->uploadMedia($business, $this->sheet->render($choices), 'imagenes.jpg', 'image/jpeg');
-            $this->whatsApp->sendImage($business, $customer, $mediaId, count($options) === 1
-                ? "Encontré esta de «{$query}»."
-                : "Imágenes de «{$query}». Escribe los números de las que quieras, por ejemplo: ".self::example(count($options)).'.');
-        } catch (MediaRejected|RequestException) {
+        if ($pictures === []) {
             $this->whatsApp->sendText($business, $customer, 'No pude mostrarte las imágenes. Intenta otra vez en un momento.');
 
             return;
         }
 
-        KeepShownImages::dispatch($query, 'all', array_values($options), ! $more)->delay(now()->addSeconds(self::KEEP_DELAY_SECONDS));
+        KeepShownImages::dispatch($query, 'all', array_column($pictures, 0))->delay(now()->addSeconds(self::KEEP_DELAY_SECONDS));
 
-        // "Todas" first, when there is more than one.
-        $rows = count($options) > 1 ? ['img:all' => 'Todas las imágenes'] : [];
-        foreach (array_keys($options) as $number) {
-            $rows["img:{$number}"] = "Imagen {$number}";
+        $offersTopics = $business->offersTo(Business::ACTIVITY_TOPICS, $customer);
+        $last = array_key_last($pictures);
+        foreach ($pictures as $number => [$key, $mediaId]) {
+            // The key goes in the button: it still works after searching for something else.
+            $buttons = ["img:{$key}" => $more ? "Quiero la {$number}" : 'Quiero esta'];
+            if ($number === $last) {
+                $buttons['img:more'] = 'Ver más';
+                $buttons += $offersTopics ? ['img:sheet' => 'Monografía con texto'] : ['img:new' => 'Otra búsqueda'];
+            }
+            $this->whatsApp->sendButtons($business, $customer, match (true) {
+                ! $more => "Encontré esta de «{$query}». Si quieres ver otras, toca Ver más.",
+                $number === $last => "Imagen {$number}. Si quieres varias, escribe sus números, por ejemplo: 1 y {$number}.",
+                default => "Imagen {$number}",
+            }, $buttons, $mediaId, $number === $last && $offersTopics ? 'Para buscar otra cosa, escribe: imagen de…' : null);
+            if ($number !== $last) {
+                Sleep::for(self::BETWEEN_PICTURES_SECONDS)->seconds();
+            }
         }
-        if ($business->offersTo(Business::ACTIVITY_TOPICS, $customer)) {
-            $rows['img:sheet'] = 'Monografía con texto';
-        }
-        $rows['img:more'] = 'Buscar más';
-        $rows['img:new'] = 'Otra búsqueda';
-        Sleep::for(self::LIST_DELAY_SECONDS)->seconds();
-        $this->whatsApp->sendList($business, $customer, count($options) === 1
-            ? 'Para imprimirla escribe 1, o elígela aquí. Si quieres otra, elige Buscar más.'
-            : '¿Cuáles quieres imprimir? Escribe sus números, por ejemplo: '.self::example(count($options)).'. O elige aquí todas, o una por una.', 'Elegir imagen', $rows);
-    }
-
-    /**
-     * Two numbers that are among the options.
-     */
-    private static function example(int $options): string
-    {
-        return $options < 5 ? '1 y 2' : '2 y 5';
     }
 
     private function chooseFromList(Business $business, Customer $customer, string $choice): void
     {
+        // The button under a picture.
+        if (preg_match('/^[bpw]\d+$/', $choice) === 1) {
+            $this->take($business, $customer, [$choice]);
+
+            return;
+        }
         match ($choice) {
-            'all' => $this->choose($business, $customer, array_keys($this->state($customer)['options'] ?? [])),
+            'all' => $this->chooseAll($business, $customer),
             'more' => $this->search($business, $customer, '', more: true),
             'new' => $this->ask($business, $customer),
             'sheet' => ! $business->offersTo(Business::ACTIVITY_TOPICS, $customer) ? null : $this->topics->make($business, $customer, (string) ($this->state($customer)['query'] ?? '')),
@@ -235,36 +277,63 @@ class ImageSearchConversation
         $valid = array_values(array_filter($numbers, fn (int $number): bool => isset($options[$number])));
         if ($valid === []) {
             $this->whatsApp->sendText($business, $customer, count($options) === 1
-                ? 'Solo te mandé una: escribe 1 para imprimirla.'
-                : 'Escribe números del 1 al '.count($options).', por ejemplo: '.self::example(count($options)).'.');
+                ? 'Solo te mandé una: escribe 1 para imprimirla, o toca Ver más.'
+                : 'Escribe números del 1 al '.count($options).', por ejemplo: 1 y 2.');
 
             return;
         }
 
+        $this->take($business, $customer, array_map(fn (int $number): string => $options[$number], $valid));
+    }
+
+    /**
+     * Every image shown, without repeating the ones already taken one by one.
+     */
+    private function chooseAll(Business $business, Customer $customer): void
+    {
+        $state = $this->state($customer);
+        $options = $state['options'] ?? [];
+        $left = array_diff($options, $state['taken'] ?? []);
+        $this->choose($business, $customer, array_keys($left !== [] ? $left : $options));
+    }
+
+    /**
+     * @param  list<string>  $keys
+     */
+    private function take(Business $business, Customer $customer, array $keys): void
+    {
+        $state = $this->state($customer);
+        $options = $state['options'] ?? [];
+        $queries = $state['queries'] ?? [];
+
         $added = [];
-        foreach ($valid as $number) {
+        foreach ($keys as $key) {
+            $number = array_search($key, $options, true);
+            $query = $queries[$key] ?? null;
             try {
-                $image = $this->bank->take($business, $options[$number], Channel::WhatsApp, $state['query'] ?? null);
-                $this->collector->addBankImage($business, $customer, $image, ($state['query'] ?? 'imagen').'.jpg');
-                $added[] = $number;
+                $image = $this->bank->take($business, $key, Channel::WhatsApp, $query);
+                $this->collector->addBankImage($business, $customer, $image, ($query ?? 'imagen').'.jpg');
+                $added[$key] = $number;
             } catch (MediaRejected $e) {
-                $this->whatsApp->sendText($business, $customer, "La imagen {$number}: {$e->getMessage()}");
+                $this->whatsApp->sendText($business, $customer, ($number === false ? 'Esa imagen' : "La imagen {$number}").": {$e->getMessage()}");
             }
         }
         if ($added === []) {
             return;
         }
+        $this->remember($customer, ['taken' => array_values(array_unique([...($state['taken'] ?? []), ...array_keys($added)]))]);
 
+        $numbers = array_values($added);
         $which = match (true) {
-            count($added) === 1 => "la imagen {$added[0]}",
-            count($added) === count($options) => 'las '.count($added).' imágenes',
-            default => 'las imágenes '.implode(', ', array_slice($added, 0, -1)).' y '.end($added),
+            count($numbers) === 1 => $numbers[0] === false ? 'esa imagen' : "la imagen {$numbers[0]}",
+            count($numbers) === count($options) => 'las '.count($numbers).' imágenes',
+            default => 'las imágenes '.implode(', ', array_slice($numbers, 0, -1)).' y '.end($numbers),
         };
         $this->whatsApp->sendText($business, $customer, "Listo, agregué {$which} a tu pedido. Si quieres más, escribe sus números; si no, enseguida ".($business->showsPrices() ? 'te digo cuánto cuesta.' : 'te mando cómo queda.'));
     }
 
     /**
-     * @return array{awaiting?: bool, query?: string, shown?: list<string>, options?: array<int, string>}
+     * @return array{awaiting?: bool, query?: string, shown?: list<string>, options?: array<int, string>, waiting?: list<string>, taken?: list<string>, queries?: array<string, string>}
      */
     private function state(Customer $customer): array
     {
@@ -272,7 +341,7 @@ class ImageSearchConversation
     }
 
     /**
-     * @param  array{awaiting?: bool, query?: string, shown?: list<string>, options?: array<int, string>}  $state
+     * @param  array{awaiting?: bool, query?: string, shown?: list<string>, options?: array<int, string>, waiting?: list<string>, taken?: list<string>, queries?: array<string, string>}  $state
      */
     private function remember(Customer $customer, array $state): void
     {

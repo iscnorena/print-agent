@@ -19,17 +19,15 @@ class KeepShownImages implements ShouldQueue
 
     /**
      * @param  list<string>  $keys  in the order they were shown
-     * @param  bool  $first  the first images of the search, not "Buscar más"
      */
     public function __construct(
         public string $query,
         public string $type,
         public array $keys,
-        public bool $first,
     ) {}
 
     public function handle(ImageBank $bank): void
     {
-        $bank->keepShown($this->query, $this->type, $this->keys, $this->first);
+        $bank->keepShown($this->query, $this->type, $this->keys);
     }
 }

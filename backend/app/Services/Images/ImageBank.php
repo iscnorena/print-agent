@@ -5,6 +5,7 @@ namespace App\Services\Images;
 use App\Enums\Channel;
 use App\Exceptions\MediaRejected;
 use App\Models\BankImage;
+use App\Models\BankImageUse;
 use App\Models\Business;
 use App\Models\ImageSearch;
 use App\Services\Documents\ImageNormalizer;
@@ -143,25 +144,30 @@ class ImageBank
      * with the usual results after them when it says something else too.
      *
      * @param  list<string>  $exclude  keys already shown
+     * @param  bool  $mostChosenFirst  for the bot, which shows one at a time: the one people choose for this
+     *                                 search, even if it repeats. The counter shows several and rotates them.
      * @return list<ImageChoice>
      *
      * @throws PixabayUnavailable when the bank has nothing and Pixabay cannot be asked
      */
-    public function search(Business $business, string $query, string $type = 'illustration', array $exclude = []): array
+    public function search(Business $business, string $query, string $type = 'illustration', array $exclude = [], bool $mostChosenFirst = false): array
     {
         $words = self::words($query);
         if ($words === []) {
             return [];
         }
 
+        $usual = fn (): array => $mostChosenFirst
+            ? $this->mostChosen($business, $query, $words, $type, $exclude)
+            : $this->usual($business, $query, $words, $type, $exclude);
         [$sheets, $exact] = $this->schoolSheets($business, $words, self::bankIds($exclude));
         if ($sheets === []) {
-            return $this->usual($business, $query, $words, $type, $exclude);
+            return $usual();
         }
         if (! $exact) {
             $keys = array_column($sheets, 'key');
             try {
-                $others = $this->usual($business, $query, $words, $type, $exclude);
+                $others = $usual();
             } catch (PixabayUnavailable) {
                 $others = [];
             }
@@ -237,7 +243,6 @@ class ImageBank
 
         $choices = [];
         $exclude = self::withBanked($exclude);
-        $taken = array_flip($exclude);
 
         $local = BankImage::query()
             ->whereNull('hidden_at')
@@ -255,8 +260,72 @@ class ImageBank
             ->get();
         foreach ($local as $image) {
             $choices[] = new ImageChoice("b{$image->id}", $image->tags, (int) $image->recent_uses, $image);
-            $taken["b{$image->id}"] = true;
         }
+
+        return $this->fillFromOutside($choices, $business, $query, $words, $type, $exclude);
+    }
+
+    /**
+     * The search without school sheets, the most chosen for it first; then what it
+     * showed other times and the rest of the bank. A list made in the admin is
+     * shown whole before anything else.
+     *
+     * @param  list<string>  $words
+     * @param  list<string>  $exclude  keys already shown
+     * @return list<ImageChoice>
+     *
+     * @throws PixabayUnavailable when the bank has nothing and Pixabay cannot be asked
+     */
+    private function mostChosen(Business $business, string $query, array $words, string $type, array $exclude): array
+    {
+        $exclude = self::withBanked($exclude);
+        $search = ImageSearch::query()->where('words', self::searchKey($words))->where('type', $type)->first();
+        $saved = array_flip($search->bank_image_ids ?? []);
+        $times = BankImageUse::query()->where('words', self::searchKey($words))->toBase()
+            ->groupBy('bank_image_id')->selectRaw('bank_image_id, count(*) as times')->pluck('times', 'bank_image_id')->all();
+        $matches = fn (BankImage $image): bool => array_filter($words, fn (string $word): bool => ! str_contains($image->keywords, " {$word}")) === [];
+
+        $images = BankImage::query()
+            ->whereNull('hidden_at')
+            ->when($type !== 'all', fn ($builder) => $builder->where('kind', $type))
+            ->whereNotIn('id', self::bankIds($exclude))
+            ->where(fn ($builder) => $builder
+                ->whereIn('id', [...array_keys($saved), ...array_keys($times)])
+                ->orWhere(function ($builder) use ($words): void {
+                    foreach ($words as $word) {
+                        $builder->where('keywords', 'like', "% {$word}%");
+                    }
+                }))
+            ->withCount('uses')
+            ->get()
+            // Uses from before searches were kept count when the image is about this.
+            ->sortBy(fn (BankImage $image): array => [
+                -(int) ($times[$image->id] ?? 0),
+                $matches($image) ? -(int) $image->uses_count : 0,
+                $saved[$image->id] ?? PHP_INT_MAX,
+                -$image->id,
+            ]);
+
+        $chosenByHand = $search?->edited_at !== null ? $images->filter(fn (BankImage $image): bool => isset($saved[$image->id])) : collect();
+        $choices = ($chosenByHand->isNotEmpty() ? $chosenByHand : $images)->take(self::RESULTS)
+            ->map(fn (BankImage $image): ImageChoice => new ImageChoice("b{$image->id}", $image->tags, bank: $image))->values()->all();
+
+        return $chosenByHand->isNotEmpty() ? $choices : $this->fillFromOutside($choices, $business, $query, $words, $type, $exclude);
+    }
+
+    /**
+     * Complete the results with Wikimedia Commons and Pixabay.
+     *
+     * @param  list<ImageChoice>  $choices  what the bank had
+     * @param  list<string>  $words
+     * @param  list<string>  $exclude  keys already shown
+     * @return list<ImageChoice>
+     *
+     * @throws PixabayUnavailable when the bank has nothing and Pixabay cannot be asked
+     */
+    private function fillFromOutside(array $choices, Business $business, string $query, array $words, string $type, array $exclude): array
+    {
+        $taken = array_flip([...$exclude, ...array_column($choices, 'key')]);
 
         // Portraits of historical figures: Wikimedia Commons, before Pixabay.
         if (count($choices) < self::RESULTS && ($portrait = self::portraitQuery($query, $words)) !== null) {
@@ -316,6 +385,26 @@ class ImageBank
     }
 
     /**
+     * A result of an earlier search by its key, or null when it is gone.
+     */
+    public function choice(string $key): ?ImageChoice
+    {
+        $id = (int) substr($key, 1);
+        $source = ['p' => 'pixabay', 'w' => 'wikimedia'][$key[0] ?? ''] ?? null;
+        $image = $source === null ? BankImage::find($id) : BankImage::query()->where('source', $source)->where('source_id', (string) $id)->first();
+        if ($image !== null) {
+            return $image->hidden_at === null ? new ImageChoice("b{$image->id}", $image->tags, bank: $image) : null;
+        }
+        $hit = match ($source) {
+            'pixabay' => $this->pixabay->hit($id),
+            'wikimedia' => $this->wikimedia->hit($id),
+            default => null,
+        };
+
+        return $hit !== null ? new ImageChoice($key, $hit['tags'], hit: $hit) : null;
+    }
+
+    /**
      * The chosen image, kept in the bank (downloaded first when it is still on
      * Pixabay) and counted for this shop's rotation.
      *
@@ -336,20 +425,26 @@ class ImageBank
             $image->update(['keywords' => $learned]);
         }
 
-        $image->uses()->create(['business_id' => $business->id, 'channel' => $channel]);
+        $image->uses()->create([
+            'business_id' => $business->id,
+            'channel' => $channel,
+            'words' => self::searchKey(self::words((string) $query)) ?: null,
+            'query' => Str::limit(self::topic((string) $query), 150, '') ?: null,
+        ]);
 
         return $image;
     }
 
     /**
-     * Keep the images a search showed and, for its first full page, which ones they were.
+     * Keep the images a search showed and which ones they were, adding them up
+     * until there are enough to answer without asking Pixabay.
      *
      * The words of the search are not added to each image: some results have
      * little to do with it, and only the chosen ones proved they do.
      *
      * @param  list<string>  $keys
      */
-    public function keepShown(string $query, string $type, array $keys, bool $first): void
+    public function keepShown(string $query, string $type, array $keys): void
     {
         $ids = [];
         foreach ($keys as $key) {
@@ -362,12 +457,16 @@ class ImageBank
             }
         }
 
-        if (! $first || count($ids) < self::RESULTS) {
+        // School sheets go first by themselves.
+        $ids = BankImage::query()->whereIn('id', $ids)->whereNotNull('asked_as')->pluck('id')->pipe(fn ($sheets): array => array_values(array_diff($ids, $sheets->all())));
+        if ($ids === []) {
             return;
         }
         $search = ImageSearch::query()->firstOrNew(['words' => self::searchKey(self::words($query)), 'type' => $type]);
         // What was chosen in the admin stays.
         if ($search->edited_at === null) {
+            $before = BankImage::query()->whereIn('id', $search->bank_image_ids ?? [])->whereNull('hidden_at')->pluck('id')->all();
+            $ids = array_slice(array_values(array_unique([...array_values(array_intersect($search->bank_image_ids ?? [], $before)), ...$ids])), 0, self::RESULTS);
             $search->fill(['label' => Str::limit(self::topic($query), 150, ''), 'bank_image_ids' => $ids])->save();
         }
     }

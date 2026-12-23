@@ -32,7 +32,7 @@ class BankController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'type' => ['nullable', 'in:photo,illustration'],
             'source' => ['nullable', 'in:pixabay,wikimedia,own'],
-            'status' => ['nullable', 'in:unreviewed,edited,hidden,no_picture,sheets'],
+            'status' => ['nullable', 'in:unreviewed,edited,hidden,no_picture,sheets,suggested'],
             'sort' => ['nullable', 'in:recent,used,name'],
         ]);
         $kind = $filters['kind'] ?? 'images';
@@ -47,6 +47,7 @@ class BankController extends Controller
             'kind' => $kind,
             'search' => $search,
             'filters' => $filters,
+            'suggested' => $kind === 'images' ? BankImage::query()->suggestedAsSheet()->count() : 0,
             'counts' => array_map(fn (Builder $query): int => $query->toBase()->getCountForPagination(), $queries),
         ];
 
@@ -91,7 +92,7 @@ class BankController extends Controller
 
     private function mark(Request $request, BankImage|SavedTopic $item): RedirectResponse|Response
     {
-        $validated = $request->validate(['mark' => ['required', 'in:reviewed,hidden'], 'on' => ['required', 'boolean']]);
+        $validated = $request->validate(['mark' => ['required', $item instanceof BankImage ? 'in:reviewed,hidden,not_sheet' : 'in:reviewed,hidden'], 'on' => ['required', 'boolean']]);
         $on = $request->boolean('on');
         $item->timestamps = false; // Looking at it is not a change.
         $item->update([
@@ -106,6 +107,7 @@ class BankController extends Controller
 
         return back()->with('status', match (true) {
             $validated['mark'] === 'reviewed' => $on ? 'Marcada como revisada.' : 'Quedó como pendiente de revisar.',
+            $validated['mark'] === 'not_sheet' => $on ? 'Listo, ya no se sugiere como lámina escolar.' : 'Se puede volver a sugerir como lámina escolar.',
             default => $on ? 'Oculta: ya no sale en ninguna papelería.' : 'Visible otra vez en todas las papelerías.',
         });
     }
@@ -163,6 +165,7 @@ class BankController extends Controller
             'hidden' => $query->whereNotNull('hidden_at'),
             'unreviewed' => $query->whereNull('hidden_at')->whereNull('reviewed_at'),
             'sheets' => $isTopic ? $query->whereRaw('1 = 0') : $query->whereNull('hidden_at')->whereNotNull('asked_as'),
+            'suggested' => $isTopic ? $query->whereRaw('1 = 0') : $query->suggestedAsSheet(),
             'edited' => $query->whereNull('hidden_at')->whereNotNull('edited_at'),
             'no_picture' => $isTopic ? $query->whereNull('hidden_at')->whereNull('image_path') : $query->whereRaw('1 = 0'),
             default => $query->whereNull('hidden_at'),

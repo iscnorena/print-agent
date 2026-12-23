@@ -39,8 +39,8 @@
                     </div>
                     <div class="field">
                         <label for="asked_as">Es una lámina escolar: así la piden (opcional)</label>
-                        <textarea class="input" id="asked_as" name="asked_as" rows="3" maxlength="1000" placeholder="plato del buen comer&#10;plato del bien comer">{{ old('asked_as', $image->asked_as) }}</textarea>
-                        <p class="hint">Una forma por línea. Cuando alguien la pide así, sale primero esta imagen.</p>
+                        <textarea class="input" id="asked_as" name="asked_as" rows="3" maxlength="1000" placeholder="plato del buen comer&#10;plato del bien comer">{{ old('asked_as', $image->asked_as ?? $suggestion) }}</textarea>
+                        <p class="hint">{{ $suggestion ? 'Así la piden más. Agrega otras formas, una por línea, y guarda para que salga siempre primero.' : 'Una forma por línea. Cuando alguien la pide así, sale primero esta imagen.' }}</p>
                     </div>
                     <div class="row">
                         <label class="check"><input type="radio" name="kind" value="illustration" @checked(old('kind', $image->kind) === 'illustration')> Ilustración</label>

@@ -1,4 +1,4 @@
-{{-- One-tap state button. $action: PATCH address, $mark: reviewed|hidden, $on: what it changes to, $label, $class, $about. --}}
+{{-- One-tap state button. $action: PATCH address, $mark: reviewed|hidden|not_sheet, $on: what it changes to, $label, $class, $about. --}}
 <form method="POST" action="{{ $action }}">
     @csrf
     @method('PATCH')
