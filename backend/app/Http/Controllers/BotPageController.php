@@ -36,6 +36,9 @@ class BotPageController extends Controller
             ARRAY_FILTER_USE_KEY,
         );
 
-        return view($view, ['chat' => $business->botChatLink().'?text='.rawurlencode('Hola'), 'extras' => array_values($extras)]);
+        // A bot that serves other shops is told the page's own, also by who picked up at another before.
+        $first = $business->servesOtherShops() ? $business->pickupMessage() : 'Hola';
+
+        return view($view, ['chat' => $business->botChatLink().'?text='.rawurlencode($first), 'extras' => array_values($extras)]);
     }
 }

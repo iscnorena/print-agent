@@ -206,6 +206,9 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
         if (($found = $host->pickupInMessage($input)) !== null) {
             [$chosen, $rest] = $found;
             $customer->choosePickup($host, $chosen);
+            if ($order !== null && $conversation->pickUpAt($order, $chosen)) {
+                return null;
+            }
             $input = $rest !== '' ? $rest : 'Hola';
         }
 
@@ -219,9 +222,30 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             }
             $customer->choosePickup($host, $chosen);
             if ($order !== null) {
+                if ($conversation->pickUpAt($order, $chosen)) {
+                    return null;
+                }
+
                 return 'Listo, recoges en '.$chosen->pickupPlace().'.';
             }
             $input = 'Hola';
+        }
+
+        // "Cambiar papelería": the list again, at any point. What it was making is dropped.
+        if (self::changesPickup($input) && $host->servesOtherShops()) {
+            $images->stopWaiting($customer);
+            $puzzles->forget($customer);
+            $raffles->forget($customer);
+            $translations->forget($customer);
+            $logos->forget($customer);
+            if ($quoting) {
+                $order->update(['last_message_at' => now()]);
+                $conversation->changePickup($order);
+            } else {
+                $pickup->ask($host, $customer);
+            }
+
+            return null;
         }
 
         // A new customer of a bot that serves other shops says first where they pick up.
@@ -545,6 +569,17 @@ class ProcessIncomingWhatsAppMessage implements ShouldQueue
             : "Para {$what} te atendemos en {$business->name}; con gusto lo vemos ahí.";
 
         return $reply."\n\n".($hasOrder ? 'Tu pedido de impresión sigue aquí.' : 'Si también quieres imprimir, mándame tus archivos por aquí.');
+    }
+
+    /**
+     * "Cambiar papelería", "quiero cambiar de papelería", "otra papelería": the whole message, so a
+     * file's name or a question that mentions a shop is not taken for it.
+     */
+    public static function changesPickup(string $input): bool
+    {
+        $text = Str::of($input)->lower()->ascii()->replaceMatches('/[^a-z ]+/', ' ')->squish()->toString();
+
+        return preg_match('/^((quiero|quisiera|necesito|puedo|me gustaria) )?(cambiar|cambio)( de| la| mi)? (papeleria|sucursal)( por favor)?$|^((quiero )?(recoger )?en )?otra (papeleria|sucursal)$/', $text) === 1;
     }
 
     /**
