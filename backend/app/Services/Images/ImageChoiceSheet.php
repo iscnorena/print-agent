@@ -16,6 +16,9 @@ class ImageChoiceSheet
 
     private const CELL = 340;
 
+    /** One alone is shown bigger: the whole small copy. */
+    private const SINGLE_CELL = 492;
+
     private const GAP = 16;
 
     /**
@@ -24,18 +27,19 @@ class ImageChoiceSheet
     public function render(array $choices): string
     {
         ImageNormalizer::allowMemory();
+        $cell = count($choices) === 1 ? self::SINGLE_CELL : self::CELL;
         $rows = (int) ceil(count($choices) / self::COLUMNS);
         $columns = min(self::COLUMNS, count($choices));
-        $canvas = imagecreatetruecolor(self::GAP + $columns * (self::CELL + self::GAP), self::GAP + $rows * (self::CELL + self::GAP));
+        $canvas = imagecreatetruecolor(self::GAP + $columns * ($cell + self::GAP), self::GAP + $rows * ($cell + self::GAP));
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 236, 239, 244));
         $white = imagecolorallocate($canvas, 255, 255, 255);
         $badge = imagecolorallocate($canvas, 17, 24, 39);
         $font = resource_path('fonts/DejaVuSans-Bold.ttf');
 
         foreach ($choices as $index => $choice) {
-            $x = self::GAP + ($index % self::COLUMNS) * (self::CELL + self::GAP);
-            $y = self::GAP + intdiv($index, self::COLUMNS) * (self::CELL + self::GAP);
-            imagefilledrectangle($canvas, $x, $y, $x + self::CELL - 1, $y + self::CELL - 1, $white);
+            $x = self::GAP + ($index % self::COLUMNS) * ($cell + self::GAP);
+            $y = self::GAP + intdiv($index, self::COLUMNS) * ($cell + self::GAP);
+            imagefilledrectangle($canvas, $x, $y, $x + $cell - 1, $y + $cell - 1, $white);
 
             // One picture that does not download leaves its cell empty instead of losing the whole sheet.
             try {
@@ -44,10 +48,10 @@ class ImageChoiceSheet
                 $image = false;
             }
             if ($image instanceof GdImage) {
-                $scale = min((self::CELL - 12) / imagesx($image), (self::CELL - 12) / imagesy($image));
+                $scale = min(($cell - 12) / imagesx($image), ($cell - 12) / imagesy($image));
                 $width = (int) round(imagesx($image) * $scale);
                 $height = (int) round(imagesy($image) * $scale);
-                imagecopyresampled($canvas, $image, $x + intdiv(self::CELL - $width, 2), $y + intdiv(self::CELL - $height, 2), 0, 0, $width, $height, imagesx($image), imagesy($image));
+                imagecopyresampled($canvas, $image, $x + intdiv($cell - $width, 2), $y + intdiv($cell - $height, 2), 0, 0, $width, $height, imagesx($image), imagesy($image));
             }
 
             imagefilledellipse($canvas, $x + 34, $y + 34, 52, 52, $badge);

@@ -16,6 +16,7 @@ use App\Models\Location;
 use App\Models\Order;
 use App\Models\QrArrival;
 use App\Models\WhatsAppMessage;
+use App\Services\Bank\BankCurator;
 use App\Services\Bot\ImageSearchConversation;
 use App\Services\Bot\PuzzleConversation;
 use App\Services\Bot\RaffleConversation;
@@ -602,6 +603,21 @@ describe('image search', function () {
 
         expect(sentOf('image'))->toBe([])
             ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toEndWith('También te ayudo con tus tareas: monografías, sopas de letras y crucigramas. Si vas a hacer una rifa, te armo la lista.');
+    });
+
+    it('sends a school sheet as soon as it is named, and adds it to the order', function () {
+        $sheet = app(BankCurator::class)->addImage(photoJpeg(20, 160, 60, 900, 820), 'nutrición', 'illustration', "plato del buen comer\nplato del bien comer");
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Plato del buen comer']]);
+        expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Encontré esta de «Plato del buen comer».'])
+            ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toBe('Para imprimirla escribe 1, o elígela aquí. Si quieres otra, elige Buscar más.')
+            ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:sheet', 'img:more', 'img:new']);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '2']]);
+        expect(sentTexts())->toBe(['Solo te mandé una: escribe 1 para imprimirla.']);
+
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '1']]);
+        expect(Order::with('files')->sole()->files)->toHaveCount(1)->and($sheet->uses()->count())->toBe(1);
     });
 
     it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {

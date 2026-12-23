@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * A free image kept in the bank: the file, a small copy to show, what it shows
  * (tags and the words it was found with) and who made it.
  */
-#[Fillable(['source', 'source_id', 'kind', 'path', 'thumb_path', 'width', 'height', 'tags', 'keywords', 'author', 'page_url', 'reviewed_at', 'edited_at', 'hidden_at'])]
+#[Fillable(['source', 'source_id', 'kind', 'path', 'thumb_path', 'width', 'height', 'tags', 'keywords', 'asked_as', 'author', 'page_url', 'reviewed_at', 'edited_at', 'hidden_at'])]
 class BankImage extends Model
 {
     /**

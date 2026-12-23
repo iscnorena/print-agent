@@ -4,6 +4,7 @@ use App\Enums\Channel;
 use App\Enums\PrintJobStatus;
 use App\Models\BankImage;
 use App\Models\Business;
+use App\Models\ImageSearch;
 use App\Models\Location;
 use App\Models\Printer;
 use App\Models\PrintJob;
@@ -207,3 +208,49 @@ it('understands what is being searched', function (string $text, string $topic, 
     ['Imágenes de los Volcanes', 'Volcanes', ['volcan']],
     ['quiero imprimir una imagen', '', []],
 ]);
+
+describe('school sheets', function () {
+    beforeEach(function () {
+        fakePixabay(12);
+        $this->sheet = function (string $askedAs, array $more = []): BankImage {
+            static $next = 0;
+
+            return BankImage::create(['source' => 'own', 'source_id' => 'sheet-'.++$next, 'kind' => 'illustration', 'path' => 'bank/x.jpg', 'thumb_path' => 'bank/x-thumb.jpg', 'width' => 900, 'height' => 800,
+                'tags' => 'lámina', 'keywords' => ' lamina ', 'asked_as' => $askedAs, ...$more]);
+        };
+        $this->keys = fn (string $query, array $more = []): array => ($this->search)(['q' => $query, ...$more])->assertOk()->json('results.*.key');
+    });
+
+    it('answers with the sheet alone, before what the search showed other times', function () {
+        ImageSearch::create(['words' => ImageBank::searchKey(ImageBank::words('plato del buen comer')), 'type' => 'illustration', 'label' => 'x', 'edited_at' => now(),
+            'bank_image_ids' => [BankImage::create(['source' => 'pixabay', 'source_id' => '1', 'kind' => 'photo', 'path' => 'a', 'thumb_path' => 'a', 'width' => 1, 'height' => 1, 'tags' => 'comida', 'keywords' => ' comida '])->id]]);
+        $color = ($this->sheet)("plato del buen comer\nplato del bien comer", ['kind' => 'photo']);
+        $toColor = ($this->sheet)('Plato del bien comer');
+
+        expect(($this->keys)('necesito una imagen del PLATO del buen comer'))->toBe(["b{$color->id}"])
+            ->and(($this->keys)('plato del bien comer'))->toBe(["b{$color->id}", "b{$toColor->id}"]);
+    });
+
+    it('brings the usual ones with "Buscar más"', function () {
+        $sheet = ($this->sheet)('plato del bien comer');
+        expect(($this->keys)('plato del bien comer', ['exclude' => ["b{$sheet->id}"]]))->toHaveCount(6)->not->toContain("b{$sheet->id}");
+    });
+
+    it('goes first, with the usual ones after it, when the search says something else', function () {
+        $sheet = ($this->sheet)('mapa de México');
+        $names = ($this->sheet)('mapa de México con nombres');
+        expect(array_slice(($this->keys)('mapa de méxico con nombres y capitales'), 0, 2))->toBe(["b{$names->id}", "b{$sheet->id}"])
+            ->and(($this->keys)('mapa de méxico con nombres y capitales'))->toHaveCount(6)
+            ->and(($this->keys)('mapa de México'))->toBe(["b{$sheet->id}"])
+            ->and(($this->keys)('mapa de Europa'))->not->toContain("b{$sheet->id}");
+    });
+
+    it('is left out when hidden, and works without Pixabay', function () {
+        $sheet = ($this->sheet)('sistema solar');
+        config(['services.pixabay.key' => null]);
+        expect(($this->keys)('sistema solar'))->toBe(["b{$sheet->id}"])->and(app(ImageBank::class)->isSchoolSheet('el sistema solar'))->toBeTrue()
+            ->and(app(ImageBank::class)->isSchoolSheet('mi sistema solar no sirve'))->toBeFalse();
+        $sheet->update(['hidden_at' => now()]);
+        expect(($this->keys)('sistema solar'))->toBe([])->and(app(ImageBank::class)->isSchoolSheet('sistema solar'))->toBeFalse();
+    });
+});

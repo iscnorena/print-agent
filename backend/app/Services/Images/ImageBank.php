@@ -138,7 +138,9 @@ class ImageBank
     }
 
     /**
-     * The next results for a search, leaving out what was already shown.
+     * The next results for a search, leaving out what was already shown. School
+     * sheets come first: alone when the search is just what they are asked as, and
+     * with the usual results after them when it says something else too.
      *
      * @param  list<string>  $exclude  keys already shown
      * @return list<ImageChoice>
@@ -152,6 +154,83 @@ class ImageBank
             return [];
         }
 
+        [$sheets, $exact] = $this->schoolSheets($business, $words, self::bankIds($exclude));
+        if ($sheets === []) {
+            return $this->usual($business, $query, $words, $type, $exclude);
+        }
+        if (! $exact) {
+            $keys = array_column($sheets, 'key');
+            try {
+                $others = $this->usual($business, $query, $words, $type, $exclude);
+            } catch (PixabayUnavailable) {
+                $others = [];
+            }
+            $sheets = [...$sheets, ...array_filter($others, fn (ImageChoice $choice): bool => ! in_array($choice->key, $keys, true))];
+        }
+
+        return array_slice($sheets, 0, self::RESULTS);
+    }
+
+    /**
+     * Whether a message is just the way a school sheet is asked for.
+     */
+    public function isSchoolSheet(string $text): bool
+    {
+        $words = self::words($text);
+
+        return $words !== [] && BankImage::query()->whereNull('hidden_at')->whereNotNull('asked_as')->pluck('asked_as')
+            ->contains(fn (string $askedAs): bool => self::asked($askedAs, $words) === count($words));
+    }
+
+    /**
+     * The sheets uploaded by hand whose way of being asked is in the search, the closest first.
+     * Photo or illustration does not matter: it is the one they were asked for.
+     *
+     * @param  list<string>  $words
+     * @param  list<int>  $shown
+     * @return array{list<ImageChoice>, bool} and whether the search says nothing else
+     */
+    private function schoolSheets(Business $business, array $words, array $shown): array
+    {
+        $found = BankImage::query()->whereNull('hidden_at')->whereNotNull('asked_as')->whereNotIn('id', $shown)->orderBy('id')->get()
+            ->map(fn (BankImage $image): array => [self::asked((string) $image->asked_as, $words), $image])
+            ->filter(fn (array $match): bool => $match[0] > 0)
+            ->sortByDesc(fn (array $match): int => $match[0])->values();
+        $exact = $found->filter(fn (array $match): bool => $match[0] === count($words));
+
+        return [
+            ($exact->isNotEmpty() ? $exact : $found)
+                ->map(fn (array $match): ImageChoice => new ImageChoice("b{$match[1]->id}", $match[1]->tags, $this->recentUses($business, $match[1]), $match[1]))
+                ->values()->all(),
+            $exact->isNotEmpty(),
+        ];
+    }
+
+    /**
+     * How many words of the search the closest way of asking for a sheet covers, or 0 when none is whole in it.
+     *
+     * @param  list<string>  $words
+     */
+    private static function asked(string $askedAs, array $words): int
+    {
+        return max(0, ...array_map(function (string $line) use ($words): int {
+            $asked = self::words($line);
+
+            return $asked !== [] && array_diff($asked, $words) === [] ? count($asked) : 0;
+        }, explode("\n", $askedAs)));
+    }
+
+    /**
+     * The search without school sheets.
+     *
+     * @param  list<string>  $words
+     * @param  list<string>  $exclude  keys already shown
+     * @return list<ImageChoice>
+     *
+     * @throws PixabayUnavailable when the bank has nothing and Pixabay cannot be asked
+     */
+    private function usual(Business $business, string $query, array $words, string $type, array $exclude): array
+    {
         if ($exclude === [] && ($saved = $this->savedSearch($business, $words, $type)) !== null) {
             return $saved;
         }
