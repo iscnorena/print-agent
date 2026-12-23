@@ -8,9 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A shop printed (or a customer chose) a bank image: counted for the rotation.
+ * A shop printed (or a customer chose) a bank image, and what they were
+ * searching: counted for the rotation and to show the most chosen first.
  */
-#[Fillable(['bank_image_id', 'business_id', 'channel'])]
+#[Fillable(['bank_image_id', 'business_id', 'channel', 'words', 'query'])]
 class BankImageUse extends Model
 {
     public const UPDATED_AT = null;

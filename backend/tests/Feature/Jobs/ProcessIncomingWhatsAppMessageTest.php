@@ -573,6 +573,22 @@ describe('image search', function () {
             ->all();
     }
 
+    /**
+     * The buttons under each picture sent: [id => title].
+     *
+     * @return list<array<string, string>>
+     */
+    function pictureButtons(): array
+    {
+        return array_map(fn (array $message): array => array_column(array_column($message['interactive']['action']['buttons'], 'reply'), 'title', 'id'),
+            array_values(array_filter(sentOf('interactive'), fn (array $message): bool => ($message['interactive']['header']['image']['id'] ?? null) === 'media-sheet')));
+    }
+
+    function tapPicture(Business $business, string $id): void
+    {
+        receive($business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => $id, 'title' => 'x']]]);
+    }
+
     it('offers it in the greeting', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Hola']]);
 
@@ -601,7 +617,7 @@ describe('image search', function () {
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del sistema solar']]);
 
-        expect(sentOf('image'))->toBe([])
+        expect(pictureButtons())->toBe([])
             ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toEndWith('También te ayudo con tus tareas: monografías, sopas de letras y crucigramas. Si vas a hacer una rifa, te armo la lista.');
     });
 
@@ -609,86 +625,135 @@ describe('image search', function () {
         $sheet = app(BankCurator::class)->addImage(photoJpeg(20, 160, 60, 900, 820), 'nutrición', 'illustration', "plato del buen comer\nplato del bien comer");
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Plato del buen comer']]);
-        expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Encontré esta de «Plato del buen comer».'])
-            ->and(sentOf('interactive')[0]['interactive']['body']['text'])->toBe('Para imprimirla escribe 1, o elígela aquí. Si quieres otra, elige Buscar más.')
-            ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:1', 'img:sheet', 'img:more', 'img:new']);
+        expect(sentOf('interactive')[0]['interactive']['body']['text'])->toBe('Encontré esta de «Plato del buen comer». Si quieres ver otras, toca Ver más.')
+            ->and(pictureButtons())->toBe([["img:b{$sheet->id}" => 'Quiero esta', 'img:more' => 'Ver más', 'img:sheet' => 'Monografía con texto']]);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => '2']]);
-        expect(sentTexts())->toBe(['Solo te mandé una: escribe 1 para imprimirla.']);
+        expect(sentTexts())->toBe(['Solo te mandé una: escribe 1 para imprimirla, o toca Ver más.']);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => '1']]);
         expect(Order::with('files')->sole()->files)->toHaveCount(1)->and($sheet->uses()->count())->toBe(1);
     });
 
-    it('asks what to look for, shows numbered options and adds the chosen one to the order', function () {
-        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'image', 'title' => 'Buscar imagen']]]);
+    it('asks what to look for, shows one picture and adds it to the order', function () {
+        tapPicture($this->business, 'image');
         expect(sentTexts())->toBe(['¿Qué imagen buscas? Escribe el tema, por ejemplo: aparato digestivo. Si quieres una hoja con texto e imagen, escribe: monografía de Benito Juárez.']);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'aparato digestivo']]);
-        expect(sentOf('image')[0]['image'])->toBe(['id' => 'media-sheet', 'caption' => 'Imágenes de «aparato digestivo». Escribe los números de las que quieras, por ejemplo: 2 y 5.'])
-            ->and(array_column(sentOf('interactive')[0]['interactive']['action']['sections'][0]['rows'], 'id'))
-            ->toBe(['img:all', 'img:1', 'img:2', 'img:3', 'img:4', 'img:5', 'img:6', 'img:sheet', 'img:more', 'img:new']);
-        // The list waits a moment, so it arrives after the picture.
-        Sleep::assertSlept(fn ($duration): bool => $duration->totalSeconds === 3.0, 1);
+        expect(pictureButtons())->toBe([['img:p1001' => 'Quiero esta', 'img:more' => 'Ver más', 'img:sheet' => 'Monografía con texto']])
+            ->and(sentOf('interactive')[0]['interactive']['footer']['text'])->toBe('Para buscar otra cosa, escribe: imagen de…')
+            ->and(BankImage::pluck('source_id')->all())->toBe(['1001']);
 
-        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:2', 'title' => 'Imagen 2']]]);
+        tapPicture($this->business, 'img:p1001');
 
         $order = Order::with('files')->sole();
         expect($order->status)->toBe(OrderStatus::Collecting)
             ->and($order->files->sole())->kind->toBe(OrderFileKind::Image)->original_name->toBe('aparato digestivo.jpg')->from_image_search->toBeTrue()
-            ->and(BankImage::pluck('source_id')->all())->toBe(['1001', '1002', '1003', '1004', '1005', '1006'])
-            ->and(BankImage::has('uses')->sole())->source_id->toBe('1002')
-            ->and(BankImage::has('uses')->sole()->uses()->sole()->channel)->toBe(Channel::WhatsApp)
-            ->and(sentTexts()[1])->toBe('Listo, agregué la imagen 2 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.');
+            ->and(BankImage::has('uses')->sole()->uses()->sole())->channel->toBe(Channel::WhatsApp)->words->toBe('aparato digestivo')->query->toBe('aparato digestivo')
+            ->and(sentTexts()[1])->toBe('Listo, agregué la imagen 1 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.');
     });
 
-    it('searches right away when the customer names the image, and shows more', function () {
+    it('offers another search where there are no monographs', function () {
+        $this->business->update(['disabled_activities' => [Business::ACTIVITY_TOPICS]]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del aparato digestivo']]);
+
+        expect(array_keys(pictureButtons()[0]))->toBe(['img:p1001', 'img:more', 'img:new'])
+            ->and(sentOf('interactive')[0]['interactive'])->not->toHaveKey('footer');
+    });
+
+    it('shows 3 more each time, numbered after the first, from one Pixabay call', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Necesito una imagen del aparato digestivo']]);
-        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
+        tapPicture($this->business, 'img:more');
 
-        expect(array_column(sentOf('image'), 'image'))->toHaveCount(2)
-            ->and(array_column(sentOf('interactive')[1]['interactive']['action']['sections'][0]['rows'], 'id'))->toBe(['img:all', 'img:1', 'img:2', 'img:sheet', 'img:more', 'img:new']);
+        expect(array_slice(pictureButtons(), 1))->toBe([
+            ['img:p1002' => 'Quiero la 2'],
+            ['img:p1003' => 'Quiero la 3'],
+            ['img:p1004' => 'Quiero la 4', 'img:more' => 'Ver más', 'img:sheet' => 'Monografía con texto'],
+        ])->and(sentOf('interactive')[3]['interactive']['body']['text'])->toBe('Imagen 4. Si quieres varias, escribe sus números, por ejemplo: 1 y 4.');
 
-        receive($this->business, ['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:more', 'title' => 'Buscar más']]]);
+        receive($this->business, ['type' => 'text', 'text' => ['body' => '¿Tienes otras?']]);
+        tapPicture($this->business, 'img:more');
+        expect(array_map(array_key_first(...), array_slice(pictureButtons(), 4)))->toBe(['img:p1005', 'img:p1006', 'img:p1007', 'img:p1008']);
+
+        tapPicture($this->business, 'img:more');
         expect(sentTexts())->toBe(['Ya no tengo más imágenes de «aparato digestivo». Escribe otras palabras para buscar algo distinto.'])
-            ->and(CustomerSearch::query()->get(['kind', 'query'])->toArray())->toBe([['kind' => 'image', 'query' => 'aparato digestivo']]);
+            ->and(CustomerSearch::query()->get(['kind', 'query'])->toArray())->toBe([['kind' => 'image', 'query' => 'aparato digestivo']])
+            ->and(Http::recorded(fn (Request $request): bool => str_contains($request->url(), 'pixabay.com/api'))->count())->toBe(1);
+    });
+
+    it('adds the picture of the button even after searching for something else', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del aparato digestivo']]);
+        fakePixabay(0);
+        app(BankCurator::class)->addImage(photoJpeg(20, 160, 60, 900, 820), 'mapa', 'illustration', 'mapa de México');
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'mapa de México']]);
+
+        tapPicture($this->business, 'img:p1001');
+        expect(Order::with('files')->sole()->files->sole()->original_name)->toBe('aparato digestivo.jpg')
+            ->and(sentTexts())->toBe(['Listo, agregué esa imagen a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
+    });
+
+    it('starts with the one people choose the most, even if it repeats', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del aparato digestivo']]);
+        tapPicture($this->business, 'img:more');
+        tapPicture($this->business, 'img:p1003');
+        $chosen = BankImage::firstWhere('source_id', '1003');
+
+        foreach (range(1, 3) as $time) {
+            receive($this->business, ['type' => 'text', 'text' => ['body' => 'un dibujo de aparato digestivo']]);
+            expect(array_key_first(collect(pictureButtons())->last()))->toBe("img:b{$chosen->id}");
+            tapPicture($this->business, "img:b{$chosen->id}");
+        }
     });
 
     it('answers a repeated search from the bank, even when Pixabay is down', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del cuerpo por dentro']]);
         Cache::flush();
-        $asked = fn (): int => Http::recorded(fn (Request $request): bool => str_contains($request->url(), 'pixabay.com'))->count();
-        $before = $asked();
-
+        config(['services.pixabay.key' => null]);
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'Necesito un dibujo del cuerpo por dentro']]);
 
-        expect(sentOf('image'))->toHaveCount(2)
-            ->and($asked())->toBe($before);
+        expect(pictureButtons())->toHaveCount(2)
+            ->and(array_key_first(pictureButtons()[1]))->toBe('img:b'.BankImage::sole()->id);
     });
 
-    it('takes every image shown from "Todas" or written', function (array $message) {
-        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
-        receive($this->business, $message);
+    it('does not ask Pixabay again once enough were shown', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del cuerpo por dentro']]);
+        tapPicture($this->business, 'img:more');
+        tapPicture($this->business, 'img:more');
+        Cache::flush();
+        $asked = fn (): int => Http::recorded(fn (Request $request): bool => str_contains($request->url(), 'pixabay.com'))->count();
+        $before = $asked();
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen del cuerpo por dentro']]);
+        tapPicture($this->business, 'img:more');
 
-        expect(Order::with('files')->sole()->files)->toHaveCount(6)
-            ->and(BankImage::has('uses')->count())->toBe(6)
-            ->and(sentTexts())->toBe(['Listo, agregué las 6 imágenes a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
-    })->with([
-        'the list' => [['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'img:all', 'title' => 'Todas las imágenes']]]],
-        'typed' => [['type' => 'text', 'text' => ['body' => 'Las quiero todas']]],
-    ]);
+        expect($asked())->toBe($before)->and(pictureButtons())->toHaveCount(11);
+    });
+
+    it('takes every image shown from "todas", without repeating the ones already taken', function () {
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
+        tapPicture($this->business, 'img:p1001');
+        tapPicture($this->business, 'img:more');
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'Las quiero todas']]);
+
+        expect(Order::with('files')->sole()->files)->toHaveCount(4)
+            ->and(sentTexts()[1])->toBe('Listo, agregué las imágenes 2, 3 y 4 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.');
+    });
 
     it('takes several images written as numbers', function () {
         receive($this->business, ['type' => 'text', 'text' => ['body' => 'imagen de aparato digestivo']]);
-        receive($this->business, ['type' => 'text', 'text' => ['body' => 'La 2 y la 5']]);
+        tapPicture($this->business, 'img:more');
+        receive($this->business, ['type' => 'text', 'text' => ['body' => 'La 1 y la 3']]);
 
         expect(Order::with('files')->sole()->files)->toHaveCount(2)
-            ->and(BankImage::has('uses')->pluck('source_id')->sort()->values()->all())->toBe(['1002', '1005'])
-            ->and(sentTexts())->toBe(['Listo, agregué las imágenes 2 y 5 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
+            ->and(BankImage::has('uses')->pluck('source_id')->sort()->values()->all())->toBe(['1001', '1003'])
+            ->and(sentTexts())->toBe(['Listo, agregué las imágenes 1 y 3 a tu pedido. Si quieres más, escribe sus números; si no, enseguida te digo cuánto cuesta.']);
 
         receive($this->business, ['type' => 'text', 'text' => ['body' => '9']]);
-        expect(sentTexts()[1])->toBe('Escribe números del 1 al 6, por ejemplo: 2 y 5.');
+        expect(sentTexts()[1])->toBe('Escribe números del 1 al 4, por ejemplo: 1 y 2.');
     });
+
+    it('understands "otra" and "ver más"', function (string $text, bool $more) {
+        expect(ImageSearchConversation::wantsMore($text))->toBe($more);
+    })->with([['Ver más', true], ['otra', true], ['¿Tienes otras?', true], ['otra imagen', true], ['otra de volcanes', false], ['más copias', false], ['Hola', false]]);
 
     it('reads option numbers', function (string $text, ?array $numbers) {
         expect(ImageSearchConversation::numbers($text))->toBe($numbers);

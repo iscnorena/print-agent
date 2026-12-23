@@ -27,7 +27,7 @@
             @if ($kind !== 'searches')
                 @php
                     $selects = [
-                        'status' => ['Estado', ['' => 'Todas las visibles', 'unreviewed' => 'Sin revisar', 'edited' => 'Editadas', ...($kind === 'images' ? ['sheets' => 'Láminas escolares'] : []), ...($kind === 'topics' ? ['no_picture' => 'Sin retrato'] : []), 'hidden' => 'Ocultas']],
+                        'status' => ['Estado', ['' => 'Todas las visibles', 'unreviewed' => 'Sin revisar', 'edited' => 'Editadas', ...($kind === 'images' ? ['sheets' => 'Láminas escolares', 'suggested' => 'Sugeridas para lámina'] : []), ...($kind === 'topics' ? ['no_picture' => 'Sin retrato'] : []), 'hidden' => 'Ocultas']],
                         ...($kind === 'images' ? [
                             'type' => ['Tipo', ['' => 'Fotos e ilustraciones', 'photo' => 'Solo fotos', 'illustration' => 'Solo ilustraciones']],
                             'source' => ['Origen', ['' => 'Cualquier origen', 'pixabay' => 'Pixabay', 'wikimedia' => 'Wikimedia', 'own' => 'Subidas por mí']],

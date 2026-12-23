@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Channel;
 use App\Models\BankImage;
 use App\Models\Business;
 use App\Models\ImageSearch;
@@ -179,7 +180,7 @@ it('chooses the images of a topic, and the bot keeps that choice', function () {
     $this->flushHeaders();
 
     $this->put(route('admin.bank.searches.update', $topic), ['ids' => [$b->id, $a->id]])->assertSessionHas('status');
-    app(ImageBank::class)->keepShown('contaminación ambiental', 'all', array_fill(0, 6, "b{$c->id}"), true);
+    app(ImageBank::class)->keepShown('contaminación ambiental', 'all', array_fill(0, 6, "b{$c->id}"));
 
     $keys = array_map(fn ($choice): string => $choice->key, app(ImageBank::class)->search($business, 'contaminación ambiental', 'all'));
     expect(array_slice($keys, 0, 2))->toBe(["b{$b->id}", "b{$a->id}"]);
@@ -188,6 +189,26 @@ it('chooses the images of a topic, and the bot keeps that choice', function () {
     $this->put(route('admin.bank.searches.update', $topic), [])->assertSessionHasErrors('ids');
     $this->delete(route('admin.bank.searches.destroy', $topic));
     expect(ImageSearch::count())->toBe(0)->and(BankImage::count())->toBe(3);
+});
+
+it('suggests as school sheets the images chosen many times', function () {
+    $shop = Business::factory()->create();
+    $choose = fn (BankImage $image, int $times, string $query) => collect(range(1, $times))
+        ->each(fn () => app(ImageBank::class)->take($shop, "b{$image->id}", Channel::WhatsApp, $query));
+    [$cell, $cat, $sheet] = [bankImage('célula, biología'), bankImage('gato'), bankImage('planetas', ['asked_as' => 'sistema solar'])];
+    $choose($cell, 1, 'biología');
+    $choose($cell, 4, 'imagen de la célula animal');
+    $choose($cat, 4, 'gato');
+    $choose($sheet, 6, 'sistema solar');
+
+    $this->get(route('admin.bank.index'))->assertSee('Hay 1 imagen que piden mucho.');
+    $this->get(route('admin.bank.index', ['status' => 'suggested']))->assertOk()
+        ->assertSee('sobre todo como «célula animal»')->assertSee('No es lámina')->assertDontSee('<strong>gato', false)->assertDontSee('<strong>planetas', false);
+    $this->get(route('admin.bank.images.edit', [$cell, 'sheet' => 1]))->assertSee('>célula animal</textarea>', false);
+    $this->get(route('admin.bank.images.edit', $cell))->assertDontSee('>célula animal</textarea>', false);
+
+    $this->patch(route('admin.bank.images.mark', $cell), ['mark' => 'not_sheet', 'on' => 1])->assertSessionHas('status');
+    $this->get(route('admin.bank.index'))->assertDontSee('piden mucho');
 });
 
 it('keeps how a school sheet is asked for', function () {

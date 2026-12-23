@@ -22,6 +22,11 @@
         .shelf-text span { color: var(--muted); }
         .shelf-actions { display: flex; margin-top: auto; border-top: 1px solid var(--line-soft); }
         .shelf-actions form { flex: 1 1 0; }
+        .shelf-actions a { display: grid; flex: 1 1 0; place-items: center; min-height: 44px; padding: 0 4px; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; color: var(--accent-ink); }
+        .shelf-actions a:hover { background: var(--subtle); }
+        .shelf-actions a + form button { border-left: 1px solid var(--line-soft); }
+        .bank-tip { padding: 12px 16px; border-radius: 12px; background: var(--subtle); }
+        .bank-tip a { font-weight: 700; }
         .shelf-actions button { width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
         .shelf-actions button:hover { background: var(--subtle); color: var(--ink); }
         .shelf-actions form + form button { border-left: 1px solid var(--line-soft); }

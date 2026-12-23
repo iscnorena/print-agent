@@ -56,12 +56,14 @@ class BankImageController extends Controller
         return redirect()->route('admin.bank.index')->with('status', $added === 1 ? 'Imagen agregada al banco.' : "{$added} imágenes agregadas al banco.");
     }
 
-    public function edit(BankImage $bankImage): View
+    public function edit(Request $request, BankImage $bankImage): View
     {
         $bankImage->loadCount('uses');
 
         return view('admin.bank.image', [
             'image' => $bankImage,
+            // From the suggestions: the way it is asked for, ready to confirm.
+            'suggestion' => $request->boolean('sheet') && $bankImage->asked_as === null ? $bankImage->mostAskedAs() : null,
             'searches' => ImageSearch::query()->whereJsonContains('bank_image_ids', $bankImage->id)->get(),
             'next' => BankImage::query()->whereNull('hidden_at')->whereNull('reviewed_at')->where('id', '<', $bankImage->id)->orderByDesc('id')->first(),
         ]);

@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\MediaRejected;
 use App\Services\Images\ImageChoice;
 use App\Services\Images\ImageChoiceSheet;
 use Illuminate\Support\Facades\Http;
@@ -19,17 +20,14 @@ function jpegBytes(): string
     return (string) ob_get_clean();
 }
 
-it('keeps the sheet when one thumbnail does not download', function () {
+it('says so when the picture does not download', function () {
     Sleep::fake();
     Http::fake([
-        'upload.wikimedia.org/wikipedia/commons/bad.jpg' => Http::response('busy', 500),
-        'upload.wikimedia.org/*' => Http::response(jpegBytes()),
+        'upload.wikimedia.org/*' => Http::response('busy', 500),
     ]);
 
-    $sheet = app(ImageChoiceSheet::class)->render([wikiChoice('good.jpg'), wikiChoice('bad.jpg'), wikiChoice('other.jpg')]);
-
-    expect(imagecreatefromstring($sheet))->toBeInstanceOf(GdImage::class);
-});
+    app(ImageChoiceSheet::class)->render(wikiChoice('bad.jpg'), 1);
+})->throws(MediaRejected::class);
 
 it('asks Wikimedia again after a 429', function () {
     Sleep::fake();
@@ -37,7 +35,7 @@ it('asks Wikimedia again after a 429', function () {
         ->push('slow down', 429)
         ->push(jpegBytes());
 
-    $sheet = app(ImageChoiceSheet::class)->render([wikiChoice('busy.jpg')]);
+    $sheet = app(ImageChoiceSheet::class)->render(wikiChoice('busy.jpg'), 12);
 
     expect(imagecreatefromstring($sheet))->toBeInstanceOf(GdImage::class);
     Http::assertSentCount(2);
