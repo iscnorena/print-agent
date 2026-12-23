@@ -432,3 +432,70 @@ describe('the superadmin', function () {
         expect(User::firstWhere('email', 'lupe@example.com'))->business_id->toBe($this->shop->id)->isSuperadmin()->toBeFalse();
     });
 });
+
+describe('changing the shop where they pick up', function () {
+    beforeEach(function () {
+        $this->customer = Customer::factory()->create(['business_id' => $this->host->id, 'phone' => '7441234567', 'wa_id' => '5217441234567', 'pickup_business_id' => $this->shop->id, 'pickup_chosen_at' => now()]);
+        $this->write = fn (string $text) => hostReceives(['type' => 'text', 'text' => ['body' => $text]]);
+        $this->pick = fn (Business $shop) => hostReceives(['type' => 'interactive', 'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => "pickup:{$shop->id}", 'title' => $shop->name]]]);
+        $this->asked = fn (): array => collect(lastHostedMessage()['interactive']['action']['sections'][0]['rows'] ?? [])->pluck('id')->all();
+    });
+
+    it('goes back to the bot\'s own shop with the message of its page', function () {
+        onBusiness($this->host);
+        expect((string) $this->get('/bot')->assertOk()->getContent())->toContain('text='.rawurlencode($this->host->pickupMessage()));
+
+        ($this->write)($this->host->pickupMessage());
+        expect($this->customer->fresh()->shopFor($this->host)->id)->toBe($this->host->id)
+            ->and(messageText(lastHostedMessage()))->toContain('Papelería Gabbana');
+    });
+
+    it('saves a new customer the question, coming from the page', function () {
+        $this->customer->update(['pickup_business_id' => null, 'pickup_chosen_at' => null]);
+        ($this->write)($this->host->pickupMessage());
+        expect(messageText(lastHostedMessage()))->toStartWith('Hola, soy')->not->toContain('¿en qué papelería');
+    });
+
+    it('lists the shops when they ask to change, then greets from the new one', function () {
+        ($this->write)('Cambiar papelería');
+        expect(($this->asked)())->toBe(["pickup:{$this->host->id}", "pickup:{$this->shop->id}"]);
+        ($this->pick)($this->host);
+        expect($this->customer->fresh()->pickup_business_id)->toBeNull()->and(messageText(lastHostedMessage()))->toContain('Papelería Gabbana');
+    });
+
+    it('moves the order being asked about, and goes on with it', function (string $how) {
+        $order = hostedOrder($this->shop, $this->shopLocation, $this->customer);
+        app(OrderConversation::class)->start($order);
+        if ($how === 'command') {
+            ($this->write)('quiero cambiar de papelería');
+            expect($order->fresh()->step)->toBe(OrderStep::Pickup);
+            ($this->pick)($this->host);
+        } else {
+            ($this->write)($this->host->pickupMessage());
+        }
+        $order->refresh();
+        expect($order->business_id)->toBe($this->host->id)->and($order->location_id)->toBe($this->hostLocation->id)
+            ->and($order->status)->toBe(OrderStatus::Quoting)->and($order->step)->not->toBe(OrderStep::Pickup)
+            ->and(lastHostedMessage()['type'])->toBe('interactive');
+    })->with(['command', 'page']);
+
+    it('moves an order still getting files', function () {
+        $order = hostedOrder($this->shop, $this->shopLocation, $this->customer);
+        ($this->write)('otra papelería');
+        ($this->pick)($this->host);
+        expect($order->fresh()->business_id)->toBe($this->host->id)->and(messageText(lastHostedMessage()))->toContain('Listo, recoges en *Papelería Gabbana*');
+    });
+
+    it('means nothing to a bot with one shop', function () {
+        $this->shop->update(['is_active' => false]);
+        ($this->write)('cambiar papelería');
+        expect(($this->asked)())->toBe([]);
+    });
+
+    it('knows the words', function (string $text, bool $changes) {
+        expect(ProcessIncomingWhatsAppMessage::changesPickup($text))->toBe($changes);
+    })->with([
+        ['Cambiar papelería', true], ['cambiar de papeleria.', true], ['¿Puedo cambiar de sucursal?', true], ['otra papelería', true],
+        ['cambiar', false], ['¿venden artículos de papelería?', false], ['quiero otra papeleta', false], ['otra copia', false],
+    ]);
+});

@@ -276,6 +276,33 @@ class OrderConversation
     }
 
     /**
+     * "Cambiar papelería" in the middle of an order: its own question, then the order goes on.
+     */
+    public function changePickup(Order $order): void
+    {
+        $this->answerPickup($order, PickupQuestion::OTHER);
+    }
+
+    /**
+     * The customer named the shop outside the order's questions: the order goes there
+     * too. One being asked about goes on with its next question, or the quote again,
+     * because the price may be another.
+     *
+     * @return bool whether the customer was asked something
+     */
+    public function pickUpAt(Order $order, Business $shop): bool
+    {
+        $asked = $order->status === OrderStatus::Quoting && ($order->business_id !== $shop->id || $order->step === OrderStep::Pickup);
+        $this->moveTo($order, $shop);
+        if ($asked) {
+            $order->update(['last_message_at' => now()]);
+            $this->askNext($order);
+        }
+
+        return $asked;
+    }
+
+    /**
      * The order goes to the shop where it is picked up, with its counter.
      */
     private function moveTo(Order $order, Business $shop): void

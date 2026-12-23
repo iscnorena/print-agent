@@ -189,7 +189,7 @@ class Business extends Model
     }
 
     /**
-     * The shop a customer's message names with its code, among those this bot serves.
+     * The shop a customer's message names with its code: one this bot serves, or its own.
      *
      * @return array{self, string}|null the shop and the rest of the message
      */
@@ -200,7 +200,8 @@ class Business extends Model
             return null;
         }
 
-        $shop = $this->hostedShops()->where('is_active', true)->where('subdomain', strtolower($match[5]))->first();
+        $code = strtolower($match[5]);
+        $shop = $code === $this->subdomain ? $this : $this->hostedShops()->where('is_active', true)->where('subdomain', $code)->first();
 
         return $shop === null ? null : [$shop, trim((string) preg_replace($pattern, '', $text, 1))];
     }
